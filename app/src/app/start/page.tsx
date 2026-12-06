@@ -124,7 +124,7 @@ export default function Onboarding() {
       </div>
 
       <div className="relative mx-auto mb-8 w-full max-w-[340px]">
-        <CardFront className="-rotate-3" holder="YOUR NAME" />
+        <CardFront className="-rotate-3" />
       </div>
 
       {!DEPLOYMENT.deployed && (

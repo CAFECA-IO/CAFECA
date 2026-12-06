@@ -58,7 +58,7 @@ export default function Landing() {
           </div>
           <div className="relative mx-auto w-full max-w-[380px]">
             <div className="absolute -inset-6 -z-10 rounded-[40px] bg-brand-bg blur-2xl" />
-            <CardFront className="-rotate-6" holder="YOUR NAME" />
+            <CardFront className="-rotate-6" />
             <div className="-mt-10 ml-auto w-[62%] rotate-3 rounded-2xl border border-line bg-surface p-4 shadow-xl">
               <div className="text-xs text-ink-3">卡片螢幕 · 所見即所簽</div>
               <div className="mt-2 rounded-lg bg-epaper p-3 font-mono text-[13px] leading-snug text-epaper-ink">

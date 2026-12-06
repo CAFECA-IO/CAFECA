@@ -118,7 +118,7 @@ function CardBody() {
   return (
     <>
       <div className="grid grid-cols-1 gap-3">
-        <CardFront holder={card?.holder ?? holderName.toUpperCase()} />
+        <CardFront />
         {card && <CardBack holder={card.holder} cardNo={card.cardNo} />}
       </div>
 
