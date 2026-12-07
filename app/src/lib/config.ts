@@ -19,6 +19,9 @@ export type Deployment = {
   auditAnchor?: Address;
   /** 通用存證合約（資產 epoch、資料證明、稽核紀錄；見 server/anchor） */
   cafecaAnchor?: Address;
+  /** Boltchain 時期身分的工廠與帳戶實作，在本鏈以相同地址重建（npm run legacy:replay；docs/identity-continuity-plan.md） */
+  legacyFactory?: Address;
+  legacyAccountImpl?: Address;
   multisig?: Address;
   entityFactory?: Address;
   paymaster: Address;

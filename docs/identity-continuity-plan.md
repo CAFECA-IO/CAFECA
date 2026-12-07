@@ -1,6 +1,6 @@
 # 身分延續計畫：同一把 FIDO2 金鑰在換鏈後維持同一個身分
 
-草案｜2026-12-07｜相關：`docs/borgchain-caloud-plan.md`（ADR-12 區塊鏈只承載證明、ADR-14 鏈可替換）
+已確認（2026-12-07）｜相關：`docs/borgchain-caloud-plan.md`（ADR-12 區塊鏈只承載證明、ADR-14 鏈可替換）
 
 ## 1. 問題
 
@@ -88,8 +88,17 @@ ID 一旦建立就不再改變；之後新增、移除、恢復金鑰都不影�
 - 換鏈演練（Anvil A → B）：登入、Sign in with CAFECA 的 `sub`、KYC Credential 主體都不變。
 - 區塊鏈不可用時：登入、新增裝置（資料庫部分）照常，鏈上同步延後。
 
-## 11. 待決定
+## 11. 已確認的決定（2026-12-07）
 
-1. 新使用者的 identityId 用「金鑰推導的 20 bytes」（上表建議）還是 UUID？
-2. 是否趁 BorgChain 尚無身分時改為確定性部署（第 6 節）？
-3. 既有使用者的資料是否全部沿用（建議沿用），還是只沿用身分、資料重新驗證？
+1. 新使用者的 identityId：由根金鑰推導的 20 bytes。
+2. 趁 BorgChain 尚無身分時改為確定性部署（第 6 節）。
+3. 既有使用者的代稱、實名結果、同意紀錄全部沿用（identityId＝原 Boltchain 地址）。
+
+## 12. 進度
+
+- **第 6 節確定性部署：已完成**（`contracts/src/deploy/CafecaCreate3Factory.sol`、`npm run deploy -- --create3-factory`）。
+  - 以 CREATE3 部署：地址只由（部署者、合約名稱）決定，與建構子參數、鏈無關；KeyringValidator 與 RecoveryValidator 的互相引用以預測地址解決。
+  - `CafecaPaymaster` 建構子新增 `owner_`（CREATE3 時 msg.sender 是部署代理）。
+  - 驗證：合約測試全數通過（含新增 5 項）；兩條本機鏈（31337、31338）各自完整部署，所有合約地址相同，同一把金鑰的錢包地址相同，paymaster 擁有者正確。
+  - 專用金鑰 `.env.create3`：每條新鏈只用它送第一筆交易，必須備份。
+- 第 1～4 階段（identityId 資料模型、既有使用者對應、鏈下金鑰管理、錢包延遲部署）：待開始。

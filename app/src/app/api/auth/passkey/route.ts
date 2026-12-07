@@ -11,6 +11,7 @@ import {
   type DeviceAssertion,
   type RecoveredKey,
 } from "@/server/passkey-auth/device-login";
+import { legacyAddressOf, legacyEvidence } from "@/server/passkey-auth/legacy";
 
 /**
  * 以此裝置的 Passkey 登入（不讀區塊鏈；計畫 I-1）。
@@ -78,7 +79,12 @@ export const POST = handle(async (req: Request) => {
     await createSession(accounts[0]);
     return Response.json({ address: accounts[0], others: accounts.slice(1), passkey: passkeyOf(k) });
   }
-  if (candidates.length === 1) return Response.json({ orphan: passkeyOf(candidates[0]) });
+  if (candidates.length === 1) {
+    // 資料庫沒有身分：若是 Boltchain 時期的根金鑰，可在本鏈以舊工廠回到原本的身分地址
+    const k = candidates[0];
+    const legacy = legacyAddressOf(k.qx, k.qy);
+    return Response.json({ orphan: passkeyOf(k), legacy: legacy ? { address: legacy, data: await legacyEvidence(legacy) } : null });
+  }
   if (st.keys) throw new HttpError(400, "無法確認這把 Passkey 的公鑰，請再試一次");
 
   const challenge = newChallenge();

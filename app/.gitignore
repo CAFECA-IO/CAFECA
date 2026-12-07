@@ -52,3 +52,4 @@ rp-key.json
 # 正式與預備環境以 CAFECA_DEPLOYMENT 環境變數提供（見 src/lib/config.ts）
 /deployments/*.json
 !/deployments/networks.json
+!/deployments/legacy-identities.json

@@ -184,7 +184,7 @@ export type DevicePasskeyLookup =
    * 這把 Passkey 在目前的網路上還沒有身分（例如 Boltchain 時期建立的 Passkey，身分沒有搬到 BorgChain）。
    * 已確認出唯一的公鑰，可以直接沿用這把 Passkey（同一把私鑰）在目前的網路建立身分。
    */
-  | { kind: "orphan"; passkey: PasskeyInfo };
+  | { kind: "orphan"; passkey: PasskeyInfo; legacy: { address: Address; data: string[] } | null };
 
 type AssertionPayload = { credentialId: string; authenticatorData: string; clientDataJSON: string; signature: string };
 
@@ -213,6 +213,7 @@ type PasskeyLoginResponse = {
   address?: Address;
   passkey?: Omit<PasskeyInfo, "label">;
   orphan?: Omit<PasskeyInfo, "label">;
+  legacy?: { address: Address; data: string[] } | null;
   next?: "sign-again";
   challenge?: string;
 };
@@ -233,7 +234,7 @@ export async function loginWithDevicePasskey(onSignAgain?: () => void): Promise<
     r = await api<PasskeyLoginResponse>("/api/auth/passkey", { assertion: second });
   }
   if (r.address && r.passkey) return { kind: "found", address: r.address, passkey: { ...r.passkey, label: "此裝置" } };
-  if (r.orphan) return { kind: "orphan", passkey: { ...r.orphan, label: "此裝置（沿用原有 Passkey）" } };
+  if (r.orphan) return { kind: "orphan", passkey: { ...r.orphan, label: "此裝置（沿用原有 Passkey）" }, legacy: r.legacy ?? null };
   return null;
 }
 

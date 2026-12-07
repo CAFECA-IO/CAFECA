@@ -34,6 +34,8 @@ export default function Onboarding() {
   const [tx, setTx] = useState<Hex | null>(null);
   /** 這把 Passkey 在目前網路沒有身分（例如 Boltchain 時期建立的）：可沿用同一把私鑰建立身分 */
   const [orphan, setOrphan] = useState<PasskeyInfo | null>(null);
+  /** Boltchain 時期的原身分地址（同一把根金鑰在本鏈以舊工廠重建） */
+  const [legacy, setLegacy] = useState<{ address: Address; data: string[] } | null>(null);
 
   useEffect(() => {
     if (hydrated && wallet) router.replace(dest());
@@ -49,6 +51,7 @@ export default function Onboarding() {
       if (!found) return;
       if (found.kind === "orphan") {
         setOrphan(found.passkey);
+        setLegacy(found.legacy);
         return;
       }
       // 伺服器已以資料庫中的金鑰驗證並建立 session（不需要區塊鏈）
@@ -67,7 +70,8 @@ export default function Onboarding() {
    * 建立身分：FIDO2 金鑰即身分根，地址由公鑰決定，瀏覽器直接部署身分合約。
    * existing：沿用裝置上已有的 Passkey（同一把私鑰），例如 Boltchain 時期建立、身分沒有搬到目前網路的 Passkey。
    */
-  const create = async (existing?: PasskeyInfo) => {
+  const create = async (existing?: PasskeyInfo, opts: { factory?: Address } = {}) => {
+    const factory = opts.factory ?? DEPLOYMENT.factory;
     setBusy("create");
     setProgress([]);
     try {
@@ -80,14 +84,14 @@ export default function Onboarding() {
         pk = await registerPasskey(`CAFECA 數位身分 ${new Date().toLocaleDateString("zh-TW")}`, "此裝置");
       }
       const address = (await publicClient.readContract({
-        address: DEPLOYMENT.factory,
+        address: factory,
         abi: identityAccountFactoryAbi,
         functionName: "getAddress",
         args: [pk.qx, pk.qy],
       })) as Address;
       log(`身分地址 ${address}`);
       const initCode = concat([
-        DEPLOYMENT.factory,
+        factory,
         encodeFunctionData({ abi: identityAccountFactoryAbi, functionName: "createAccount", args: [pk.qx, pk.qy, pk.rpIdHash] }),
       ]);
       const dev = await ensureDeviceKey();
@@ -101,6 +105,7 @@ export default function Onboarding() {
       log("身分合約已部署 ✓");
       saveWallet({ address, passkeys: [pk], deviceId: dev.deviceId, createdAt: Date.now() });
       setOrphan(null);
+      setLegacy(null);
       log("領取測試用 TWDC…");
       await api("/api/faucet", { address }).catch(() => undefined);
       toast("數位身分已建立，請再用 Passkey 解鎖一次", "ok");
@@ -150,14 +155,30 @@ export default function Onboarding() {
 
       {orphan && (
         <div className="mb-4 space-y-3" data-testid="orphan-passkey">
-          <Notice tone="brand">
-            這把 Passkey 是在 {NETWORK.name} 之前建立的，原本的身分沒有搬過來。你可以繼續使用同一把 Passkey（同一把私鑰），在 {NETWORK.name}{" "}
-            建立身分；代稱與實名驗證需要重新設定。
-          </Notice>
-          <Button className="w-full" onClick={() => create(orphan)} busy={busy === "create"} disabled={!!busy}>
-            <PasskeyIcon className="size-5" /> 用這把 Passkey 建立身分
-          </Button>
-          <button type="button" className="block w-full text-center text-xs text-ink-3 hover:text-brand" onClick={() => setOrphan(null)}>
+          {legacy && DEPLOYMENT.legacyFactory ? (
+            <>
+              <Notice tone="brand">
+                這把 Passkey 在 {NETWORK.name} 之前建立的身分是 <span className="font-mono">{short(legacy.address, 6)}</span>。可以在 {NETWORK.name}{" "}
+                恢復同一個身分地址，繼續使用同一把 Passkey
+                {legacy.data.length ? `，並沿用原本的${legacy.data.join("、")}` : ""}。
+                如果這把 Passkey 是後來才加入身分的裝置，請改用當初建立身分的那台裝置恢復，再把這台加回去。
+              </Notice>
+              <Button className="w-full" onClick={() => create(orphan, { factory: DEPLOYMENT.legacyFactory })} busy={busy === "create"} disabled={!!busy}>
+                <PasskeyIcon className="size-5" /> 恢復原本的身分 {short(legacy.address, 4)}
+              </Button>
+            </>
+          ) : (
+            <>
+              <Notice tone="brand">
+                這把 Passkey 是在 {NETWORK.name} 之前建立的，原本的身分沒有搬過來。你可以繼續使用同一把 Passkey（同一把私鑰），在 {NETWORK.name}{" "}
+                建立身分；代稱與實名驗證需要重新設定。
+              </Notice>
+              <Button className="w-full" onClick={() => create(orphan)} busy={busy === "create"} disabled={!!busy}>
+                <PasskeyIcon className="size-5" /> 用這把 Passkey 建立身分
+              </Button>
+            </>
+          )}
+          <button type="button" className="block w-full text-center text-xs text-ink-3 hover:text-brand" onClick={() => { setOrphan(null); setLegacy(null); }}>
             改用其他方式
           </button>
         </div>
