@@ -5,9 +5,10 @@
 | 文件 | 內容 |
 |---|---|
 | [需求規格](requirements.md) | 註冊登入（Passkey、Apple／Google）、選用實名驗證（多國架構，v2 臺灣）、CFC 免費回饋點數、Apple Pay／Google Pay 付款與退款、票券（門票、兌換券、優惠券、禮物卡、客服工單）、咖啡豆／書／活動／服務月卡與年卡、法遵與會計 |
-| [系統架構](architecture.md) | 混合式架構、元件、結帳與 TapPay 付款流程、回饋點數帳本、動態 QR 門票、鏈上身分層、安全與部署、架構決策 |
+| [系統架構](architecture.md) | 混合式架構、元件、結帳與 TapPay 付款流程、回饋點數帳本、動態 QR 門票、區塊鏈層（只承載證明）、安全與 Caloud 部署、架構決策 |
 | [系統規格](system-spec.md) | 資料模型、狀態機、點數演算法、API、外部介接、可調參數、QR 格式、點數日報 |
 | [Design System](design-system.md) | 主題與色彩 tokens、字體、間距、元件、介面模式、文字風格、無障礙 |
+| [BorgChain 與 Caloud 更新計畫](borgchain-caloud-plan.md) | 改用 BorgChain、身分與區塊鏈脫鉤、證據可攜與換鏈、部署到 Caloud、nanite 金庫、待定事項的建議做法 |
 
 ## v0.x 文件
 

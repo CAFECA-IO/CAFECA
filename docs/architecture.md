@@ -2,7 +2,7 @@
 
 | 項目 | 內容 |
 |---|---|
-| 版本 | v2.0 草案（2026-11-10） |
+| 版本 | v2.0 草案（2026-11-10；2026-12-07 改用 BorgChain、身分與區塊鏈脫鉤、部署於 Caloud） |
 | 相關文件 | [需求規格](requirements.md)、[系統規格](system-spec.md)、[Design System](design-system.md) |
 
 本文件說明 v2 由哪些元件組成、元件之間如何互動，以及主要的技術決策與理由。資料表、API 與狀態機的細節寫在[系統規格](system-spec.md)。
@@ -40,7 +40,7 @@ flowchart LR
   mail[Email 服務]
   inv[電子發票加值中心]
   logi[物流服務商<br/>宅配・超商取貨]
-  chain[(Boltchain)]
+  chain[(BorgChain)]
 
   member --> sys
   staff --> sys
@@ -66,7 +66,7 @@ flowchart LR
 | Email 服務 | 驗證信、收據、通知 | HTTPS API（如 Amazon SES） |
 | 電子發票加值中心 | 開立、作廢、折讓電子發票 | HTTPS API（廠商待定，介面抽象化） |
 | 物流服務商 | 禮物卡物流配送：宅配、超商取貨（含門市選擇）、出貨單與配送狀態 | HTTPS API ＋狀態回呼（廠商待定，以 `LogisticsProvider` 介面抽象化） |
-| Boltchain | 鏈上身分層、實名證明、每小時帳務存證 | 沿用 v0.x 的 Bundler、Paymaster、IdentityRegistry、AuditAnchor |
+| BorgChain（主網，chain ID 28222） | 只承載證明：資產存證（點數 epoch、禮物卡未兌付總額）、資料證明（存證、簽署雜湊批次）、稽核紀錄。**不承載身分** | JSON-RPC `https://borg-rpc.caloud.tw`，經 `ChainAdapter` 與上鏈佇列寫入 `CafecaAnchor`；瀏覽器 `https://borg-explorer.caloud.tw`；手續費以 nanite 支付 |
 
 ---
 
@@ -123,7 +123,7 @@ flowchart TB
   Modules --> pg & redis & obj
   worker --> pg & redis & obj
   Modules -. 加解密／簽章 .-> kms
-  worker -. 外部呼叫 .-> ext[TapPay・簡訊・Email・發票・物流・Boltchain]
+  worker -. 外部呼叫 .-> ext[TapPay・簡訊・Email・發票・物流・BorgChain]
   pay -. 同步付款 .-> ext
 ```
 
@@ -360,21 +360,47 @@ sequenceDiagram
 - **凍結只擋點數相關操作**：不能用 CFC 折抵、退款、撤回禮物卡；仍可登入、查詢、以 Apple Pay／Google Pay 全額付款、門票入場、禮物卡提貨與客服；凍結期間的回饋暫存，解凍後補發。
 - **解凍只能靠重新稽核通過**：財務修正須兩人核准，修正後系統自動重算；後台沒有解凍按鈕。
 - **存證失敗不凍結會員**：上鏈失敗是平台問題，只告警並重試，期別必須依序補上鏈。
+- **鏈不可用只算「延遲」**：存證期在鏈下封存後排入上鏈佇列；區塊鏈不可用時稽核把鏈上檢查標為「延遲」而非不通過，點數、付款、禮物卡、登入全部照常。延遲超過 6 小時通知營運、超過 24 小時升級事件（第 6 節）。
 
 細節（檢查項目、承諾編碼、合約介面、證明格式）見[系統規格](system-spec.md)第 11 節。
 
 ---
 
-## 6. 鏈上身分層
+## 6. 區塊鏈層：只承載證明，不承載身分
 
-v2 把 v0.x 的鏈上元件縮小為選用層，只有 L2 會員主動啟用時才建立。
+2026-12-07 起改用 **BorgChain 主網**（相容 EVM、PoS、6 秒出塊、即時最終確認、原生代幣 nanite 18 位小數）。原則：
+
+1. **區塊鏈只承載證明**：資產證明（點數 epoch、禮物卡未兌付總額）、資料證明（存證、契約簽署紀錄的雜湊批次）、稽核紀錄。身分、登入、實名、驗票都不寫入鏈、也不讀取鏈。
+2. **鏈異常時認證照常**：登入與 Passkey 簽章以**鏈下金鑰目錄**驗證（與合約 `WebAuthnLib` 相同規則）；Sign in with CAFECA、契約簽署、存證收據、企業憑證、入場 QR 都不依賴鏈的可用性。
+3. **證據可攜、鏈可替換**：平台保存完整證據（header 鏈、Merkle 樹、簽章收據）為唯一真實來源；header 雜湊不含 chainId，換鏈時把歷史原樣重新上傳（或以 checkpoint 接續後背景補上），服務不中斷、既有收據不失效。
+4. **對外主張的存證時間以 CAFECA 簽章時間戳為準**；上鏈只證明該時間之後資料未被竄改。
+
+```mermaid
+flowchart LR
+  subgraph id[身分平面（不碰鏈）]
+    login[登入／Passkey 簽章] --> dir[(鏈下金鑰目錄)]
+  end
+  subgraph proof[證明平面（唯一碰鏈的地方）]
+    epoch[資產 epoch] --> outbox[(上鏈佇列)]
+    evidence[資料證明批次] --> outbox
+    audit[稽核紀錄] --> outbox
+    outbox --> adapter[ChainAdapter] --> borg[(BorgChain<br/>CafecaAnchor)]
+  end
+  borg -. 背景同步（只在鏈可用時） .-> dir
+```
+
+- **上鏈佇列**：鏈下先決定序號與 header，再由 worker 依序送出；鏈不可用時以指數退避重試，恢復後依序補送。
+- **模組邊界**：只有存證、稽核模組可以使用 `ChainAdapter`；ESLint 規則禁止登入、session、身分模組引用區塊鏈。
+- **金鑰**：上鏈金鑰只付手續費、與身分簽發金鑰分開保存與輪替；nanite 由架設 Borg 賺取，經營運金庫補款（只保留約 90 天用量）。
+
+v0.x 的鏈上元件在 v2 的定位：
 
 | 元件 | v2 用途 |
 |---|---|
 | 身分帳戶（ERC-4337＋ERC-7579） | L2 會員啟用後建立；Passkey 為裝置金鑰，CAFECA 保留備援金鑰（沿用金鑰模型 v0.3） |
 | IdentityRegistry | 寫入實名等級證明，供第三方以 `statusOf` 查詢 |
-| Sign in with CAFECA | 協定不變；`account` 地址存在 `users.chain_account` |
-| CafecaEpochAnchor（新） | 每小時寫入存證期 header：帳號狀態加總樹根、分錄樹根、稽核紀錄雜湊、點數總額、未提貨禮物卡總額；取代 v0.x AuditAnchor（舊合約保留供查詢） |
+| Sign in with CAFECA | 改由 CAFECA 簽發、可離線驗證的憑證（OIDC ID Token／JWS）；不再要求依賴方呼叫鏈上 `isValidSignature` |
+| CafecaAnchor（新，通用） | 以「序列種類＋遞增序號」上鏈 header：資產 epoch、資料證明批次、稽核紀錄共用；取代 v0.x AuditAnchor。Boltchain 上的既有存證不遷移 |
 | CAFECA 實體卡 MASTER 金鑰 | 實體卡以 Apple Pay／Google Pay 購買（可折抵 CFC）；寄達後會員若已啟用鏈上身分，可綁定為 MASTER 金鑰 |
 | Paymaster | 只贊助鏈上身分層的操作；點數與鏈上 gas 無關 |
 
@@ -414,10 +440,12 @@ flowchart LR
 ```
 
 - **區域**：資料與運算放在台灣區域（例如 GCP asia-east1），符合個資在地化期待並降低延遲。
-- **環境**：dev（本機 Docker Compose：Postgres、Redis、MinIO、Anvil）、staging（TapPay sandbox、Boltchain 測試網）、production。
+- **環境**：dev（本機 Docker Compose：Postgres、Redis、MinIO、Anvil）、staging（Caloud 預備環境、TapPay sandbox；上 BorgChain 主網但用獨立合約、錢包與 `stg-` 序列前綴）、production（Caloud）。不使用測試網。
+- **Caloud**：映像由 GitHub Actions 建置推到 `ghcr.io/cafeca-io`，以 compose 部署（不使用 build、ports、privileged、主機路徑掛載）；排程以 compose 內的 sidecar 呼叫；網域以 `create_domain → verify_domain → bind_domain` 綁定。部署檔在 `deploy/caloud/`。
+- **對外連線探測**：`node scripts/probe.mjs` 在容器內確認 BorgChain RPC、DropHere、TapPay、Apple／Google、Web Push 都連得到。
 - **資料庫遷移**：以 migration 工具管理（如 Drizzle Kit），部署前先跑向後相容的遷移。
 - **可觀測性**：OpenTelemetry 追蹤與指標、結構化日誌（遮罩個資）。告警：帳本對帳差異、新增凍結帳號（每筆）、凍結超過 2 個工作天、存證期連續 2 期未上鏈、付款 `PENDING` 超過 15 分鐘、TapPay 錯誤率 > 2%、KYC 佇列積壓 > 50 件。
-- **備份**：PostgreSQL PITR（RPO ≤ 5 分鐘）、每日快照異地保存；每季演練還原。
+- **備份**：PostgreSQL PITR（RPO ≤ 5 分鐘）、每日快照與證據封存檔以 age 加密後上傳 **DropHere**（S3 相容，付 nanite 長期保存：每日備份 90 天、每月備份 7 年、證據封存永久）；每季演練還原。
 - **v0.x 資料**：測試網原型資料不遷移；`data/store.json` 與 TWDC 餘額只保留作為封存。
 
 ---
@@ -435,7 +463,8 @@ flowchart LR
 | 驗證 | Zod | API 輸入輸出驗證 |
 | 金流 | TapPay | 台灣常用，一套 SDK 支援 Apple Pay、Google Pay，新台幣結算 |
 | WebAuthn | 沿用 v0.x `webauthn.ts` | 已驗證可用 |
-| 鏈上 | viem、既有合約 | 沿用 v0.x |
+| 鏈上 | viem、`ChainAdapter`、`CafecaAnchor` | BorgChain 相容 EVM；轉接層讓之後可換鏈 |
+| 部署 | Caloud（compose）、ghcr.io | CAFECA 自營平台；費用以 nanite 計價 |
 
 ---
 
@@ -454,3 +483,6 @@ flowchart LR
 | ADR-09 | 實名驗證為選用，並以國家／地區模組實作（v2 只開放臺灣） | 實名作為消費門檻；只支援臺灣寫死 | 一般消費以 Apple Pay／Google Pay 完成，不需實名；國家模組（證件類型、證號檢核、OCR 版面、手機國碼、保存規定）讓之後新增國家不必改動核心流程 |
 | ADR-10 | CFC 為免費回饋點數，所有消費以 Apple Pay／Google Pay 付款，不設消費額度 | 販售儲值點數並以點數付款 | 免除預付履約保證、儲值退款與額度管理；付款體驗與一般電商一致；點數回到行銷工具的角色 |
 | ADR-11 | 會員間聊天與通話端對端加密，客服對話不加密 | 全部加密；全部不加密 | 會員私訊的隱私優先；客服需要交接、稽核與關聯訂單資料，且會員已被明確告知 |
+| ADR-12 | 區塊鏈只承載證明（資產、資料、稽核），不承載身分；登入以鏈下金鑰目錄驗證 | 登入時呼叫鏈上 `isValidSignature`；身分帳戶上鏈 | 鏈異常時認證服務仍須可用；身分資料不上鏈也降低隱私與監理風險 |
+| ADR-13 | 改用 BorgChain 主網，部署於 Caloud，費用以 nanite 計價 | 沿用 Boltchain 測試網；公有雲 | CAFECA 自營鏈與平台；不使用測試網，預備環境以獨立合約與序列前綴區隔 |
+| ADR-14 | 證據可攜、鏈可替換：header 雜湊不含 chainId，透過 `ChainAdapter` 與上鏈佇列寫入 | 綁定單一鏈的合約與格式 | 主網剛起步、驗證者少；換鏈時可重新上傳歷史而不影響服務與既有收據 |

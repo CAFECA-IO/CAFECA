@@ -1,6 +1,14 @@
 # CAFECA 數位身分錢包（Next.js 16 原型）
 
-以 FIDO2 金鑰為身分根（不需第三方登入）、Passkey 與 CAFECA 卡操作的智能合約錢包，整合端對端加密聊天、聊天內支付、AI 子錢包與 Visa 支出通道。部署在 Boltchain 測試網（chainId 8018）。
+以 FIDO2 金鑰為身分根（不需第三方登入）、Passkey 與 CAFECA 卡操作的智能合約錢包，整合端對端加密聊天、聊天內支付、AI 子錢包與 Visa 支出通道。
+
+**2026-12-07 起改用 BorgChain 主網（chain ID 28222），部署於 Caloud**（計畫見 [docs/borgchain-caloud-plan.md](../docs/borgchain-caloud-plan.md)）：
+
+- **網路**：`CAFECA_NETWORK`（預設 `borgchain`，定義在 `deployments/networks.json`）；部署位址在 `deployments/<network>.json`／`.local.json`。BorgChain 上尚未部署合約時 `deployed: false`。舊的 Boltchain 測試網保留為 `CAFECA_NETWORK=boltchain-testnet`，存證不遷移。
+- **身分與區塊鏈脫鉤**：登入、條款同意、資料調閱同意改以鏈下金鑰目錄驗證 Passkey 簽章（`src/server/passkey-auth/`），區塊鏈不可用時照常登入；ESLint 規則禁止登入與身分模組引用 `server/chain`。
+- **存證**：通用合約 `CafecaAnchor`（`npm run deploy -- --cafeca-anchor`，上鏈金鑰 `ANCHOR_PRIVATE_KEY` 為 operator）；稽核紀錄改為排入上鏈佇列（`src/server/anchor/`），鏈不可用時只顯示「上鏈延遲」。
+- **Caloud**：`Dockerfile`、`../deploy/caloud/compose.yml`、`../.github/workflows/caloud-image.yml`；對外連線探測 `npm run probe`。
+- **測試**：`npm test`（WebAuthn 鏈下驗證、header 與合約一致）；合約 `cd ../contracts && forge test --match-contract CafecaAnchor`。
 
 ## 啟動
 

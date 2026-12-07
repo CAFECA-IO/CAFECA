@@ -3,12 +3,12 @@
 import { logsInRange } from "./logs";
 import { createPublicClient, http, parseAbiItem, sha256 as viemSha256, type Address, type Hex } from "viem";
 import { p256 } from "@noble/curves/p256";
-import { boltchain, DEPLOYMENT, Req } from "./config";
+import { cafecaChain, DEPLOYMENT, Req } from "./config";
 import { identityAccountFactoryAbi, keyringValidatorAbi } from "./contracts/abis";
 import { encodeKeyringSignature, encodeSummaries, type TxSummary, type UserOp, type WebAuthnSig } from "./userop";
 import { keyIdOf, signWithPasskey, type PasskeyInfo } from "./webauthn";
 
-export const publicClient = createPublicClient({ chain: boltchain, transport: http("/api/rpc") });
+export const publicClient = createPublicClient({ chain: cafecaChain, transport: http("/api/rpc") });
 
 export async function api<T>(path: string, body?: unknown, method?: string): Promise<T> {
   const res = await fetch(path, {

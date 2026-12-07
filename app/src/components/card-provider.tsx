@@ -2,7 +2,7 @@
 
 import { createContext, useCallback, useContext, useRef, useState, type ReactNode } from "react";
 import { formatUnits, zeroAddress, type Hex } from "viem";
-import { DEPLOYMENT, OP_KIND_LABEL, TWDC_DECIMALS } from "@/lib/config";
+import { DEPLOYMENT, OP_KIND_LABEL, TWDC_DECIMALS, NETWORK } from "@/lib/config";
 import { cardSign, getCard } from "@/lib/card-sim";
 import { ctxdOf, type CardConfirm } from "@/lib/client";
 import type { TxSummary } from "@/lib/userop";
@@ -143,7 +143,7 @@ export function CardProvider({ children }: { children: ReactNode }) {
                 <div className="flex h-full flex-col text-[11px] leading-snug">
                   <div className="mb-1 flex justify-between border-b border-black/20 pb-1 font-semibold">
                     <span>請確認 {pending.summaries.length} 筆操作</span>
-                    <span>Boltchain</span>
+                    <span>{NETWORK.name}</span>
                   </div>
                   <div className="flex-1 space-y-1 overflow-auto">
                     {pending.summaries.map((s, i) => {

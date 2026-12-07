@@ -135,8 +135,8 @@ fi
 
 # ───────────────────────── 5. IdentityRegistry v2 ─────────────────────────
 step "IdentityRegistry v2"
-dep_file="deployments/boltchain-testnet.local.json"
-[ -f "$dep_file" ] || dep_file="deployments/boltchain-testnet.json"
+dep_file="deployments/${CAFECA_NETWORK:-borgchain}.local.json"
+[ -f "$dep_file" ] || dep_file="deployments/${CAFECA_NETWORK:-borgchain}.json"
 if node -e "process.exit(require('./$dep_file').identityRegistry ? 0 : 1)" 2>/dev/null; then
   ok "已部署：$(node -p "require('./$dep_file').identityRegistry")"
 elif [ "${SKIP_IDENTITY:-}" = "1" ]; then
@@ -148,8 +148,8 @@ fi
 
 # ───────────────────────── 5b. 法人帳戶合約 ─────────────────────────
 step "法人帳戶合約（MemberValidator＋EntityAccountFactory）"
-dep_file="deployments/boltchain-testnet.local.json"
-[ -f "$dep_file" ] || dep_file="deployments/boltchain-testnet.json"
+dep_file="deployments/${CAFECA_NETWORK:-borgchain}.local.json"
+[ -f "$dep_file" ] || dep_file="deployments/${CAFECA_NETWORK:-borgchain}.json"
 if node -e "process.exit(require('./$dep_file').entityFactory ? 0 : 1)" 2>/dev/null; then
   ok "已部署：$(node -p "require('./$dep_file').entityFactory")"
 elif [ "${SKIP_ENTITY:-}" = "1" ]; then
@@ -163,8 +163,8 @@ fi
 
 # ───────────────────────── 5c. 稽核紀錄上鏈合約 ─────────────────────────
 step "稽核紀錄上鏈（AuditAnchor）"
-dep_file="deployments/boltchain-testnet.local.json"
-[ -f "$dep_file" ] || dep_file="deployments/boltchain-testnet.json"
+dep_file="deployments/${CAFECA_NETWORK:-borgchain}.local.json"
+[ -f "$dep_file" ] || dep_file="deployments/${CAFECA_NETWORK:-borgchain}.json"
 if node -e "process.exit(require('./$dep_file').auditAnchor ? 0 : 1)" 2>/dev/null; then
   ok "已部署：$(node -p "require('./$dep_file').auditAnchor")"
 elif [ "${SKIP_ANCHOR:-}" = "1" ]; then

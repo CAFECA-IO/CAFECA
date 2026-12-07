@@ -9,7 +9,15 @@ type Anchor = { count: number; head: string; tx: string; block: number; at: numb
 type Res = {
   reviewer: string;
   chain: { ok: boolean; count: number; head: string; brokenAt?: number; reason?: string };
-  anchors: { deployed: boolean; address?: string; lastCount?: number; anchors: Anchor[]; ok: boolean };
+  anchors: {
+    deployed: boolean;
+    address?: string;
+    lastCount?: number;
+    anchors: Anchor[];
+    ok: boolean;
+    /** CafecaAnchor 上鏈佇列：鏈不可用時只顯示延遲，不影響服務 */
+    status?: { chain: { id: number; name: string }; health: "ok" | "delayed" | "warn" | "critical" | "not-configured"; pending: number; oldestPendingAgeMs: number; lastError: string | null };
+  };
   entries: Entry[];
 };
 
@@ -53,9 +61,15 @@ export default function AuditPage() {
           action={data.anchors.deployed ? <Button size="sm" variant="secondary" testId="audit-anchor-now" onClick={async () => { try { await adminCall("/api/admin/audit", {}); await load(); } catch (e) { setErr(errMsg(e)); } }}>立即上鏈</Button> : undefined}
         >
           {!data.anchors.deployed ? (
-            <p className="text-sm text-ink-3">尚未部署 AuditAnchor（npm run deploy -- --anchor）。</p>
+            <p className="text-sm text-ink-3">尚未部署 CafecaAnchor（npm run deploy -- --cafeca-anchor）。</p>
           ) : (
             <div className="space-y-2 text-sm">
+              {data.anchors.status && data.anchors.status.pending > 0 && (
+                <p className={data.anchors.status.health === "critical" || data.anchors.status.health === "warn" ? "text-danger" : "text-ink-2"} data-testid="audit-anchor-delay">
+                  上鏈延遲：{data.anchors.status.pending} 筆等待上 {data.anchors.status.chain.name}（最久 {Math.floor(data.anchors.status.oldestPendingAgeMs / 3600_000)} 小時）
+                  {data.anchors.status.lastError ? `・${data.anchors.status.lastError}` : ""}。服務與帳號不受影響，恢復後會依序補上。
+                </p>
+              )}
               {data.anchors.ok ? (
                 <p className="text-ok" data-testid="audit-anchors">✓ 目前的紀錄與鏈上 {data.anchors.anchors.length} 個錨點都相符（鏈上最新：第 {data.anchors.lastCount} 筆）</p>
               ) : (

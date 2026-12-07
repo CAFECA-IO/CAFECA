@@ -1,5 +1,6 @@
 import "server-only";
 import type { Hex } from "viem";
+import { NETWORK } from "@/lib/config";
 
 function req(name: string): string {
   const v = process.env[name];
@@ -13,7 +14,9 @@ function req(name: string): string {
  * - 其餘各自獨立，對應規格中的不同信任方
  */
 export const env = {
-  rpcUrl: process.env.RPC_URL ?? "https://boltchain.cafeca.io",
+  rpcUrl: process.env.RPC_URL ?? NETWORK.rpc,
+  /** 上鏈（存證）專用金鑰；未設定時退回營運金鑰 */
+  anchorKey: () => (process.env.ANCHOR_PRIVATE_KEY ?? req("DEPLOYER_PRIVATE_KEY")) as Hex,
   operatorKey: () => req("DEPLOYER_PRIVATE_KEY") as Hex,
   paymasterSignerKey: () => req("PAYMASTER_SIGNER_KEY") as Hex,
   cardIssuerKey: () => req("CARD_ISSUER_KEY") as Hex,

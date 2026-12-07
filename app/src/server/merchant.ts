@@ -1,6 +1,6 @@
 import "server-only";
 import { decodeEventLog, erc20Abi, parseUnits, type Address, type Hex } from "viem";
-import { DEPLOYMENT, TWDC_DECIMALS } from "@/lib/config";
+import { DEPLOYMENT, TWDC_DECIMALS, NETWORK } from "@/lib/config";
 import { publicClient, signerOf } from "./chain";
 import { env } from "./env";
 
@@ -36,7 +36,7 @@ export function quote(item: ItemId) {
     accepts: [
       {
         scheme: "exact",
-        network: "boltchain-testnet",
+        network: NETWORK.key,
         asset: DEPLOYMENT.twdc,
         payTo: merchantAddress(),
         maxAmountRequired: it.price.toString(),

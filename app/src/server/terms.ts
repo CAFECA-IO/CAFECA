@@ -4,9 +4,9 @@ import { promises as fs } from "fs";
 import path from "path";
 import { hashMessage, type Address, type Hex } from "viem";
 import { writeAudit } from "./audit";
-import { publicClient } from "./chain";
 import { HttpError } from "./session";
 import { read, update } from "./store";
+import { SIGNATURE_ERROR, verifyAccountSignature } from "./passkey-auth";
 
 /**
  * 服務條款與隱私權告知的同意紀錄（規格 §16.6 P3-B2）
@@ -30,8 +30,6 @@ export function termsMessage(account: Address, version: string, hash: string) {
   return ["CAFECA 服務條款與隱私權告知", `版本：${version}`, `內容雜湊：${hash}`, `帳戶：${account}`, "我已閱讀並同意"].join("\n");
 }
 
-const ERC1271 = [{ type: "function", name: "isValidSignature", stateMutability: "view", inputs: [{ type: "bytes32" }, { type: "bytes" }], outputs: [{ type: "bytes4" }] }] as const;
-
 export async function termsStatus(me: Address) {
   const d = await termsDocs();
   const list = (await read()).termsConsents?.[me.toLowerCase()] ?? [];
@@ -42,8 +40,9 @@ export async function termsStatus(me: Address) {
 export async function acceptTerms(me: Address, version: string, signature: Hex) {
   const d = await termsDocs();
   if (version !== d.version) throw new HttpError(409, "條款已更新，請重新閱讀");
-  const magic = await publicClient.readContract({ address: me, abi: ERC1271, functionName: "isValidSignature", args: [hashMessage(termsMessage(me, d.version, d.hash)), signature] }).catch(() => "0x");
-  if (magic !== "0x1626ba7e") throw new HttpError(400, "Passkey 簽章驗證失敗");
+  // 鏈下驗證（計畫 I-1）：區塊鏈異常時仍可簽署同意
+  const sigCheck = await verifyAccountSignature(me, hashMessage(termsMessage(me, d.version, d.hash)), signature);
+  if (!sigCheck.ok) throw new HttpError(sigCheck.reason === "key-unavailable" ? 503 : 400, sigCheck.reason === "key-unavailable" ? SIGNATURE_ERROR[sigCheck.reason].message : "Passkey 簽章驗證失敗");
   await update((s) => {
     s.termsConsents ??= {};
     const k = me.toLowerCase();

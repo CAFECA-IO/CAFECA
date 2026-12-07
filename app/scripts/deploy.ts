@@ -1,23 +1,27 @@
 /**
- * 部署 CAFECA 合約到 Boltchain 測試網
+ * 部署 CAFECA 合約（網路由 CAFECA_NETWORK 指定，預設 BorgChain 主網 28222）
  *
  *   npm run deploy
  *
- * 第一次執行：自動產生部署者私鑰（DEPLOYER_PRIVATE_KEY）並印出地址，請轉 BOLT 進去後再執行一次。
+ * 第一次執行：自動產生部署者私鑰（DEPLOYER_PRIVATE_KEY）並印出地址，請轉原生幣（BorgChain：nanite）進去後再執行一次。
  * 也會自動產生其餘服務金鑰（paymaster 簽章、發卡方、KYC、Visa 處理商、商家）並寫回 .env.local，
- * 部署結果預設寫入 deployments/boltchain-testnet.local.json（不進 git）；
- * 要更新團隊共用的 deployments/boltchain-testnet.json 時加 --publish（npm run deploy -- --publish）。
+ * 部署結果預設寫入 deployments/<network>.local.json（不進 git）；
+ * 要更新團隊共用的 deployments/<network>.json 時加 --publish（npm run deploy -- --publish）。
  *
  * 增量部署法人帳戶（規格 §16.4）：npm run deploy -- --entity
  *   只部署 MemberValidator 與 EntityAccountFactory（讀 IdentityRegistry v2），不動既有自然人帳戶。
  *
  * 增量部署稽核紀錄上鏈合約（規格 §16.6 P3-A6）：npm run deploy -- --anchor
  *
+ * 增量部署通用存證合約 CafecaAnchor（資產 epoch、資料證明、稽核紀錄）：npm run deploy -- --cafeca-anchor
+ *   上鏈金鑰 ANCHOR_PRIVATE_KEY 會被設為 operator；部署者為 owner。
+ *
  * 增量部署 IdentityRegistry v2（規格 §16.2）：npm run deploy -- --identity
  *   不動工廠與 KeyringValidator（既有身分地址不變），部署 v2、把 v1 仍有效的證明以同一把 KYC 金鑰簽發到 v2，
  *   並重新部署改讀 v2 的 CafecaPaymaster（取回舊 paymaster 的押金）。完成後重新啟動 npm run dev／start。
  */
 import { readFileSync, writeFileSync, existsSync } from "fs";
+import { LOCAL_DEPLOYMENT, NETWORK, SHARED_DEPLOYMENT } from "./network.mjs";
 import path from "path";
 import {
   createPublicClient,
@@ -47,8 +51,8 @@ function native(env: Record<string, string>) {
 const ROOT = process.cwd();
 const ENV_FILE = path.join(ROOT, ".env.local");
 // 預設寫入本機專用、不進 git 的 .local.json；加 --publish 才更新 git 追蹤的共用部署檔
-const SHARED_FILE = path.join(ROOT, "deployments", "boltchain-testnet.json");
-const LOCAL_FILE = path.join(ROOT, "deployments", "boltchain-testnet.local.json");
+const SHARED_FILE = SHARED_DEPLOYMENT;
+const LOCAL_FILE = LOCAL_DEPLOYMENT;
 const OUT_FILE = process.argv.includes("--publish") ? SHARED_FILE : LOCAL_FILE;
 const IN_FILE = existsSync(OUT_FILE) ? OUT_FILE : SHARED_FILE;
 
@@ -71,7 +75,9 @@ async function main() {
   // 產生缺少的金鑰（含部署者私鑰）
   const gen: Record<string, () => Promise<string> | string> = {
     DEPLOYER_PRIVATE_KEY: generatePrivateKey,
-    RPC_URL: () => "https://boltchain.cafeca.io",
+    RPC_URL: () => NETWORK.rpc,
+    // 上鏈（存證）專用金鑰，與部署者／營運金鑰分開（計畫 A-7）
+    ANCHOR_PRIVATE_KEY: generatePrivateKey,
     PAYMASTER_SIGNER_KEY: generatePrivateKey,
     CARD_ISSUER_KEY: generatePrivateKey,
     KYC_SIGNER_KEY: generatePrivateKey,
@@ -105,27 +111,29 @@ async function main() {
   const deployer = privateKeyToAccount(env.DEPLOYER_PRIVATE_KEY as Hex);
   const pub = createPublicClient({ transport: http(rpc, { timeout: 60_000 }) });
   const chainId = await pub.getChainId();
+  if (chainId !== NETWORK.chainId) throw new Error(`RPC 回傳的 chainId ${chainId} 與網路 ${NETWORK.key}（${NETWORK.chainId}）不符`);
   const chain = {
     id: chainId,
-    name: "Boltchain Testnet",
-    nativeCurrency: { name: "BOLT", symbol: "BOLT", decimals: 18 },
+    name: NETWORK.name,
+    nativeCurrency: NETWORK.native,
     rpcUrls: { default: { http: [rpc] } },
   } as const;
   const wallet = createWalletClient({ account: deployer, chain, transport: http(rpc, { timeout: 120_000 }) });
 
   const balance = await pub.getBalance({ address: deployer.address });
-  console.log(`chainId ${chainId}，部署者 ${deployer.address}，餘額 ${formatEther(balance)} BOLT`);
+  console.log(`chainId ${chainId}，部署者 ${deployer.address}，餘額 ${formatEther(balance)} ${NETWORK.native.symbol}`);
   const factoryOnly = process.argv.includes("--factory");
   const identityOnly = process.argv.includes("--identity");
   const entityOnly = process.argv.includes("--entity");
   const anchorOnly = process.argv.includes("--anchor");
+  const cafecaAnchorOnly = process.argv.includes("--cafeca-anchor");
   const deposit = factoryOnly ? 0n : parseEther(env.PAYMASTER_DEPOSIT ?? "5");
   const stake = factoryOnly ? 0n : parseEther(env.PAYMASTER_STAKE ?? "1");
-  if (!identityOnly && !entityOnly && balance < deposit + stake + parseEther(factoryOnly ? "0.2" : "1")) {
+  if (!identityOnly && !entityOnly && !cafecaAnchorOnly && balance < deposit + stake + parseEther(factoryOnly ? "0.2" : "1")) {
     console.error(`\n部署者地址：${deployer.address}`);
-    console.error(`請轉入 BOLT 到這個地址（目前 ${formatEther(balance)} BOLT），再執行一次 npm run deploy。`);
+    console.error(`請轉入 ${NETWORK.native.symbol} 到這個地址（目前 ${formatEther(balance)} ${NETWORK.native.symbol}），再執行一次 npm run deploy。`);
     console.error("私鑰已存在 .env.local 的 DEPLOYER_PRIVATE_KEY，請妥善保管。\n");
-    console.error(`餘額不足：需要至少 ${formatEther(deposit + stake + parseEther("1"))} BOLT（paymaster 押金＋質押＋部署 gas）`);
+    console.error(`餘額不足：需要至少 ${formatEther(deposit + stake + parseEther("1"))} ${NETWORK.native.symbol}（paymaster 押金＋質押＋部署 gas）`);
     process.exit(1);
   }
 
@@ -250,6 +258,19 @@ async function main() {
     const e = await deployEntity(d.accountImpl, d.identityRegistry, d.twdc);
     writeFileSync(OUT_FILE, JSON.stringify({ ...d, ...e }, null, 2) + "\n");
     console.log(`完成 ✓ 已寫入 ${path.relative(ROOT, OUT_FILE)}；請重新建置並啟動（npm run build／start）`);
+    return;
+  }
+
+  if (cafecaAnchorOnly) {
+    // 通用存證合約不依賴其他合約：BorgChain 上可以先單獨部署
+    const d = existsSync(IN_FILE) ? JSON.parse(readFileSync(IN_FILE, "utf8")) : { chainId, deployed: false };
+    if (d.chainId !== chainId) throw new Error("既有部署檔不在這條鏈上");
+    if (d.cafecaAnchor && !process.argv.includes("--force")) throw new Error(`已經部署過 CafecaAnchor（${d.cafecaAnchor}）；要重新部署請加 --force`);
+    const operator = privateKeyToAccount(env.ANCHOR_PRIVATE_KEY as Hex).address;
+    const cafecaAnchor = await deploy("CafecaAnchor", [deployer.address, operator]);
+    writeFileSync(OUT_FILE, JSON.stringify({ ...d, cafecaAnchor }, null, 2) + "\n");
+    console.log(`完成 ✓ CafecaAnchor ${cafecaAnchor}（operator ${operator}）已寫入 ${path.relative(ROOT, OUT_FILE)}`);
+    console.log(`請轉入少量 ${NETWORK.native.symbol} 給 operator 支付上鏈手續費，並重新建置啟動`);
     return;
   }
 

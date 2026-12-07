@@ -1,0 +1,17 @@
+{
+  "borgchain": {
+    "chainId": 28222,
+    "name": "BorgChain",
+    "rpc": "https://borg-rpc.caloud.tw",
+    "explorer": "https://borg-explorer.caloud.tw",
+    "native": { "name": "nanite", "symbol": "nanite", "decimals": 18 }
+  },
+  "boltchain-testnet": {
+    "chainId": 8018,
+    "name": "Boltchain 測試網",
+    "rpc": "https://boltchain.cafeca.io",
+    "explorer": "https://boltchain.cafeca.io",
+    "native": { "name": "BOLT", "symbol": "BOLT", "decimals": 18 },
+    "deprecated": true
+  }
+}

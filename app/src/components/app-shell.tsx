@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, type ReactNode } from "react";
-import { DEPLOYMENT } from "@/lib/config";
+import { DEPLOYMENT, NETWORK } from "@/lib/config";
 import { useWallet } from "./wallet-provider";
 import { CafecaTile } from "./cafeca-logo";
 import { TermsGate } from "./terms-gate";
@@ -63,7 +63,7 @@ export function AppShell({ children, title, requireSession = true }: { children:
           <CafecaTile className="size-8" />
           <div>
             <div className="text-[15px] font-semibold leading-tight">{title}</div>
-            <div className="text-[11px] text-ink-3">Boltchain 測試網</div>
+            <div className="text-[11px] text-ink-3">{NETWORK.name}</div>
           </div>
         </div>
         <div className="flex items-center gap-1.5">

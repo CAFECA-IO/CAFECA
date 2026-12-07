@@ -17,6 +17,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "fs";
 import path from "path";
 import { createPublicClient, createWalletClient, defineChain, encodeFunctionData, getAddress, http, isAddress, type Abi, type Address, type Hex } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
+import { deploymentFile, NETWORK } from "./network.mjs";
 
 const ENV_FILE = ".env.local";
 const env: Record<string, string> = {};
@@ -27,11 +28,11 @@ if (existsSync(ENV_FILE))
   }
 Object.assign(env, Object.fromEntries(Object.entries(process.env).filter(([, v]) => v !== undefined)) as Record<string, string>);
 
-const DEP_FILE = ["deployments/boltchain-testnet.local.json", "deployments/boltchain-testnet.json"].find((f) => existsSync(f))!;
+const DEP_FILE = deploymentFile()!;
 const dep = JSON.parse(readFileSync(DEP_FILE, "utf8"));
 const art = (n: string) => JSON.parse(readFileSync(path.join("scripts", "artifacts", `${n}.json`), "utf8")) as { abi: Abi; bytecode: Hex };
 const MS = art("CafecaMultisig").abi;
-const chain = defineChain({ id: dep.chainId, name: "boltchain", nativeCurrency: { name: "BOLT", symbol: "BOLT", decimals: 18 }, rpcUrls: { default: { http: [env.RPC_URL] } } });
+const chain = defineChain({ id: dep.chainId, name: NETWORK.name, nativeCurrency: NETWORK.native, rpcUrls: { default: { http: [env.RPC_URL ?? NETWORK.rpc] } } });
 const pub = createPublicClient({ chain, transport: http(env.RPC_URL) });
 const operator = () => createWalletClient({ chain, account: privateKeyToAccount(env.DEPLOYER_PRIVATE_KEY as Hex), transport: http(env.RPC_URL) });
 

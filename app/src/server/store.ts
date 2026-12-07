@@ -77,10 +77,53 @@ export type Store = {
   termsConsents?: Record<string, { version: string; hash: string; at: number; signature: string }[]>;
   /** 稽核紀錄上鏈紀錄（P3-A6） */
   auditAnchors?: { count: number; head: string; tx: string; block: number; at: number }[];
+  /**
+   * 裝置金鑰目錄（鏈下）：帳戶（小寫）→ keyId（小寫）→ 公鑰。
+   * 從 KeyringValidator 同步而來，登入與 Passkey 簽章驗證只讀這裡，不需要區塊鏈（server/passkey-auth）。
+   */
+  keyDirectory?: Record<string, Record<string, DirectoryKey>>;
+  /** 金鑰目錄同步進度（處理到哪個區塊的 KeyAdded／KeyRemoved／KeysWiped／RecoveryExecuted） */
+  keyDirectorySync?: { lastBlock: number; at: number };
+  /** 上鏈排隊（server/anchor/outbox.ts）：鏈不可用時保留，恢復後依序送出 */
+  anchorOutbox?: AnchorJob[];
+  /** 已上鏈紀錄：同一筆可有多條鏈（換鏈時重新上傳） */
+  anchorRecords?: AnchorRecord[];
   /** 管理後台人員（P3-A3）：每人一個帳號、以 Passkey 登入 */
   staff?: Record<string, Staff>;
   /** 人員邀請碼（只存 SHA-256；72 小時、一次性） */
   staffInvites?: Record<string, { name: string; roles: StaffRole[]; staffId?: string; by: string; exp: number; used: boolean }>;
+};
+
+export type DirectoryKey = { qx: string; qy: string; rpIdHash: string; keyClass: number; addedAt: number; syncedAt: number };
+
+/** 上鏈工作：seqType 為序列種類（audit、asset、evidence…），seqId 在同一序列內遞增 */
+export type AnchorJob = {
+  id: string;
+  seqType: string;
+  seqId: number;
+  root: string;
+  meta: string;
+  /** 鏈下先算好的 header 鏈（與鏈無關，見 server/anchor/header.ts） */
+  prevHeaderHash: string;
+  headerHash: string;
+  createdAt: number;
+  attempts: number;
+  nextAttemptAt: number;
+  lastError?: string;
+  /** 已送出、等待確認的交易 */
+  pendingTx?: { chainId: number; hash: string; sentAt: number };
+};
+
+export type AnchorRecord = {
+  seqType: string;
+  seqId: number;
+  root: string;
+  meta?: string;
+  headerHash: string;
+  chainId: number;
+  txHash: string;
+  block: number;
+  anchoredAt: number;
 };
 
 export type StaffRole = "admin" | "kyc" | "disclosure" | "limits" | "audit";

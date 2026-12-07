@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { concat, encodeFunctionData, type Address, type Hex } from "viem";
-import { DEPLOYMENT } from "@/lib/config";
+import { DEPLOYMENT, NETWORK } from "@/lib/config";
 import { deviceDirectoryAbi, identityAccountFactoryAbi } from "@/lib/contracts/abis";
 import { api, knownIdentities, loginWithDevicePasskey, passkeySigner, publicClient, saveWallet, submitOp } from "@/lib/client";
 import { ensureDeviceKey } from "@/lib/chat-crypto";
@@ -129,7 +129,7 @@ export default function Onboarding() {
 
       {!DEPLOYMENT.deployed && (
         <div className="mb-4">
-          <Notice tone="warn">合約尚未部署到 Boltchain 測試網。請在專案目錄執行 npm run deploy。</Notice>
+          <Notice tone="warn">合約尚未部署到 {NETWORK.name}。請在專案目錄執行 npm run deploy。</Notice>
         </div>
       )}
 

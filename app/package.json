@@ -22,7 +22,9 @@
     "gate": "tsx scripts/launch-gate.mts",
     "cutover": "tsx --conditions react-server scripts/signer-cutover.mts",
     "multisig": "tsx scripts/multisig.mts",
-    "hsm": "tsx --conditions react-server scripts/hsm.mts"
+    "hsm": "tsx --conditions react-server scripts/hsm.mts",
+    "test": "tsx --test \"src/**/*.test.ts\"",
+    "probe": "node scripts/probe.mjs"
   },
   "dependencies": {
     "@huggingface/transformers": "^4.3.0",

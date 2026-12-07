@@ -4,6 +4,7 @@ import type { ReactNode } from "react";
 import { CardFront } from "@/components/cafeca-card";
 import { CafecaMark, CafecaTile } from "@/components/cafeca-logo";
 import { LandingCta } from "@/components/landing-cta";
+import { NETWORK } from "@/lib/config";
 
 export const metadata: Metadata = {
   title: "CAFECA 數位身分證｜你的身分，由你自己的金鑰掌握",
@@ -54,7 +55,7 @@ export default function Landing() {
               同時是一個能聊天付款、能交給 AI 代辦事情的錢包。
             </p>
             <LandingCta className="mt-8" />
-            <p className="mt-4 text-xs text-ink-3">目前為 Boltchain 測試網原型，使用測試幣，不涉及真實金錢。</p>
+            <p className="mt-4 text-xs text-ink-3">目前為 {NETWORK.name} 原型，畫面與流程可能調整。</p>
           </div>
           <div className="relative mx-auto w-full max-w-[380px]">
             <div className="absolute -inset-6 -z-10 rounded-[40px] bg-brand-bg blur-2xl" />
@@ -236,7 +237,7 @@ export default function Landing() {
               不行。平台備援金鑰在合約層面就沒有轉帳權限，只能發起「換裝置」的恢復，而且必須公開等待 48 小時，你隨時能取消。平台贊助的 gas 費也只是付手續費，不經手你的資產。
             </Faq>
             <Faq q="如果 CAFECA 公司不在了呢？">
-              你的身分合約在 Boltchain 區塊鏈上，由你的裝置金鑰與卡片控制，不依賴 CAFECA 的伺服器存在。平台消失只代表少了一條備援恢復的管道。
+              你的錢包合約在 {NETWORK.name} 區塊鏈上，由你的裝置金鑰與卡片控制；登入與身分驗證不需要區塊鏈也能運作。平台消失只代表少了一條備援恢復的管道。
             </Faq>
             <Faq q="我的臉部影像與證件會被保存在區塊鏈上嗎？">
               不會。區塊鏈上只有「已通過 L2 實名」的等級證明與欄位的雜湊根（Merkle root），看不出任何個資。影像只交給 KYC 單位比對本人，依法規保存與銷毀。
@@ -250,7 +251,7 @@ export default function Landing() {
 
       <footer className="border-t border-line">
         <div className="mx-auto flex max-w-6xl flex-col items-start justify-between gap-3 px-4 py-8 text-xs text-ink-3 sm:flex-row sm:items-center sm:px-6">
-          <div>© CAFECA · Boltchain 測試網原型（chainId 8018），畫面與流程可能調整。</div>
+          <div>© CAFECA · {NETWORK.name} 原型（chainId {NETWORK.chainId}），畫面與流程可能調整。</div>
           <div className="flex gap-4">
             <Link href="/start" className="hover:text-brand">建立身分</Link>
             <Link href="/link" className="hover:text-brand">連結裝置</Link>

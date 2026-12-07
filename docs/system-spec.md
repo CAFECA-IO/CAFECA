@@ -1143,6 +1143,8 @@ headerHash = keccak256(abi.encode("CAFECA_EPOCH_V2", ...依上列順序))
 
 ### 11.5 鏈上合約 `CafecaEpochAnchor`
 
+> **2026-12-07 更新**：實作改為通用合約 `CafecaAnchor`（`contracts/src/anchor/CafecaAnchor.sol`，見 11.9），存證期以 `seqType = "epoch"` 上鏈，本節欄位改放在 header 的 `meta`。部署於 BorgChain 主網（chain ID 28222）；Boltchain 上的存證不遷移。
+
 新增合約，取代 v0.x `AuditAnchor`（舊合約保留供查詢歷史，不再寫入）。
 
 ```solidity
@@ -1238,7 +1240,7 @@ stateDiagram-v2
 ```json
 {
   "version": 1,
-  "chainId": 8018,
+  "chainId": 28222,
   "anchorContract": "0x…",
   "epoch": { "id": 10421, "cutoffAt": "2026-11-10T08:00:00Z", "headerHash": "0x…", "anchorTx": "0x…" },
   "header": { "stateRoot": "0x…", "sumPoints": "3456789", "...": "…" },
@@ -1256,4 +1258,57 @@ stateDiagram-v2
 ```
 
 **驗證步驟**：重算 `accountRef` 與 `leaf` → 沿 `path` 重算到根，得到 `(stateRoot, sumPoints)` → 以 `epoch.anchorTx` 讀取 `EpochAnchored` 事件，比對 `epoch`、`stateRoot`、`sumPoints` 與 `headerHash` → 全部相符即通過。驗證程式以 TypeScript 撰寫、只依賴 viem，開源於 `app/sdk/cafeca-audit-verify.ts`。
+
+### 11.9 區塊鏈轉接層與上鏈佇列（2026-12-07）
+
+**網路設定**：`deployments/networks.json`，以 `CAFECA_NETWORK` 選擇（預設 `borgchain`）。
+
+| 項目 | 值 |
+|---|---|
+| chain ID | 28222 |
+| JSON-RPC（寫入交易一律經此） | `https://borg-rpc.caloud.tw` |
+| 瀏覽器 | `https://borg-explorer.caloud.tw`（`/borg`、`/borg/drone/<地址>`） |
+| 原生代幣 | nanite（18 位小數） |
+
+**合約 `CafecaAnchor`**：
+
+```solidity
+function anchor(bytes32 seqType, uint64 seqId, bytes32 root, bytes32 prevHeaderHash, bytes meta) returns (bytes32 headerHash);
+// require: seqId == heads[seqType].seqId + 1；prevHeaderHash == heads[seqType].headerHash；root != 0
+function checkpoint(bytes32 seqType, uint64 seqId, bytes32 headerHash, bytes32 historyRoot, bytes meta); // 換鏈：序列尚未開始時接續
+function backfill(bytes32 seqType, uint64 seqId, bytes32 root, bytes32 prevHeaderHash, bytes meta) returns (bytes32); // 補 checkpoint 之前的歷史
+headerHash = keccak256(abi.encode(keccak256("CAFECA_ANCHOR_HEADER_V1"), seqType, seqId, root, prevHeaderHash, keccak256(meta)))
+```
+
+- `seqType = keccak256(序列名稱)`：`epoch`（資產）、`evidence`（資料證明）、`audit`（稽核紀錄）；預備環境加 `stg-` 前綴。
+- headerHash **不含 chainId**：同一份歷史在任何鏈上的 header 雜湊相同。
+- owner 為部署者（之後移交 CafecaMultisig，兩段式）；operator 為上鏈金鑰 `ANCHOR_PRIVATE_KEY`。
+
+**伺服器**（`app/src/server/anchor/`）：
+
+| 檔案 | 內容 |
+|---|---|
+| `chain-adapter.ts` | `ChainAdapter` 介面：`health`、`head(seqType)`、`submit`、`receipt`、`txUrl` |
+| `evm-adapter.ts` | EVM 實作（BorgChain） |
+| `header.ts` | 鏈下 header 計算（與合約一致，有對照測試） |
+| `outbox.ts` | `enqueueAnchor`、`processOutbox`、`anchorStatus` |
+| `worker.ts` | 每分鐘處理佇列、同步金鑰目錄 |
+
+**上鏈佇列**（`anchorOutbox`；正式版為 `anchor_outbox` 資料表）：`{ id, seqType, seqId, root, meta, prevHeaderHash, headerHash, attempts, nextAttemptAt, lastError, pendingTx }`。完成後移到 `anchorRecords`（`anchor_records`：同一筆可有多條鏈）。
+
+處理規則：
+
+1. 每個序列只處理最前面一筆，確保順序。
+2. 送出前檢查鏈健康與合約進度：鏈上已有該筆且 header 相符 → 視為完成；不連續或 header 不符 → 停住並告警，需人工確認。
+3. 失敗以指數退避重試（30 秒起、上限 1 小時）；送出 2 分鐘仍未確認即重送（合約拒絕重複序號，不會重複上鏈）。
+4. `anchorStatus.health`：`ok`、`delayed`（最久等待 ≥ 1 小時）、`warn`（≥ 6 小時）、`critical`（≥ 24 小時）、`not-configured`。延遲**不影響**任何帳號狀態。
+
+**換鏈流程**：新增一個 `ChainAdapter` 實作 → 新鏈部署 `CafecaAnchor` → 依序重新上傳歷史（或 `checkpoint` 接續後 `backfill`）→ 期間新工作雙寫兩條鏈 → 新鏈追上後舊鏈停止寫入。既有收據以 CAFECA 簽章＋舊鏈 anchor 仍可驗證，可另行取得補上新鏈 anchor 的版本。
+
+### 11.10 鏈下 Passkey 驗證（身分與區塊鏈脫鉤）
+
+- **金鑰目錄**（`keyDirectory`；正式版為 `passkeys` 資料表）：帳戶 → keyId → `{ qx, qy, rpIdHash, keyClass, addedAt, syncedAt }`。
+- **驗證**（`app/src/server/passkey-auth/`）：解開 ERC-1271 簽章（validator ‖ `abi.encode(SignatureData)`），以目錄中的公鑰執行與合約 `WebAuthnLib.verify` 相同的檢查：rpIdHash、UP＋UV 旗標、無 AT 旗標、`"type":"webauthn.get"`、`"challenge":"<base64url(hash)>"`、low-s、P-256 簽章。登入、條款同意、資料調閱同意都改用此驗證。
+- **同步**：背景每分鐘依索引的 `KeyAdded`、`KeyRemoved`、`KeysWiped`、`RecoveryExecuted` 事件更新目錄；目錄沒有的金鑰（剛新增的裝置）才嘗試向鏈補讀，鏈不可用時回 503「這個裝置是新加入的，暫時無法確認」，其他已登記的裝置照常登入。
+- **邊界**：`src/app/api/auth/**`、`server/session.ts`、`server/login.ts`、`server/passkey-auth/**`（`key-sync.ts` 除外）不得引用 `server/chain` 或 `server/anchor`（ESLint `no-restricted-imports`）。
 

@@ -3,7 +3,7 @@ import { randomBytes } from "crypto";
 import { promises as fs } from "fs";
 import path from "path";
 import { getAddress, keccak256, toHex, type Address } from "viem";
-import { DEPLOYMENT, IdentityStatus } from "@/lib/config";
+import { DEPLOYMENT, IdentityStatus, NETWORK } from "@/lib/config";
 import { memberValidatorAbi } from "@/lib/contracts/abis";
 import { publicClient } from "./chain";
 import { attestIdentity, changeIdentityStatus, identityState } from "./identity";
@@ -179,7 +179,7 @@ export async function moeacaChallenge(me: Address, entity: Address) {
   const tbs = [
     "CAFECA 法人帳戶綁定",
     `法人帳戶：${getAddress(entity)}`,
-    `鏈：Boltchain ${DEPLOYMENT.chainId}`,
+    `鏈：${NETWORK.name} ${DEPLOYMENT.chainId}`,
     `申請人：${getAddress(me)}`,
     `隨機碼：${id}`,
     `有效期限：${new Date(exp).toISOString()}`,

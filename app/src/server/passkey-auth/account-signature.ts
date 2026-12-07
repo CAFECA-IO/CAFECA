@@ -1,0 +1,49 @@
+import "server-only";
+import { getAddress, type Address, type Hex } from "viem";
+import { DEPLOYMENT } from "@/lib/config";
+import { decode1271, verifyWebAuthn } from "./webauthn-verify";
+import { getDirectoryKey } from "./key-directory";
+import { learnKey, syncKeyDirectory } from "./key-sync";
+
+/**
+ * 帳戶的 Passkey 簽章驗證（取代對鏈上 isValidSignature 的呼叫）。
+ *
+ * 1. 以鏈下金鑰目錄中的公鑰驗證 WebAuthn 斷言：區塊鏈異常時登入照常。
+ * 2. 目錄還沒有這把金鑰（剛新增的裝置）時，才嘗試從鏈上補讀；鏈不可用則回報暫時無法驗證這把新金鑰。
+ * 3. 每次驗證都在背景觸發目錄同步（最多每 30 秒一次），讓移除、恢復盡快反映。
+ */
+
+export type SignatureResult =
+  | { ok: true; keyId: Hex; source: "directory" | "chain" }
+  | { ok: false; reason: "malformed" | "unsupported-validator" | "unknown-key" | "invalid" | "key-unavailable" };
+
+export async function verifyAccountSignature(account: Address, hash: Hex, signature: Hex): Promise<SignatureResult> {
+  void syncKeyDirectory();
+  const d = decode1271(signature);
+  if (!d) return { ok: false, reason: "malformed" };
+  if (!DEPLOYMENT.keyring || getAddress(d.validator) !== getAddress(DEPLOYMENT.keyring)) return { ok: false, reason: "unsupported-validator" };
+
+  let key = await getDirectoryKey(account, d.keyId);
+  let source: "directory" | "chain" = "directory";
+  if (!key) {
+    try {
+      if (!(await learnKey(account, d.keyId))) return { ok: false, reason: "unknown-key" };
+    } catch {
+      return { ok: false, reason: "key-unavailable" };
+    }
+    key = await getDirectoryKey(account, d.keyId);
+    source = "chain";
+    if (!key) return { ok: false, reason: "unknown-key" };
+  }
+  const challenge = Buffer.from(hash.slice(2), "hex");
+  if (!verifyWebAuthn(challenge, d.sig, key.rpIdHash as Hex, key.qx as Hex, key.qy as Hex)) return { ok: false, reason: "invalid" };
+  return { ok: true, keyId: d.keyId, source };
+}
+
+export const SIGNATURE_ERROR: Record<Exclude<SignatureResult, { ok: true }>["reason"], { status: number; message: string }> = {
+  malformed: { status: 400, message: "簽章格式錯誤" },
+  "unsupported-validator": { status: 400, message: "不支援的簽章驗證模組" },
+  "unknown-key": { status: 401, message: "這把 Passkey 不屬於此帳戶" },
+  invalid: { status: 401, message: "簽章驗證失敗" },
+  "key-unavailable": { status: 503, message: "這個裝置是新加入的，暫時無法確認；請改用其他已登記的裝置，或稍後再試" },
+};

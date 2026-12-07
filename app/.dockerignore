@@ -1,0 +1,11 @@
+node_modules
+.next
+data
+.env*
+!.env.example
+deployments/*.local.json
+models
+public/mediapipe
+*.log
+.DS_Store
+tsconfig.tsbuildinfo

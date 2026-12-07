@@ -1,0 +1,65 @@
+# CAFECA 錢包服務：Caloud compose（計畫第 5 節）
+# Caloud 一般 App 的限制：不可使用 ports、privileged、主機路徑掛載、build。
+# 映像由 .github/workflows/caloud-image.yml 建置並推送到 ghcr.io。
+#
+# 部署（Caloud MCP）：
+#   create_app（compose＝本檔，env＝依 .env.example 填好的內容）
+#   create_domain → 設定 DNS → verify_domain → bind_domain（service: app, port: 10002）
+#
+# 區塊鏈：寫入交易一律經 RPC_URL（BorgChain 主網 https://borg-rpc.caloud.tw）。
+# 區塊鏈不可用時，登入與身分驗證照常；上鏈工作留在佇列、恢復後依序補送。
+services:
+  app:
+    image: ghcr.io/cafeca-io/cafeca-app:${CAFECA_IMAGE_TAG:-main}
+    restart: unless-stopped
+    environment:
+      CAFECA_MODE: ${CAFECA_MODE:-}
+      PUBLIC_ORIGIN: ${PUBLIC_ORIGIN}
+      RPC_URL: ${RPC_URL:-https://borg-rpc.caloud.tw}
+      PUBLIC_RPC_URL: ${PUBLIC_RPC_URL:-}
+      SESSION_SECRET: ${SESSION_SECRET}
+      DEPLOYER_PRIVATE_KEY: ${DEPLOYER_PRIVATE_KEY}
+      ANCHOR_PRIVATE_KEY: ${ANCHOR_PRIVATE_KEY}
+      PAYMASTER_SIGNER_KEY: ${PAYMASTER_SIGNER_KEY}
+      CARD_ISSUER_KEY: ${CARD_ISSUER_KEY}
+      KYC_SIGNER_KEY: ${KYC_SIGNER_KEY}
+      VISA_OPERATOR_KEY: ${VISA_OPERATOR_KEY}
+      MERCHANT_KEY: ${MERCHANT_KEY}
+      GUARDIAN_ROOT_KEY: ${GUARDIAN_ROOT_KEY}
+      GUARDIAN_SEED: ${GUARDIAN_SEED}
+      KYC_REVIEW_TOKEN: ${KYC_REVIEW_TOKEN:-}
+      KYC_PAIRWISE_KEY: ${KYC_PAIRWISE_KEY:-}
+      DISCLOSURE_SIGNING_KEY: ${DISCLOSURE_SIGNING_KEY:-}
+      CRON_SECRET: ${CRON_SECRET}
+      TERMS_VERSION: ${TERMS_VERSION:-}
+      POLICY_VERSION: ${POLICY_VERSION:-}
+      POLICY_APPROVED: ${POLICY_APPROVED:-}
+    volumes:
+      - app-data:/app/data
+
+  # Caloud 沒有 crontab：以 sidecar 定時呼叫原本由 crontab 執行的排程 API
+  cron:
+    image: curlimages/curl:8.11.1
+    restart: unless-stopped
+    depends_on:
+      - app
+    environment:
+      CRON_SECRET: ${CRON_SECRET}
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        base=http://app:10002
+        last_day=""
+        while true; do
+          curl -fsS -X POST "$$base/api/identity/sync" > /dev/null 2>&1 || echo "identity sync failed"
+          now=$$(date -u +%H%M); day=$$(date -u +%F)
+          # 每天 UTC 19:41（臺灣 03:41）：同意逾期、保存期限清除、稽核紀錄排入上鏈；19:17 法人商工登記監控
+          if [ "$$now" \> "1940" ] && [ "$$day" != "$$last_day" ]; then
+            curl -fsS -X POST "$$base/api/entity/sync" > /dev/null 2>&1 || echo "entity sync failed"
+            curl -fsS -X POST -H "x-cafeca-cron: $$CRON_SECRET" "$$base/api/maintenance" > /dev/null 2>&1 && last_day=$$day || echo "maintenance failed"
+          fi
+          sleep 300
+        done
+
+volumes:
+  app-data:

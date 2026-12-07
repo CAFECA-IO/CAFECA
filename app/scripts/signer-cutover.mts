@@ -18,6 +18,7 @@
  */
 import { copyFileSync, existsSync, readFileSync, writeFileSync } from "fs";
 import path from "path";
+import { deploymentFile, NETWORK } from "./network.mjs";
 
 const ENV_FILE = ".env.local";
 const [cmd, ...flags] = process.argv.slice(2);
@@ -28,10 +29,9 @@ function loadEnv() {
     const m = /^([A-Z0-9_]+)=(.*)$/.exec(l.trim());
     if (m && process.env[m[1]] === undefined) process.env[m[1]] = m[2];
   }
-  for (const f of ["boltchain-testnet.local.json", "boltchain-testnet.json"]) {
-    const p = path.join("deployments", f);
-    if (existsSync(p) && !process.env.NEXT_PUBLIC_CAFECA_DEPLOYMENT) process.env.NEXT_PUBLIC_CAFECA_DEPLOYMENT = JSON.stringify(JSON.parse(readFileSync(p, "utf8")));
-  }
+  const p = deploymentFile();
+  if (p && !process.env.NEXT_PUBLIC_CAFECA_DEPLOYMENT) process.env.NEXT_PUBLIC_CAFECA_DEPLOYMENT = JSON.stringify(JSON.parse(readFileSync(p, "utf8")));
+  if (!process.env.NEXT_PUBLIC_CAFECA_NETWORK) process.env.NEXT_PUBLIC_CAFECA_NETWORK = JSON.stringify(NETWORK);
 }
 
 function setEnvLines(changes: Record<string, string | null>) {

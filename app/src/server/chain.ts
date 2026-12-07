@@ -1,15 +1,15 @@
 import "server-only";
 import { createPublicClient, createWalletClient, http, type Hex } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
-import { boltchain } from "@/lib/config";
+import { cafecaChain } from "@/lib/config";
 import { env } from "./env";
 
-export const publicClient = createPublicClient({ chain: boltchain, transport: http(env.rpcUrl, { timeout: 30_000 }) });
+export const publicClient = createPublicClient({ chain: cafecaChain, transport: http(env.rpcUrl, { timeout: 30_000 }) });
 
 export function operatorWallet() {
   return createWalletClient({
     account: privateKeyToAccount(env.operatorKey()),
-    chain: boltchain,
+    chain: cafecaChain,
     transport: http(env.rpcUrl, { timeout: 60_000 }),
   });
 }

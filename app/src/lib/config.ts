@@ -17,6 +17,8 @@ export type Deployment = {
   /** 法人帳戶（規格 §16.4）；舊部署沒有時為 undefined（npm run deploy -- --entity 增量部署） */
   memberValidator?: Address;
   auditAnchor?: Address;
+  /** 通用存證合約（資產 epoch、資料證明、稽核紀錄；見 server/anchor） */
+  cafecaAnchor?: Address;
   multisig?: Address;
   entityFactory?: Address;
   paymaster: Address;
@@ -24,27 +26,52 @@ export type Deployment = {
   startBlock: number;
 };
 
+/** 網路設定（deployments/networks.json，由 next.config.ts 依 CAFECA_NETWORK 選定，預設 borgchain） */
+export type Network = {
+  key: string;
+  chainId: number;
+  name: string;
+  rpc: string;
+  explorer: string;
+  native: { name: string; symbol: string; decimals: number };
+  deprecated?: boolean;
+};
+
+const BORGCHAIN: Network = {
+  key: "borgchain",
+  chainId: 28222,
+  name: "BorgChain",
+  rpc: "https://borg-rpc.caloud.tw",
+  explorer: "https://borg-explorer.caloud.tw",
+  native: { name: "nanite", symbol: "nanite", decimals: 18 },
+};
+
+export const NETWORK: Network = { ...BORGCHAIN, ...(JSON.parse(process.env.NEXT_PUBLIC_CAFECA_NETWORK ?? "{}") as Partial<Network>) };
+
 /**
- * 部署位址由 next.config.ts 在啟動時讀入（優先 deployments/boltchain-testnet.local.json，
- * 沒有才用 git 追蹤的 deployments/boltchain-testnet.json），避免每個人部署後改到共用檔案。
+ * 部署位址由 next.config.ts 在啟動時讀入（優先 deployments/<network>.local.json，
+ * 沒有才用 git 追蹤的 deployments/<network>.json），避免每個人部署後改到共用檔案。
  */
 export const DEPLOYMENT = JSON.parse(process.env.NEXT_PUBLIC_CAFECA_DEPLOYMENT ?? "{}") as Deployment;
 
-export const CHAIN_ID = DEPLOYMENT.chainId ?? 8018;
+export const CHAIN_ID = DEPLOYMENT.chainId ?? NETWORK.chainId;
 
-/** Boltchain 測試網公開 RPC（伺服器端可用 .env.local 的 RPC_URL 覆寫） */
-export const BOLTCHAIN_RPC = "https://boltchain.cafeca.io";
+/** 原生幣代號（BorgChain：nanite） */
+export const NATIVE_SYMBOL = NETWORK.native.symbol;
 
 /** 瀏覽器一律經由 /api/rpc 代理（避免 CORS 與 mixed content），伺服器直連 RPC_URL */
-export const boltchain = defineChain({
+export const cafecaChain = defineChain({
   id: CHAIN_ID,
-  name: "Boltchain Testnet",
-  nativeCurrency: { name: "BOLT", symbol: "BOLT", decimals: 18 },
-  rpcUrls: { default: { http: [BOLTCHAIN_RPC] } },
-  blockExplorers: { default: { name: "Boltchain Explorer", url: "https://boltchain.cafeca.io" } },
+  name: NETWORK.name,
+  nativeCurrency: NETWORK.native,
+  rpcUrls: { default: { http: [NETWORK.rpc] } },
+  blockExplorers: { default: { name: `${NETWORK.name} Explorer`, url: NETWORK.explorer } },
 });
 
-export const EXPLORER = "https://boltchain.cafeca.io";
+/** @deprecated 改用 cafecaChain；保留給尚未改名的程式 */
+export const boltchain = cafecaChain;
+
+export const EXPLORER = NETWORK.explorer;
 
 export const TWDC_DECIMALS = 6;
 

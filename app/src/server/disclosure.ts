@@ -16,6 +16,7 @@ import { addBusinessDays, policy } from "./policy";
 import { caseDir } from "./kyc-pipeline";
 import { HttpError } from "./session";
 import { read, update, type Disclosure, type RelyingParty, type Store } from "./store";
+import { SIGNATURE_ERROR, verifyAccountSignature } from "./passkey-auth";
 
 /**
  * 依賴方資料調閱（規格 §16.6 P2、issue #2 §4）
@@ -281,8 +282,6 @@ export function consentMessage(d: Disclosure, rpName: string, decision: "approve
   ].join("\n");
 }
 
-const ERC1271 = [{ type: "function", name: "isValidSignature", stateMutability: "view", inputs: [{ type: "bytes32" }, { type: "bytes" }], outputs: [{ type: "bytes4" }] }] as const;
-
 export async function decideConsent(me: Address, id: string, decision: "approve" | "deny", signature: Hex) {
   const s = await read();
   const d = s.disclosures?.[id];
@@ -294,8 +293,9 @@ export async function decideConsent(me: Address, id: string, decision: "approve"
   }
   const rp = s.relyingParties![d.rp];
   const msg = consentMessage(d, rp.name, decision);
-  const magic = await publicClient.readContract({ address: me, abi: ERC1271, functionName: "isValidSignature", args: [hashMessage(msg), signature] }).catch(() => "0x");
-  if (magic !== "0x1626ba7e") throw new HttpError(400, "Passkey 簽章驗證失敗");
+  // 鏈下驗證（計畫 I-1）：區塊鏈異常時仍可簽署同意
+  const sigCheck = await verifyAccountSignature(me, hashMessage(msg), signature);
+  if (!sigCheck.ok) throw new HttpError(sigCheck.reason === "key-unavailable" ? 503 : 400, sigCheck.reason === "key-unavailable" ? SIGNATURE_ERROR[sigCheck.reason].message : "Passkey 簽章驗證失敗");
   await update((st) => {
     const x = st.disclosures![id];
     x.consent = { ...x.consent, status: decision === "approve" ? "granted" : "denied", at: Date.now(), signature };
