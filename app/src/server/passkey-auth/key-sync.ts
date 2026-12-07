@@ -50,7 +50,9 @@ export function syncKeyDirectory(opts: { force?: boolean } = {}): Promise<void> 
   lastRun = Date.now();
   running = (async () => {
     await syncIndex().catch(() => undefined);
-    const from = (await read()).keyDirectorySync?.lastBlock ?? -1;
+    const st = await read();
+    // 目錄屬於另一個 KeyringValidator（換鏈或重新部署）時從頭同步
+    const from = st.keyDirectoryKeyring === (DEPLOYMENT.keyring ?? "").toLowerCase() ? (st.keyDirectorySync?.lastBlock ?? -1) : -1;
     // queryEvents 由新到舊取；不設上限，再改成由舊到新處理
     const events = (
       await queryEvents({ names: ["KeyAdded", "KeyRemoved", "KeysWiped", "RecoveryExecuted"], afterBlock: from, limit: Number.MAX_SAFE_INTEGER })
@@ -65,6 +67,7 @@ export function syncKeyDirectory(opts: { force?: boolean } = {}): Promise<void> 
     }
     if (last > from) {
       await update((s) => {
+        s.keyDirectoryKeyring = (DEPLOYMENT.keyring ?? "").toLowerCase();
         s.keyDirectorySync = { lastBlock: last, at: Date.now() };
       });
     }

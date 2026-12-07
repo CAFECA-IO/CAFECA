@@ -1,6 +1,13 @@
 {
   "note": "Boltchain 時期的身分地址 = CREATE2(factory, salt = keccak256(abi.encode(qx, qy)), EIP-1167 clone of accountImpl)。在新鏈由原部署者依相同 nonce 部署 accountImpl 與 factory，同一把根金鑰即可在原地址重建身分（npm run legacy:replay）。地址皆為公開資訊。",
   "boltchain-testnet": {
+    "note": "cafeca.io 正式站在 Boltchain 時期自行部署的錢包合約（部署者為 cafeca.io 伺服器 .env.local.boltchain 的 DEPLOYER_PRIVATE_KEY）。以 0x64fdac51… 的根金鑰比對確認。",
+    "deployer": "0x65943578124E8Bd51ad781B2aAFFAACD6de32Ed5",
+    "accountImpl": { "address": "0x31146e5b4B064a888567404ddcEd1Ead9C1dd08D", "nonce": 139 },
+    "factory": { "address": "0x9ddc561918cB3525C880e430953Ab161ac08813D", "nonce": 147 }
+  },
+  "boltchain-testnet-shared": {
+    "note": "git 共用部署檔（開發用）的錢包合約，部署者為開發機 .env.local 的金鑰。正式站沒有使用；已於 2026-12-07 在 BorgChain 重建，僅作紀錄。",
     "deployer": "0xd30B2E133DB530B0E00E8E70Cab2d9f2595f3B3C",
     "accountImpl": { "address": "0xf836cc4B3e7517177E427c9d1Ba72A498cB2E6eb", "nonce": 46 },
     "factory": { "address": "0x134d10Be1De2877461890721b2366feAE63996dB", "nonce": 54 }

@@ -5,6 +5,7 @@ import { getAddress, keccak256, encodeAbiParameters, type Address, type Hex } fr
 import { productionMode } from "../mode";
 import { read } from "../store";
 import { accountsOfKey } from "../indexer";
+import { directoryOf } from "./key-directory";
 
 /**
  * 以此裝置的 Passkey 登入（不讀區塊鏈）：
@@ -71,7 +72,7 @@ export function recoverFromAssertion(a: DeviceAssertion, challenge: string, orig
 /** 在資料庫找擁有這把金鑰的身分：鏈下金鑰目錄優先，再查本機事件索引（都不連區塊鏈） */
 export async function accountsForKey(k: RecoveredKey): Promise<Address[]> {
   const out = new Set<string>();
-  const dir = (await read()).keyDirectory ?? {};
+  const dir = directoryOf(await read());
   for (const [account, keys] of Object.entries(dir)) {
     const e = keys[k.keyId.toLowerCase()];
     if (e && e.qx.toLowerCase() === k.qx.toLowerCase() && e.qy.toLowerCase() === k.qy.toLowerCase()) out.add(getAddress(account));

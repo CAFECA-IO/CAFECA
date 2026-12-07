@@ -82,6 +82,8 @@ export type Store = {
    * 從 KeyringValidator 同步而來，登入與 Passkey 簽章驗證只讀這裡，不需要區塊鏈（server/passkey-auth）。
    */
   keyDirectory?: Record<string, Record<string, DirectoryKey>>;
+  /** keyDirectory 對應的 KeyringValidator（小寫）；與目前部署不同時整份目錄視為過期 */
+  keyDirectoryKeyring?: string;
   /** 金鑰目錄同步進度（處理到哪個區塊的 KeyAdded／KeyRemoved／KeysWiped／RecoveryExecuted） */
   keyDirectorySync?: { lastBlock: number; at: number };
   /** 上鏈排隊（server/anchor/outbox.ts）：鏈不可用時保留，恢復後依序送出 */

@@ -13,7 +13,7 @@
  * 舊部署者金鑰檔只需要一行：LEGACY_DEPLOYER_PRIVATE_KEY=0x…（或 DEPLOYER_PRIVATE_KEY=0x…）。
  * 手續費一律由本環境的部署錢包（有餘額的那一個）自動轉入，舊部署者不需要事先有餘額。
  */
-import { existsSync, readFileSync, writeFileSync } from "fs";
+import { existsSync, readFileSync, statSync, writeFileSync } from "fs";
 import path from "path";
 import {
   createPublicClient,
@@ -55,6 +55,10 @@ const legacyCfg = JSON.parse(readFileSync(path.join(ROOT, "deployments", "legacy
   factory: { address: Address; nonce: number };
 };
 
+if (!existsSync(keyFileArg) || statSync(keyFileArg).isDirectory()) {
+  console.error(`${keyFileArg} 不是金鑰檔${existsSync(keyFileArg) ? "（是資料夾；scp 可能把檔案放進了這個資料夾，請指定裡面的檔案）" : "（不存在）"}`);
+  process.exit(1);
+}
 const legacyEnv = parseEnv(keyFileArg);
 const legacyKey = (legacyEnv.LEGACY_DEPLOYER_PRIVATE_KEY ?? legacyEnv.DEPLOYER_PRIVATE_KEY) as Hex;
 if (!legacyKey) throw new Error(`${keyFileArg} 沒有 LEGACY_DEPLOYER_PRIVATE_KEY`);
