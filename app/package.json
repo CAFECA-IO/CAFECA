@@ -34,7 +34,7 @@
     "asn1js": "^3.0.10",
     "jose": "^6.2.12",
     "jsqr": "^1.4.0",
-    "next": "16.3.6",
+    "next": "^16.5.0",
     "onnxruntime-node": "^1.30.0",
     "pkijs": "^3.4.1",
     "qrcode": "^1.5.4",
@@ -51,12 +51,18 @@
     "@types/react": "^19",
     "@types/react-dom": "^19",
     "eslint": "^9",
-    "eslint-config-next": "16.3.6",
+    "eslint-config-next": "^16.5.0",
     "tailwindcss": "^4",
     "tsx": "^4.23.15",
     "typescript": "^5"
   },
   "optionalDependencies": {
     "pkcs11js": "^2.1.7"
+  },
+  "allowScripts": {
+    "onnxruntime-node@1.30.0": true,
+    "onnxruntime-node@1.31.1": true,
+    "esbuild@0.28.2": true,
+    "pkcs11js@2.1.7": true
   }
 }
