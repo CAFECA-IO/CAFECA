@@ -1,0 +1,5 @@
+allowBuilds:
+  esbuild: false
+  onnxruntime-node: false
+  pkcs11js: false
+  protobufjs: false

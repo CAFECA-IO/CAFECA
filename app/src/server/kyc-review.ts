@@ -194,7 +194,7 @@ export async function staffLogin(req: Request, a: { credentialId?: string; authe
   let ok = false;
   try {
     const sig = p256.Signature.fromDER(Buffer.from(a.signature ?? "", "base64url").toString("hex"));
-    ok = p256.verify(sig, digest, "04" + pk.qx.slice(2) + pk.qy.slice(2), { lowS: false });
+    ok = p256.verify(sig.toCompactRawBytes(), digest, "04" + pk.qx.slice(2) + pk.qy.slice(2), { lowS: false });
   } catch {
     ok = false;
   }
