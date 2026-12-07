@@ -2,19 +2,16 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
-import { erc20Abi, getAddress, isAddress, keccak256, parseUnits, toHex, type Address } from "viem";
-import { DEPLOYMENT, TWDC_DECIMALS } from "@/lib/config";
-import { api, publicClient } from "@/lib/client";
+import { getAddress, isAddress, keccak256, toHex, type Address } from "viem";
+import { api } from "@/lib/client";
 import { runOp } from "@/lib/actions";
-import { ROLE, ROLE_LABEL, createEntityCall, entityLimits, predictEntity, runEntityOp, setMemberCall } from "@/lib/entity";
-import { execCall } from "@/lib/userop";
-import { encodeFunctionData } from "viem";
+import { ROLE, ROLE_LABEL, createEntityCall, predictEntity, runEntityOp, setMemberCall } from "@/lib/entity";
 import { HipkiError, hipkiCards, hipkiSign, type HipkiCard } from "@/lib/hipki";
 import { AddressInput } from "@/components/address-input";
 import { AppShell } from "@/components/app-shell";
 import { useCardConfirm } from "@/components/card-provider";
 import { useWallet } from "@/components/wallet-provider";
-import { Badge, Button, Field, Notice, Panel, Spinner, TxLink, cx, errMsg, fmtTwdc, inputCls, short, useToast } from "@/components/ui";
+import { Badge, Button, Field, Notice, Panel, Spinner, TxLink, cx, errMsg, inputCls, short, useToast } from "@/components/ui";
 
 type Application = { id: string; ubn: string; status: "pending" | "review" | "approved" | "rejected"; path: string; at: number; companyName: string | null; reasons: string[]; result: { txHash?: string; error?: string } | null };
 type Entity = {
@@ -80,7 +77,7 @@ function CompanyBody() {
     <>
       <Panel title="公司帳戶">
         <p className="text-sm text-ink-2">
-          公司帳戶是一個獨立的 CAFECA 身分，沒有自己的金鑰，由你與同事以各自的 Passkey 代為簽署，稽核時看得到是誰簽的。通過商工登記驗證後才能動用資金；額度由 CAFECA 設定。
+          公司帳戶是一個獨立的 CAFECA 身分，沒有自己的金鑰，由你與同事以各自的 Passkey 代為簽署，稽核時看得到是誰簽的。通過商工登記驗證後，成員可以用公司身分登入網站與簽署文件。
         </p>
       </Panel>
 
@@ -122,25 +119,15 @@ function EntityCard({ e, open, onToggle, onChanged }: { e: Entity; open: boolean
   const toast = useToast();
   const admin = e.role === ROLE.ADMIN;
   const [members, setMembers] = useState<Member[] | null>(null);
-  const [bal, setBal] = useState<bigint | null>(null);
-  const [lim, setLim] = useState<{ perTx: bigint; daily: bigint; spent: bigint } | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [ubn, setUbn] = useState("");
   const [letter, setLetter] = useState<File | null>(null);
   const [newMember, setNewMember] = useState("");
   const [newRole, setNewRole] = useState<number>(ROLE.OPERATOR);
-  const [to, setTo] = useState("");
-  const [amount, setAmount] = useState("");
 
   const refresh = useCallback(async () => {
-    const [m, b, l] = await Promise.all([
-      api<{ members: Member[] }>(`/api/entity/members?entity=${e.entity}`).catch(() => null),
-      publicClient.readContract({ address: DEPLOYMENT.twdc, abi: erc20Abi, functionName: "balanceOf", args: [e.entity] }).catch(() => null),
-      entityLimits(e.entity).catch(() => null),
-    ]);
+    const m = await api<{ members: Member[] }>(`/api/entity/members?entity=${e.entity}`).catch(() => null);
     setMembers(m?.members ?? []);
-    setBal(b);
-    setLim(l);
   }, [e.entity]);
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect
@@ -190,17 +177,6 @@ function EntityCard({ e, open, onToggle, onChanged }: { e: Entity; open: boolean
       const res = await runEntityOp(w, e.entity, setMemberCall(m, role));
       toast(<span>{role === ROLE.NONE ? "已移除成員" : "已變更角色"} <TxLink hash={res.txHash} /></span>, "ok");
     })();
-
-  const pay = wrap("pay", async () => {
-    const dest = await resolve(to);
-    const value = parseUnits(amount || "0", TWDC_DECIMALS);
-    if (value <= 0n) throw new Error("請輸入金額");
-    const call = execCall(DEPLOYMENT.twdc, encodeFunctionData({ abi: erc20Abi, functionName: "transfer", args: [dest, value] }));
-    const res = await runEntityOp(w, e.entity, call);
-    toast(<span>公司帳戶已轉出 {amount} TWDC <TxLink hash={res.txHash} /></span>, "ok");
-    setTo("");
-    setAmount("");
-  });
 
   // 工商憑證綁定（P1.5）：桌機上的 HiPKI 跨平台網頁元件＋讀卡機
   const [cards, setCards] = useState<HipkiCard[] | null | undefined>(undefined);
@@ -285,34 +261,6 @@ function EntityCard({ e, open, onToggle, onChanged }: { e: Entity; open: boolean
           )}
 
           <section>
-            <div className="mb-2 text-sm font-medium">資金</div>
-            <div className="grid grid-cols-3 gap-2 text-sm">
-              {[
-                ["餘額", bal],
-                ["單筆上限", lim?.perTx ?? null],
-                ["今日已用", lim ? lim.spent : null],
-              ].map(([k, v]) => (
-                <div key={k as string} className="rounded-xl border border-line px-3 py-2">
-                  <div className="text-[11px] text-ink-3">{k as string}</div>
-                  <div className="font-semibold" data-testid={k === "餘額" ? "entity-balance" : undefined}>{v === null ? "…" : `${fmtTwdc(v as bigint)}`}</div>
-                </div>
-              ))}
-            </div>
-            {e.verified && e.monitor?.status !== "suspended" && e.monitor?.status !== "revoked" ? (
-              <div className="mt-3 space-y-2">
-                <AddressInput value={to} onChange={setTo} placeholder="收款人 @代稱 或 0x…" />
-                <div className="flex gap-2">
-                  <input className={inputCls} value={amount} onChange={(ev) => setAmount(ev.target.value)} placeholder="金額（TWDC）" inputMode="decimal" data-testid="entity-amount" />
-                  <Button onClick={pay} busy={busy === "pay"} disabled={!to || !amount} testId="entity-pay">轉出</Button>
-                </div>
-                <p className="text-[11px] text-ink-3">由你以個人 Passkey 代公司簽署；經辦與管理者都可以轉帳，額度由 CAFECA 設定。收款地址：<span className="font-mono">{short(e.entity, 6)}</span></p>
-              </div>
-            ) : (
-              <p className="mt-2 text-xs text-ink-3">通過驗證後才能轉出；現在就可以收款到 <span className="font-mono">{short(e.entity, 6)}</span>。</p>
-            )}
-          </section>
-
-          <section>
             <div className="mb-2 text-sm font-medium">成員</div>
             {!members ? (
               <Spinner className="text-brand" />
@@ -344,7 +292,7 @@ function EntityCard({ e, open, onToggle, onChanged }: { e: Entity; open: boolean
                 </Field>
                 <div className="flex gap-2">
                   <select className={inputCls} value={newRole} onChange={(ev) => setNewRole(Number(ev.target.value))} data-testid="entity-role">
-                    <option value={ROLE.OPERATOR}>經辦：轉帳與授權</option>
+                    <option value={ROLE.OPERATOR}>經辦：以公司身分登入與簽署</option>
                     <option value={ROLE.ADMIN}>管理者：另可管理成員與呼叫其他合約</option>
                   </select>
                   <Button onClick={addMember} busy={busy === "member"} disabled={!newMember.trim()} testId="entity-add-member">新增</Button>

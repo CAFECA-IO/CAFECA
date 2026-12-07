@@ -7,8 +7,8 @@ import { deploymentSnapshot } from "@/lib/config";
 export const dynamic = "force-dynamic";
 
 export const metadata: Metadata = {
-  title: "CAFECA 數位身分錢包",
-  description: "以 FIDO2 金鑰為根的數位身分證與錢包，整合聊天、支付與 AI 子錢包",
+  title: "CAFECA 數位身分證",
+  description: "以 FIDO2 金鑰為根的數位身分證，整合加密聊天、票券與網站登入",
 };
 
 export const viewport: Viewport = {

@@ -1,53 +1,29 @@
-import { decodeEventLog, erc20Abi, isHex, parseUnits, type Hex } from "viem";
-import { privateKeyToAccount } from "viem/accounts";
-import { CARD_PRICE_TWDC, DEPLOYMENT, TWDC_DECIMALS } from "@/lib/config";
-import { publicClient } from "@/server/chain";
-import { env } from "@/server/env";
+import { randomBytes } from "crypto";
 import { effectiveLevel } from "@/server/identity";
 import { handle, HttpError, requireSession } from "@/server/session";
 import { settleOrders } from "@/server/cards";
-import { read, update } from "@/server/store";
+import { update } from "@/server/store";
+import { writeAudit } from "@/server/audit";
 
-/** 發卡方收款地址（測試網＝發卡方簽章金鑰的地址） */
-function treasury() {
-  return privateKeyToAccount(env.cardIssuerKey()).address;
-}
-
+/** 我的實體卡申請 */
 export const GET = handle(async () => {
   const me = await requireSession();
-  const orders = await settleOrders(me);
-  return Response.json({ price: CARD_PRICE_TWDC, treasury: treasury(), orders });
+  return Response.json({ orders: await settleOrders(me) });
 });
 
 /**
- * 購買實體卡：使用者先以 UserOp 付款（TWDC → 發卡方），再把交易雜湊交給發卡方核對。
- * 只有完成 L2 KYC 的身分可以購買。
+ * 申請實體卡。費用之後以 Apple Pay、Google Pay、LINE Pay 支付（尚未開放，目前申請不收費）。
+ * 只有完成 L2 實名驗證的身分可以申請；同時只能有一筆尚未綁定的申請。
  */
-export const POST = handle(async (req: Request) => {
+export const POST = handle(async () => {
   const me = await requireSession();
-  const { txHash } = (await req.json()) as { txHash: Hex };
-  if (!isHex(txHash) || txHash.length !== 66) throw new HttpError(400, "交易雜湊格式錯誤");
-  // 以 v2 的有效等級為準：撤銷、暫停、簽章者失效的身分不能購買或綁定實體卡
-  const level = await effectiveLevel(me);
-  if (level < 2) throw new HttpError(403, "需先完成實名驗證（證件＋臉部影像）才能購買實體卡");
-  if ((await read()).cardOrders[txHash.toLowerCase()]) throw new HttpError(409, "這筆付款已經使用過");
-
-  const receipt = await publicClient.getTransactionReceipt({ hash: txHash });
-  const price = parseUnits(CARD_PRICE_TWDC, TWDC_DECIMALS);
-  const to = treasury().toLowerCase();
-  const paid = receipt.logs.some((log) => {
-    if (log.address.toLowerCase() !== DEPLOYMENT.twdc.toLowerCase()) return false;
-    try {
-      const ev = decodeEventLog({ abi: erc20Abi, data: log.data, topics: log.topics });
-      return ev.eventName === "Transfer" && ev.args.from.toLowerCase() === me.toLowerCase() && ev.args.to.toLowerCase() === to && ev.args.value >= price;
-    } catch {
-      return false;
-    }
-  });
-  if (!paid) throw new HttpError(402, `找不到 ${CARD_PRICE_TWDC} TWDC 的付款紀錄`);
-  const id = txHash.toLowerCase();
+  // 以 v2 的有效等級為準：撤銷、暫停、簽章者失效的身分不能申請或綁定實體卡
+  if ((await effectiveLevel(me)) < 2) throw new HttpError(403, "需先完成實名驗證（證件＋臉部影像）才能申請實體卡");
+  if ((await settleOrders(me)).some((o) => !o.used)) throw new HttpError(409, "已有一筆處理中的申請");
+  const id = randomBytes(16).toString("hex");
   await update((s) => {
-    s.cardOrders[id] = { owner: me, txHash, amount: CARD_PRICE_TWDC, paidAt: Date.now(), used: false };
+    s.cardOrders[id] = { owner: me, txHash: "", amount: "0", paidAt: Date.now(), used: false };
   });
+  await writeAudit({ who: `user:${me}`, action: "card.apply", id });
   return Response.json({ id });
 });

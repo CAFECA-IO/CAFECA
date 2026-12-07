@@ -56,11 +56,3 @@ export function setMemberCall(member: Address, role: number): Hex {
   return execCall(DEPLOYMENT.memberValidator!, encodeFunctionData({ abi: memberValidatorAbi, functionName: "setMember", args: [member, role] }));
 }
 
-export async function entityLimits(entity: Address) {
-  const [lim, sp] = await Promise.all([
-    publicClient.readContract({ address: DEPLOYMENT.memberValidator!, abi: memberValidatorAbi, functionName: "limits", args: [DEPLOYMENT.twdc, entity] }),
-    publicClient.readContract({ address: DEPLOYMENT.memberValidator!, abi: memberValidatorAbi, functionName: "spent", args: [DEPLOYMENT.twdc, entity] }),
-  ]);
-  const inWindow = Date.now() / 1000 < Number(sp[1]) + 86400;
-  return { perTx: lim[0], daily: lim[1], spent: inWindow ? sp[0] : 0n };
-}

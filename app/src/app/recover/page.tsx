@@ -173,7 +173,7 @@ function Recover() {
       // 恢復後更新實名證明（以恢復時的重新驗證重新簽發，或暫停待重驗），依賴方會收到事件
       fetch("/api/identity/sync", { method: "POST" }).catch(() => undefined);
       toast(<span>恢復完成 <TxLink hash={res.txHash} /></span>, "ok");
-      router.replace("/wallet");
+      router.replace("/id");
     } catch (e) {
       toast(errMsg(e), "danger");
     } finally {
@@ -220,7 +220,7 @@ function Recover() {
               : `平台備援金鑰已發起恢復，${done.readyAt ? new Date(done.readyAt * 1000).toLocaleString("zh-TW") : "時間鎖到期"} 後可執行。期間轉出凍結，你舊有的任何裝置或實體卡都能取消。到期後回到本頁執行恢復，舊的裝置金鑰會被清除（實體卡保留）。`}
           </p>
           <TxLink hash={done.tx} />
-          {done.immediate && <Button className="mt-3 w-full" onClick={() => router.replace("/wallet")}>前往錢包</Button>}
+          {done.immediate && <Button className="mt-3 w-full" onClick={() => router.replace("/id")}>前往我的身分證</Button>}
         </Panel>
       )}
 

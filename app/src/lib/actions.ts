@@ -1,10 +1,10 @@
 "use client";
 
-import { encodeFunctionData, erc20Abi, keccak256, toHex, type Address, type Hex } from "viem";
+import { encodeFunctionData, keccak256, toHex, type Address, type Hex } from "viem";
 import { DEPLOYMENT } from "./config";
-import { channelManagerAbi, keyringValidatorAbi } from "./contracts/abis";
+import { keyringValidatorAbi } from "./contracts/abis";
 import { approveKeyChange, identityMe, publicClient, smartSigner, submitOp, type CardConfirm, type LocalWallet } from "./client";
-import { execBatch, execCall } from "./userop";
+import { execCall } from "./userop";
 
 /** 以權限矩陣自動選擇簽署方式並送出主帳戶 UserOp */
 export async function runOp(wallet: LocalWallet, callData: Hex, confirmOnCard: CardConfirm) {
@@ -78,48 +78,6 @@ async function keyOnChain(account: Address, keyId: Hex): Promise<boolean> {
   if (!code || code === "0x") return false;
   const k = await publicClient.readContract({ address: DEPLOYMENT.keyring, abi: keyringValidatorAbi, functionName: "getKey", args: [account, keyId] });
   return k.keyClass !== 0;
-}
-
-export type Policy = {
-  token: Address;
-  perTxLimit: bigint;
-  dailyLimit: bigint;
-  confirmThreshold: bigint;
-  validUntil: number;
-  settlement: Address;
-};
-
-/** 建立支出通道並撥款（同一筆 batch：通道地址可事先由 CREATE2 算出） */
-export async function createChannelWithFunding(
-  wallet: LocalWallet,
-  p: { channelType: number; operator: Address; policy: Policy; salt: Hex; funding: bigint },
-  confirmOnCard: CardConfirm,
-) {
-  const channel = await publicClient.readContract({
-    address: DEPLOYMENT.channelManager,
-    abi: channelManagerAbi,
-    functionName: "channelAddress",
-    args: [wallet.address, p.salt],
-  });
-  const create = encodeFunctionData({
-    abi: channelManagerAbi,
-    functionName: "createChannel",
-    args: [p.channelType, p.operator, p.policy, p.salt],
-  });
-  const execs = [{ target: DEPLOYMENT.channelManager, value: 0n, data: create }];
-  if (p.funding > 0n) {
-    execs.push({
-      target: DEPLOYMENT.twdc,
-      value: 0n,
-      data: encodeFunctionData({ abi: erc20Abi, functionName: "transfer", args: [channel, p.funding] }),
-    });
-  }
-  const res = await runOp(wallet, execBatch(execs), confirmOnCard);
-  return { ...res, channel };
-}
-
-export function transferCall(to: Address, amount: bigint): Hex {
-  return execCall(DEPLOYMENT.twdc, encodeFunctionData({ abi: erc20Abi, functionName: "transfer", args: [to, amount] }));
 }
 
 export function randomSalt(tag: string): Hex {

@@ -6,7 +6,7 @@ import { useEffect, useState, useSyncExternalStore } from "react";
 import { concat, encodeFunctionData, type Address, type Hex } from "viem";
 import { DEPLOYMENT, NETWORK } from "@/lib/config";
 import { deviceDirectoryAbi, identityAccountFactoryAbi } from "@/lib/contracts/abis";
-import { api, knownIdentities, loginWithDevicePasskey, passkeySigner, registerIdentity, saveWallet, submitOp } from "@/lib/client";
+import { knownIdentities, loginWithDevicePasskey, passkeySigner, registerIdentity, saveWallet, submitOp } from "@/lib/client";
 import { ensureDeviceKey } from "@/lib/chat-crypto";
 import { execCall } from "@/lib/userop";
 import { registerPasskey, type PasskeyInfo } from "@/lib/webauthn";
@@ -21,7 +21,7 @@ const noop = () => () => {};
 /** 從深連結（例如第三方登入）過來時，完成後回到原畫面；只接受站內 /dl/ 路徑 */
 function dest() {
   const n = new URLSearchParams(window.location.search).get("next");
-  return n && n.startsWith("/dl/") ? n : "/wallet";
+  return n && n.startsWith("/dl/") ? n : "/id";
 }
 
 export default function Onboarding() {
@@ -95,7 +95,7 @@ export default function Onboarding() {
       setLegacy(null);
       await refreshSession();
 
-      // 錢包合約：能部署就現在部署；失敗不影響身分與登入
+      // 鏈上帳戶（裝置金鑰與加密聊天金鑰的鏈上鏡像）：能部署就現在部署；失敗不影響身分與登入
       try {
         const initCode = concat([
           factory,
@@ -106,15 +106,13 @@ export default function Onboarding() {
           DEPLOYMENT.deviceDirectory,
           encodeFunctionData({ abi: deviceDirectoryAbi, functionName: "registerDevice", args: [dev.deviceId, dev.pub] }),
         );
-        log(`請用${existing ? "這把 Passkey" : "剛建立的金鑰"}簽署，部署錢包合約（gas 由平台贊助）…`);
+        log(`請用${existing ? "這把 Passkey" : "剛建立的金鑰"}簽署，建立鏈上帳戶（手續費由平台負擔）…`);
         const res = await submitOp({ sender: address, validator: DEPLOYMENT.keyring, callData, initCode, signer: passkeySigner([pk]) });
         setTx(res.txHash);
-        log("錢包合約已部署 ✓");
+        log("鏈上帳戶已建立 ✓");
         saveWallet({ address, passkeys: [pk], deviceId: dev.deviceId, createdAt: Date.now() });
-        log("領取測試用 TWDC…");
-        await api("/api/faucet", { address }).catch(() => undefined);
       } catch (e) {
-        log(`錢包合約稍後再建立（${errMsg(e)}）；身分已可正常使用`);
+        log(`鏈上帳戶稍後再建立（${errMsg(e)}）；身分已可正常使用`);
       }
       toast("數位身分已建立", "ok");
       router.replace(dest());
@@ -144,7 +142,7 @@ export default function Onboarding() {
           <CafecaMarkGradient className="size-7" />
           <span className="text-gradient text-sm font-semibold tracking-[0.3em]">CAFECA</span>
         </Link>
-        <h1 className="mt-2 text-[28px] font-bold leading-tight">你的數位身分證，也是錢包</h1>
+        <h1 className="mt-2 text-[28px] font-bold leading-tight">你的數位身分證</h1>
         <p className="mt-2 text-[15px] text-ink-2">
           不需要帳號密碼，也不需要第三方登入：你裝置上的 FIDO2 金鑰就是你的身分。
         </p>

@@ -1,7 +1,7 @@
 "use client";
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, useSyncExternalStore, type ReactNode } from "react";
-import { erc20Abi, zeroAddress, type Address } from "viem";
+import { zeroAddress, type Address } from "viem";
 import { DEPLOYMENT } from "@/lib/config";
 import { attestationRegistryAbi, identityRegistryAbi, keyringValidatorAbi, recoveryValidatorAbi } from "@/lib/contracts/abis";
 import { api, clearWallet, loadWallet, publicClient, type LocalWallet } from "@/lib/client";
@@ -85,10 +85,8 @@ export function WalletProvider({ children }: { children: ReactNode }) {
     if (!wallet || !DEPLOYMENT.deployed) return;
     const a = wallet.address;
     try {
-      const [code, twdc, bolt, st, att, pending, guardian] = await Promise.all([
+      const [code, st, att, pending, guardian] = await Promise.all([
         publicClient.getCode({ address: a }),
-        publicClient.readContract({ address: DEPLOYMENT.twdc, abi: erc20Abi, functionName: "balanceOf", args: [a] }),
-        publicClient.getBalance({ address: a }),
         publicClient.readContract({ address: DEPLOYMENT.keyring, abi: keyringValidatorAbi, functionName: "accountState", args: [a] }),
         // 有 v2 時以 v2 的有效等級為準（撤銷、暫停都會降為 0）
         DEPLOYMENT.identityRegistry
@@ -103,8 +101,8 @@ export function WalletProvider({ children }: { children: ReactNode }) {
       ]);
       setChain({
         deployed: !!code && code !== "0x",
-        twdc,
-        bolt,
+        twdc: 0n,
+        bolt: 0n,
         masterMode: st[1] > 0,
         level: att.level,
         identityStatus: att.status,
@@ -119,7 +117,7 @@ export function WalletProvider({ children }: { children: ReactNode }) {
   }, [wallet]);
 
   const unlock = useCallback(async () => {
-    if (!wallet) throw new Error("尚未建立錢包");
+    if (!wallet) throw new Error("尚未建立身分");
     const { hash } = await api<{ hash: `0x${string}` }>(`/api/auth/challenge?address=${wallet.address}`);
     const { keyId, sig } = await signWithPasskey(hash, wallet.passkeys);
     await api("/api/auth/verify", { signature: encode1271(DEPLOYMENT.keyring, keyId, sig) });

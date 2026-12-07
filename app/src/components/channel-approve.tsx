@@ -1,15 +1,11 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { formatEther, hashMessage, type Hex } from "viem";
-import { DEPLOYMENT, Req } from "@/lib/config";
-import { preview, type Preview } from "@/lib/client";
-import { runOp } from "@/lib/actions";
-import { encode1271, execBatch, execCall } from "@/lib/userop";
+import { hashMessage, type Hex } from "viem";
+import { DEPLOYMENT } from "@/lib/config";
+import { encode1271 } from "@/lib/userop";
 import { signWithPasskey } from "@/lib/webauthn";
 import {
-  ALLOWED_SUMMARY_KINDS,
-  guardCalls,
   guardTypedData,
   open,
   seal,
@@ -19,21 +15,19 @@ import {
   type ChannelResponse,
 } from "@/lib/channel";
 import { channelKey, getChannel, guardContext, markSeen, type ChannelRecord } from "@/lib/channel-store";
-import { summaryLine } from "./card-provider";
-import { useCardConfirm } from "./card-provider";
 import { PasskeyIcon } from "./icons";
 import { useNow } from "./signin-approve";
 import { useWallet } from "./wallet-provider";
 import { Badge, Button, Notice, Spinner, cx, errMsg, short } from "./ui";
 
-type Analysis = { hash?: Hex; callData?: Hex; preview?: Preview; warnings: string[]; blocked?: string };
+type Analysis = { hash?: Hex; warnings: string[]; blocked?: string };
 type State =
   | { phase: "loading" }
   | { phase: "error"; message: string }
   | { phase: "ready"; req: ChannelRequest; key: CryptoKey; a: Analysis }
   | { phase: "done"; ok: boolean; text: string };
 
-const METHOD_LABEL = { sign_message: "簽署訊息", sign_typed_data: "簽署結構化資料（EIP-712）", send_calls: "執行鏈上操作" } as const;
+const METHOD_LABEL = { sign_message: "簽署訊息", sign_typed_data: "簽署結構化資料（EIP-712）", send_calls: "鏈上交易（已停用）" } as const;
 
 /**
  * 簽章通道請求確認（規格 §15.8）
@@ -44,7 +38,6 @@ const METHOD_LABEL = { sign_message: "簽署訊息", sign_typed_data: "簽署結
 export function ChannelApprove({ channelId, requestId }: { channelId: string; requestId?: string }) {
   const { wallet } = useWallet();
   const w = wallet!;
-  const confirmOnCard = useCardConfirm();
   const rec = useMemo(() => getChannel(w.address, channelId), [w.address, channelId]);
   const [st, setSt] = useState<State>({ phase: "loading" });
   const [busy, setBusy] = useState<"approve" | "reject" | null>(null);
@@ -117,17 +110,12 @@ export function ChannelApprove({ channelId, requestId }: { channelId: string; re
     setBusy("approve");
     setErr(null);
     try {
-      let res: ChannelResponse;
-      if (req.method === "send_calls") {
-        const r = await runOp(w, a.callData!, confirmOnCard);
-        res = { v: 1, id: req.id, result: { txHash: r.txHash, success: r.success } };
-      } else {
-        const { keyId, sig } = await signWithPasskey(a.hash!, w.passkeys);
-        res = { v: 1, id: req.id, result: { signature: encode1271(DEPLOYMENT.keyring, keyId, sig) } };
-      }
+      if (req.method === "send_calls" || !a.hash) throw new Error("CAFECA 已不提供鏈上交易與轉帳");
+      const { keyId, sig } = await signWithPasskey(a.hash, w.passkeys);
+      const res: ChannelResponse = { v: 1, id: req.id, result: { signature: encode1271(DEPLOYMENT.keyring, keyId, sig) } };
       markSeen(w.address, rec!.id, req.id);
       await respond(res, key);
-      setSt({ phase: "done", ok: true, text: req.method === "send_calls" ? "已送出" : "已簽署" });
+      setSt({ phase: "done", ok: true, text: "已簽署" });
     } catch (e) {
       setErr(errMsg(e));
     } finally {
@@ -186,8 +174,8 @@ export function ChannelApprove({ channelId, requestId }: { channelId: string; re
       </section>
 
       <section data-testid="channel-content">
-        <div className="mb-1.5 text-xs font-medium text-ink-3">實際內容（由 CAFECA 錢包解析）</div>
-        <Content req={req} a={a} />
+        <div className="mb-1.5 text-xs font-medium text-ink-3">實際內容（由 CAFECA 解析）</div>
+        <Content req={req} />
       </section>
 
       {a.warnings.map((x) => (
@@ -202,7 +190,7 @@ export function ChannelApprove({ channelId, requestId }: { channelId: string; re
       <div className="grid grid-cols-2 gap-2">
         <Button variant="secondary" onClick={reject} busy={busy === "reject"} disabled={!!busy} testId="channel-reject">拒絕</Button>
         <Button onClick={approve} busy={busy === "approve"} disabled={!!busy || !!a.blocked} testId="channel-approve-btn">
-          <PasskeyIcon className="size-5" /> {req.method === "send_calls" ? (a.preview?.req === Req.MASTER ? "以卡片確認" : "確認執行") : "簽署"}
+          <PasskeyIcon className="size-5" /> 簽署
         </Button>
       </div>
     </div>
@@ -213,33 +201,8 @@ async function analyze(req: ChannelRequest, account: `0x${string}`): Promise<Ana
   const g = guardContext(account);
   if (req.method === "sign_message") return { hash: hashMessage(req.params.message!), warnings: [] };
   if (req.method === "sign_typed_data") return guardTypedData(req.params.typedData!, g);
-  const calls = req.params.calls!;
-  guardCalls(calls, g);
-  const execs = calls.map((c) => ({ target: c.to, value: c.value ? BigInt(c.value) : 0n, data: c.data ?? ("0x" as Hex) }));
-  const callData = execs.length === 1 ? execCall(execs[0].target, execs[0].data, execs[0].value) : execBatch(execs);
-  const pv = await preview(account, callData);
-  const warnings: string[] = [];
-  let blocked: string | undefined;
-  if (pv.summaries.some((s) => !ALLOWED_SUMMARY_KINDS.includes(s.kind))) blocked = "這筆操作包含網站不允許要求的項目（例如變更金鑰或通道），錢包已封鎖。";
-  if (pv.req === Req.REJECT) blocked ??= await rejectReason(execs.reduce((t, e) => t + e.value, 0n));
-  if (pv.summaries.some((s) => s.kind === 2)) warnings.push("包含代幣授權：對方之後可以不經你確認就動用授權的額度。");
-  if (pv.summaries.some((s) => s.kind === 0)) warnings.push("包含錢包無法解讀的合約呼叫，請確認你信任這個網站。");
-  if (execs.some((e) => e.value > 0n)) warnings.push("這筆操作會轉出 BOLT。");
-  return { callData, preview: pv, warnings, blocked };
-}
-
-/** 被合約拒絕的原因：轉出 BOLT 而帳戶還沒有 BOLT 額度時，指引到錢包開啟 */
-async function rejectReason(value: bigint): Promise<string> {
-  if (value > 0n) {
-    const n = await fetch("/api/limits/native").then((r) => (r.ok ? r.json() : null)).catch(() => null);
-    if (n && !n.enabled) return "你的帳戶還沒有開啟 BOLT 轉帳額度，所以不能轉出 BOLT。請到「錢包」開啟 BOLT 轉帳後再回到網站重試。";
-    if (n) {
-      const left = BigInt(n.daily) - BigInt(n.spent);
-      if (value > BigInt(n.perTx)) return `這筆要轉出 ${formatEther(value)} BOLT，超過單筆上限 ${formatEther(BigInt(n.perTx))} BOLT。`;
-      if (value > left) return `這筆要轉出 ${formatEther(value)} BOLT，超過今天剩餘的 BOLT 額度 ${formatEther(left > 0n ? left : 0n)} BOLT。`;
-    }
-  }
-  return "這筆操作目前不被允許：可能超過單筆或每日額度。";
+  // 鏈上交易（send_calls）已停用：CAFECA 不再提供轉帳與代為送出交易
+  return { warnings: [], blocked: "CAFECA 已不提供鏈上交易與轉帳，無法執行這個請求。請拒絕並回到網站。" };
 }
 
 async function deliver(rec: ChannelRecord, box: Box, mode: "popup" | "relay") {
@@ -264,7 +227,7 @@ async function sendError(rec: ChannelRecord, id: string, error: ChannelResponse[
   }
 }
 
-function Content({ req, a }: { req: ChannelRequest; a: Analysis }) {
+function Content({ req }: { req: ChannelRequest }) {
   if (req.method === "sign_message") {
     return (
       <pre className="max-h-60 overflow-auto whitespace-pre-wrap break-words rounded-xl border border-line px-3 py-2 font-sans text-sm" data-testid="channel-message">
@@ -287,34 +250,15 @@ function Content({ req, a }: { req: ChannelRequest; a: Analysis }) {
       </div>
     );
   }
-  const pv = a.preview;
   return (
-    <div className="space-y-2">
-      <ul className="divide-y divide-line rounded-xl border border-line text-sm">
-        {(pv?.summaries ?? []).map((s, i) => {
-          const l = summaryLine(s);
-          return (
-            <li key={i} className="px-3 py-2">
-              <div className={cx("font-medium", l.warn && "text-danger")}>{l.title}</div>
-              {l.detail && <div className="text-xs text-ink-3">{l.detail}</div>}
-            </li>
-          );
-        })}
+    <details className="text-xs text-ink-3">
+      <summary className="cursor-pointer">網站要求的鏈上呼叫（{req.params.calls?.length ?? 0} 筆）</summary>
+      <ul className="mt-1 space-y-1 font-mono">
+        {(req.params.calls ?? []).map((c, i) => (
+          <li key={i} className="break-all">→ {c.to}</li>
+        ))}
       </ul>
-      <details className="text-xs text-ink-3">
-        <summary className="cursor-pointer">原始呼叫資料（{req.params.calls!.length} 筆）</summary>
-        <ul className="mt-1 space-y-1 font-mono">
-          {req.params.calls!.map((c, i) => (
-            <li key={i} className="break-all">
-              → {c.to}
-              {c.value && c.value !== "0" ? ` · value ${c.value}` : ""} · {c.data && c.data !== "0x" ? `${c.data.slice(0, 10)}…（${(c.data.length - 2) / 2} bytes）` : "無資料"}
-            </li>
-          ))}
-        </ul>
-      </details>
-      {pv?.req === Req.MASTER && <Notice>金額超過每日額度內的免卡範圍，需要以 CAFECA 實體卡確認。</Notice>}
-      <p className="text-[11px] text-ink-3">gas 由平台贊助；額度與實體卡規則與你自己操作時相同。</p>
-    </div>
+    </details>
   );
 }
 

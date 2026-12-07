@@ -1,25 +1,19 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { parseUnits, type Address, type Hex } from "viem";
-import { HANDLE_CHANGE_PRICE_TWDC, TWDC_DECIMALS } from "@/lib/config";
 import { api } from "@/lib/client";
-import { runOp, transferCall } from "@/lib/actions";
-import { useCardConfirm } from "./card-provider";
 import { useWallet } from "./wallet-provider";
-import { Button, inputCls, Notice, Panel, TxLink, errMsg, useToast } from "./ui";
+import { Button, inputCls, Notice, Panel, errMsg, useToast } from "./ui";
 
-type Check = { handle: string; valid: boolean; available: boolean; current: string | null; price: string; treasury: Address; credit: string | null };
+type Check = { handle: string; valid: boolean; available: boolean; current: string | null; nextChangeAt: number };
 
 const norm = (v: string) => v.trim().replace(/^@+/, "").toLowerCase();
 
 /**
- * 代稱：第一次設定免費，設定後固定顯示；變更需支付 150 TWDC。
- * 付款前先確認新代稱可用；付款成功但變更失敗時，付款會保留為額度，下次變更不必再付。
+ * 代稱：設定與變更都免費；變更後 30 天內不能再變更。舊代稱保留給原擁有者。
  */
 export function HandlePanel() {
-  const { wallet, handle, refreshSession } = useWallet();
-  const confirmOnCard = useCardConfirm();
+  const { handle, refreshSession } = useWallet();
   const toast = useToast();
   const [input, setInput] = useState("");
   const [editing, setEditing] = useState(false);
@@ -55,13 +49,8 @@ export function HandlePanel() {
       if (!formatOk) throw new Error("代稱需為 3–20 個英文小寫、數字或底線（不含 @）");
       const c = await api<Check>(`/api/profile?check=${encodeURIComponent(h)}`);
       if (!c.available) throw new Error(`@${h} 已被使用`);
-      let txHash: Hex | undefined;
-      if (handle && !c.credit) {
-        const res = await runOp(wallet!, transferCall(c.treasury, parseUnits(c.price, TWDC_DECIMALS)), confirmOnCard);
-        txHash = res.txHash;
-        toast(<span>已支付 {c.price} TWDC <TxLink hash={res.txHash} /></span>, "ok");
-      }
-      await api("/api/profile", { handle: h, txHash });
+      if (handle && c.nextChangeAt) throw new Error(`代稱每 30 天只能變更一次，${new Date(c.nextChangeAt).toLocaleDateString("zh-TW")} 之後可以再變更`);
+      await api("/api/profile", { handle: h });
       await refreshSession();
       toast(handle ? `代稱已變更為 @${h}` : "代稱已設定", "ok");
       setEditing(false);
@@ -90,7 +79,7 @@ export function HandlePanel() {
           />
         </div>
         <Button onClick={submit} busy={busy} disabled={!formatOk || (!!fresh && !fresh.available)} testId="handle-submit">
-          {handle ? (check?.credit ? "變更" : `支付 ${HANDLE_CHANGE_PRICE_TWDC} TWDC 並變更`) : "設定"}
+          {handle ? "變更" : "設定"}
         </Button>
       </div>
       {hint && <div className={`mt-1.5 text-xs ${fresh && !fresh.available ? "text-danger" : "text-ink-3"}`} data-testid="handle-hint">{hint}</div>}
@@ -100,7 +89,7 @@ export function HandlePanel() {
   if (!handle) {
     return (
       <Panel title="設定你的代稱">
-        <p className="mb-2 text-sm text-ink-2">朋友可以用 @代稱 找到你、轉帳給你。代稱設定後即固定，之後變更需支付 {HANDLE_CHANGE_PRICE_TWDC} TWDC。</p>
+        <p className="mb-2 text-sm text-ink-2">朋友可以用 @代稱 找到你、加你為聯絡人。變更後 30 天內不能再變更。</p>
         {form}
       </Panel>
     );
@@ -119,7 +108,7 @@ export function HandlePanel() {
       {editing && (
         <div className="mt-3 space-y-2">
           <Notice tone="warn">
-            變更代稱需支付 {HANDLE_CHANGE_PRICE_TWDC} TWDC。舊代稱 @{handle} 會保留給你，其他人無法註冊；朋友需要改用新代稱找你。
+            代稱每 30 天只能變更一次。舊代稱 @{handle} 會保留給你，其他人無法註冊；朋友需要改用新代稱找你。
           </Notice>
           {form}
           <button type="button" className="text-xs text-ink-3 underline" onClick={() => { setEditing(false); setInput(""); }}>

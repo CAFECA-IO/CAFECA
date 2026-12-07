@@ -369,13 +369,13 @@ export function SignInApprove({ request }: { request: SignInRequest }) {
         </div>
       )}
 
-      {request.channel && asEntity && <Notice>以公司身分登入時不開啟簽章通道；需要代公司付款時，請在錢包的「公司帳戶」操作。</Notice>}
+      {request.channel && asEntity && <Notice>以公司身分登入時不開啟簽章通道。</Notice>}
       {request.channel && !asEntity && (
         <div className="flex items-center justify-between gap-3 rounded-xl border border-line px-3 py-2.5 text-sm">
           <span className="min-w-0">
             <span className="font-medium">開啟簽章通道</span>
             <span className="mt-0.5 block text-xs text-ink-3">
-              允許這個網站之後請你簽署訊息或付款，有效到 {new Date((request.issuedAt + (request.channel.ttl ?? 0)) * 1000).toLocaleDateString("zh-TW")}。每一次都會在這裡顯示網站的說明與實際內容，由你確認後才會簽署；隨時可以在「安全」頁關閉。
+              允許這個網站之後請你簽署訊息，有效到 {new Date((request.issuedAt + (request.channel.ttl ?? 0)) * 1000).toLocaleDateString("zh-TW")}。每一次都會在這裡顯示網站的說明與實際內容，由你確認後才會簽署；隨時可以在「設定 → 登入方式與裝置」關閉。
             </span>
           </span>
           <Switch checked={allowChannel} onChange={setAllowChannel} label="開啟簽章通道" testId="allow-channel" />

@@ -135,7 +135,7 @@ const server = createServer(async (req, res) => {
     if (url.pathname === "/" || url.pathname === "/index.html") {
       res.writeHead(200, { "content-type": "text/html; charset=utf-8" });
       const cfg = await cafeca.config();
-      return res.end(page(cfg.contracts?.twdc ?? "0x", cfg.chain.id));
+      return res.end(page(cfg.chain.id));
     }
     res.writeHead(404).end("not found");
   } catch (e) {
@@ -143,7 +143,7 @@ const server = createServer(async (req, res) => {
   }
 });
 
-function page(twdc: string, chainId: number) {
+function page(chainId: number) {
   return /* html */ `<!doctype html>
 <html lang="zh-Hant"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>咖啡豆小舖（Sign in with CAFECA 範例）</title>
@@ -178,11 +178,10 @@ function page(twdc: string, chainId: number) {
   </div>
   <div class="card" id="chan" style="display:none">
     <b>簽章通道</b>
-    <div class="muted">通道 <code id="chid"></code>，每一筆都會在 CAFECA 錢包顯示說明，由你確認。</div>
+    <div class="muted">通道 <code id="chid"></code>，每一筆都會在 CAFECA 顯示說明，由你確認。</div>
     <label>傳遞方式 <select id="transport"><option value="popup">彈出視窗（同一台裝置）</option><option value="relay">中繼（手機上的 CAFECA）</option></select></label>
     <button class="ghost" id="b-msg">簽署：同意會員條款</button>
     <button class="ghost" id="b-712">簽署：EIP-712 訂單</button>
-    <button class="cafeca" id="b-pay">付款 12 TWDC</button>
     <div id="chqr"></div>
     <div id="chout" class="muted"></div>
   </div>
@@ -190,7 +189,7 @@ function page(twdc: string, chainId: number) {
 <script src="${WALLET}/sdk/cafeca-connect.js"></script>
 <script>
   const cafeca = CafecaConnect.create({ wallet: ${JSON.stringify(WALLET)} });
-  const TWDC = ${JSON.stringify(twdc)}, SHOP = ${JSON.stringify(SHOP)}, CHAIN_ID = ${chainId};
+  const SHOP = ${JSON.stringify(SHOP)}, CHAIN_ID = ${chainId};
   const $ = (id) => document.getElementById(id);
   const claims = () => [$("c-kyc").checked && "kyc_level", $("c-handle").checked && "handle", ...($("c-id").checked ? ["legal_name", "doc_type", "nationality", "pairwise_id"] : []), ...($("c-ent").checked ? ["entity_ubn", "entity_name"] : [])].filter(Boolean);
   const esc = (v) => String(v).replace(/[&<>"']/g, (c) => "&#" + c.charCodeAt(0) + ";");
@@ -276,15 +275,8 @@ function page(twdc: string, chainId: number) {
   }, extra || {});
   $("b-712").onclick = () => {
     const typedData = orderTypedData();
-    channel.signTypedData(typedData, { title: "確認訂單 A1024", detail: "衣索比亞 耶加雪菲 200g，12 TWDC。只是確認訂單內容，付款會另外請你確認。" }, opts())
+    channel.signTypedData(typedData, { title: "確認訂單 A1024", detail: "衣索比亞 耶加雪菲 200g。只是確認訂單內容。" }, opts())
       .then(({ signature }) => verifySig({ typedData, signature })).then(chResult).catch(chFail);
-  };
-  $("b-pay").onclick = () => {
-    const pad = (h) => h.replace(/^0x/, "").padStart(64, "0");
-    const data = "0xa9059cbb" + pad(SHOP) + pad((12000000).toString(16)); // transfer(SHOP, 12 TWDC)
-    channel.sendCalls([{ to: TWDC, data }], { title: "付款 12 TWDC", detail: "訂單 A1024：衣索比亞 耶加雪菲 200g" }, opts())
-      .then((r) => chResult((r.success ? '<span class="ok" id="chresult">✓ 付款成功</span>' : '<span class="bad" id="chresult">✕ 交易失敗</span>') + ' <code id="txhash">' + r.txHash + '</code>'))
-      .catch(chFail);
   };
   window.demoChannel = () => channel; // E2E 測試用
 

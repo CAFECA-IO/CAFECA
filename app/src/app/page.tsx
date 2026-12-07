@@ -9,7 +9,7 @@ import { NETWORK } from "@/lib/config";
 export const metadata: Metadata = {
   title: "CAFECA 數位身分證｜你的身分，由你自己的金鑰掌握",
   description:
-    "CAFECA 數位身分證以 FIDO2 金鑰建立在區塊鏈上的身分：不用帳號密碼、不怕釣魚，可以證明自己又不暴露個資，同時是能聊天、付款、交給 AI 代辦的錢包。",
+    "CAFECA 數位身分證以 FIDO2 金鑰建立在區塊鏈上的身分：不用帳號密碼、不怕釣魚，可以證明自己又不暴露個資，還能加密聊天、出示票券、免密碼登入網站。",
 };
 
 const NAV = [
@@ -52,7 +52,7 @@ export default function Landing() {
             </h1>
             <p className="mt-5 max-w-xl text-base leading-relaxed text-ink-2 sm:text-lg">
               不用帳號密碼，也不用 Google 或 Apple 登入。手機上的指紋就是你的身分證：可以證明「我是我」、證明「我已成年」而不交出個資，
-              同時是一個能聊天付款、能交給 AI 代辦事情的錢包。
+              也能加密聊天、出示票券、免密碼登入網站。
             </p>
             <LandingCta className="mt-8" />
             <p className="mt-4 text-xs text-ink-3">目前為 {NETWORK.name} 原型，畫面與流程可能調整。</p>
@@ -63,8 +63,8 @@ export default function Landing() {
             <div className="-mt-10 ml-auto w-[62%] rotate-3 rounded-2xl border border-line bg-surface p-4 shadow-xl">
               <div className="text-xs text-ink-3">卡片螢幕 · 所見即所簽</div>
               <div className="mt-2 rounded-lg bg-epaper p-3 font-mono text-[13px] leading-snug text-epaper-ink">
-                轉帳 20,000 TWDC
-                <br />→ 0x8a3f…c21e
+                新增裝置
+                <br />「Luphia 的筆電」
               </div>
               <div className="mt-2 flex items-center gap-2 text-xs text-ink-2">
                 <CafecaMark className="size-4 text-brand" /> 按指紋確認
@@ -74,7 +74,7 @@ export default function Landing() {
         </section>
 
         {/* ── 是什麼 ── */}
-        <Section id="what" eyebrow="是什麼" title="數位身分證是一把鑰匙、一份證明，也是一個錢包">
+        <Section id="what" eyebrow="是什麼" title="數位身分證是一把鑰匙、一份證明，也是一張通行證">
           <div className="grid gap-4 md:grid-cols-3">
             <Feature
               icon={<Icon d="M7 11V8a5 5 0 0110 0v3M5 11h14v10H5zM12 15v2" />}
@@ -87,9 +87,9 @@ export default function Landing() {
               body="完成實名驗證後，區塊鏈上記錄的是「這個身分已通過 L2 實名」，而不是你的姓名與證號。需要時只揭露必要的欄位，例如「已滿 18 歲」。"
             />
             <Feature
-              icon={<Icon d="M3 7h18v12H3zM3 7l2-3h14l2 3M16 13h2" />}
-              title="一個能收付的錢包"
-              body="身分本身就是智能合約錢包：在聊天裡直接付款、刷 CAFECA 卡、開一個有額度上限的子錢包給 AI 代理使用。"
+              icon={<Icon d="M3 7h18v3a2 2 0 000 4v3H3v-3a2 2 0 000-4zM14 7v10" />}
+              title="一張隨身的通行證"
+              body="票券由發行方簽章、綁定你的身分，出示 QR 就能入場；用同一個身分加密聊天、登入支援的網站。"
             />
           </div>
 
@@ -107,7 +107,7 @@ export default function Landing() {
                 <Row k="被釣魚網站騙走" a="密碼、驗證碼都可能被騙走" b="金鑰綁定網域，假網站拿不到可用的簽章" />
                 <Row k="證明已成年" a="交出整張證件（姓名、證號、住址）" b="只證明「已滿 18 歲」這一件事" />
                 <Row k="遺失時" a="補辦證件、逐一重設各網站密碼" b="用其他裝置、實體卡或平台備援找回同一個身分" />
-                <Row k="由誰掌控" a="每個平台各自保管一份你的帳號" b="身分在區塊鏈上，由你的金鑰控制" />
+                <Row k="由誰掌控" a="每個平台各自保管一份你的帳號" b="由你的金鑰控制，換區塊鏈也不會改變" />
               </tbody>
             </table>
           </div>
@@ -122,15 +122,15 @@ export default function Landing() {
             />
             <Problem
               title="你不知道自己簽了什麼"
-              body="許多詐騙是讓你在看不懂的畫面上按「確認」。大額操作會顯示在 CAFECA 卡的電子紙螢幕上，卡片只簽它顯示的內容。"
+              body="許多詐騙是讓你在看不懂的畫面上按「確認」。高風險操作會顯示在 CAFECA 卡的電子紙螢幕上，卡片只簽它顯示的內容。"
             />
             <Problem
               title="個資給出去就收不回來"
               body="租車、註冊、驗年齡，常常要交出整張證件。數位身分證只揭露必要的欄位，原文保存在你的裝置上。"
             />
             <Problem
-              title="AI 開始替你花錢"
-              body="AI 代理訂票、買資料、付 API 費用時，不該拿到你整個帳戶。子錢包有額度與白名單，超過就要你用卡片核准。"
+              title="假票與黃牛"
+              body="截圖就能複製的電子票，擋不住轉賣與偽造。CAFECA 票券由發行方簽章並綁定持有人，驗票時確認是你本人。"
             />
           </div>
         </Section>
@@ -138,11 +138,11 @@ export default function Landing() {
         {/* ── 怎麼使用 ── */}
         <Section id="how" eyebrow="怎麼使用" title="一個身分，用在生活的每個地方">
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-            <UseCase n="01" title="聊天中直接付款" body="和朋友分帳、向店家付款：在端對端加密的聊天裡發送付款請求，對方按一下就付清。" />
+            <UseCase n="01" title="端對端加密聊天" body="以 @代稱 或掃描身分 QR 加入聯絡人；訊息、照片、檔案與位置只以密文經過伺服器。" />
             <UseCase n="02" title="登入網站不用密碼" body="支援的網站看到你的身分簽章就能登入，不必再記一組密碼、等一封驗證信。" />
             <UseCase n="03" title="證明年齡或身分等級" body="買酒、租車、參加活動，只出示「已實名、已成年」的證明，不必交出證件影本。" />
-            <UseCase n="04" title="交給 AI 代理辦事" body="開一個每日上限 500 元的子錢包給 AI，它在額度內自行付款，超額才來問你。隨時可以收回。" />
-            <UseCase n="05" title="刷 CAFECA 卡消費" body="實體卡支援 Visa 感應付款，扣款只會動到卡片專用的支出通道，碰不到主帳戶。" />
+            <UseCase n="04" title="出示票券入場" body="活動與交通票券收在「票券」頁，點一下出示 QR，驗票人員確認發行方簽章與持有人。" />
+            <UseCase n="05" title="以公司身分登入" body="公司通過商工登記驗證後，同事各自用自己的 Passkey 以公司身分登入網站，看得到是誰簽的。" />
             <UseCase n="06" title="換手機不用重來" body="新手機連結既有身分，所有裝置同級、一起管理；舊手機遺失就直接移除它。" />
           </div>
         </Section>
@@ -161,8 +161,8 @@ export default function Landing() {
               title="裝置金鑰"
               who="你的手機、筆電（Passkey）"
               when="建立身分時自動產生第一把"
-              can={["日常轉帳（在每日額度內）", "新增或移除其他裝置（所有裝置同級、共管）", "取消任何可疑的恢復請求"]}
-              cannot={["移除平台備援金鑰或實體卡", "超過額度的大額轉帳（有卡時需卡片）"]}
+              can={["登入、簽署、出示身分與票券", "新增或移除其他裝置（所有裝置同級、共管）", "取消任何可疑的恢復請求"]}
+              cannot={["移除平台備援金鑰或實體卡", "持有實體卡時，不經卡片確認就變更裝置"]}
             />
             <KeyCard
               tag="完成實名後啟用"
@@ -170,15 +170,15 @@ export default function Landing() {
               who="CAFECA 以硬體安全模組（HSM）託管，每個身分一把"
               when="用身分證件＋錄一段臉部影像完成實名驗證後"
               can={["在你遺失所有裝置、重新驗證本人後，把新裝置加回身分"]}
-              cannot={["轉帳、調額度、動子錢包或卡片", "立即生效：一律等待 48 小時（有卡 7 天），期間你可以取消"]}
+              cannot={["簽署任何內容、動你的實體卡", "立即生效：一律等待 48 小時（有卡 7 天），期間你可以取消"]}
               highlight
             />
             <KeyCard
               tag="選購"
               title="CAFECA 實體卡"
               who="你自己：指紋感應＋電子紙螢幕＋安全晶片"
-              when="完成實名驗證的身分付費購買"
-              can={["大額轉帳、放寬額度、建立 AI 子錢包（螢幕確認後簽署）", "手機遺失時立即把新裝置加回", "Visa 感應付款"]}
+              when="完成實名驗證的身分申請"
+              can={["高風險操作在螢幕確認後簽署", "手機遺失時立即把新裝置加回", "NFC 感應登入"]}
               cannot={["被裝置金鑰或平台移除（只有卡片本身或掛失補發能註銷）"]}
             />
           </div>
@@ -189,8 +189,8 @@ export default function Landing() {
               任何由平台保管的金鑰都有被盜的可能，所以我們假設它「會」被盜，並讓被盜的後果可控：
             </p>
             <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-              <Mitigation title="權限最小化" body="它唯一能做的事是發起恢復；不能轉帳、不能改額度、不能移除你的卡片。" />
-              <Mitigation title="時間鎖＋通知" body="恢復要等 48 小時（有卡 7 天），期間轉出凍結，你所有裝置都會收到通知並能一鍵取消。" />
+              <Mitigation title="權限最小化" body="它唯一能做的事是發起恢復；不能簽署、不能移除你的卡片。" />
+              <Mitigation title="時間鎖＋通知" body="恢復要等 48 小時（有卡 7 天），你所有裝置都會收到通知並能一鍵取消。" />
               <Mitigation title="取消後冷卻" body="被取消後 7 天內不能再發起；有爭議時，平台人工複核後的升級恢復只有實體卡能擋下。" />
               <Mitigation title="一人一把、可輪替" body="每個身分一把獨立金鑰，單把外洩只影響一人；平台以離線保存的根金鑰立即輪替或撤銷。" />
             </div>
@@ -203,7 +203,7 @@ export default function Landing() {
             <Step
               n={1}
               title="建立數位身分"
-              body="按一次指紋，手機產生金鑰並在區塊鏈上部署你的身分合約。免費，gas 由平台全額贊助。"
+              body="按一次指紋，手機產生金鑰並登記你的身分。免費，不需要區塊鏈也能使用。"
               time="約 10 秒"
             />
             <Step
@@ -214,8 +214,8 @@ export default function Landing() {
             />
             <Step
               n={3}
-              title="購買 CAFECA 實體卡"
-              body="選購。擁有一把不能被移除的實體金鑰：大額交易要卡片螢幕確認，手機掉了也能立刻找回身分。"
+              title="申請 CAFECA 實體卡"
+              body="選用。擁有一把不能被移除的實體金鑰：高風險操作要卡片螢幕確認，手機掉了也能立刻找回身分。"
               time="選購"
             />
           </ol>
@@ -228,22 +228,22 @@ export default function Landing() {
         <Section id="faq" eyebrow="常見問題" title="如果……怎麼辦？" tone="alt">
           <div className="mx-auto max-w-3xl divide-y divide-line rounded-2xl border border-line bg-surface">
             <Faq q="手機掉了怎麼辦？">
-              還有其他已登入的裝置：直接在那台裝置移除遺失的手機。有 CAFECA 卡：在新手機建立金鑰，用卡片感應確認即可立即加回。兩者都沒有：在新手機重新拍證件、錄臉部影像，平台備援金鑰會在 48 小時後把新手機加回，期間舊金鑰無法轉出。
+              還有其他已登入的裝置：直接在那台裝置移除遺失的手機。有 CAFECA 卡：在新手機建立金鑰，用卡片感應確認即可立即加回。兩者都沒有：在新手機重新拍證件、錄臉部影像，平台備援金鑰會在 48 小時後把新手機加回。
             </Faq>
             <Faq q="有人偷了我的手機，能把我的身分搶走嗎？">
-              手機的金鑰需要你的指紋或臉部辨識才能使用。即使被破解，對方最多只能在每日額度內轉帳，也無法移除你的實體卡或平台備援金鑰；你可以用其他裝置移除被偷的手機，或用卡片、平台備援把身分拿回來。
+              手機的金鑰需要你的指紋或臉部辨識才能使用。即使被破解，對方也無法移除你的實體卡或平台備援金鑰；你可以用其他裝置移除被偷的手機，或用卡片、平台備援把身分拿回來。
             </Faq>
-            <Faq q="CAFECA 可以動用我的錢嗎？">
-              不行。平台備援金鑰在合約層面就沒有轉帳權限，只能發起「換裝置」的恢復，而且必須公開等待 48 小時，你隨時能取消。平台贊助的 gas 費也只是付手續費，不經手你的資產。
+            <Faq q="CAFECA 可以冒用我的身分嗎？">
+              不行。平台備援金鑰在合約層面就沒有簽署權限，只能發起「換裝置」的恢復，而且必須公開等待 48 小時，你隨時能取消。
             </Faq>
             <Faq q="如果 CAFECA 公司不在了呢？">
-              你的錢包合約在 {NETWORK.name} 區塊鏈上，由你的裝置金鑰與卡片控制；登入與身分驗證不需要區塊鏈也能運作。平台消失只代表少了一條備援恢復的管道。
+              你的身分由你的裝置金鑰與卡片控制，鏈上帳戶在 {NETWORK.name}；登入與身分驗證不需要區塊鏈也能運作。平台消失只代表少了一條備援恢復的管道。
             </Faq>
             <Faq q="我的臉部影像與證件會被保存在區塊鏈上嗎？">
               不會。區塊鏈上只有「已通過 L2 實名」的等級證明與欄位的雜湊根（Merkle root），看不出任何個資。影像只交給 KYC 單位比對本人，依法規保存與銷毀。
             </Faq>
             <Faq q="實體卡掉了呢？">
-              卡片需要你的指紋才能簽署，撿到的人無法使用。你可以申請掛失補發：新卡綁定的同時舊卡會被註銷。這是唯一不需要舊卡本身就能移除卡片的方式，因此需要重新付款並由發卡方確認本人。
+              卡片需要你的指紋才能簽署，撿到的人無法使用。你可以申請掛失補發：新卡綁定的同時舊卡會被註銷。這是唯一不需要舊卡本身就能移除卡片的方式，因此需要重新申請並由發卡方確認本人。
             </Faq>
           </div>
         </Section>

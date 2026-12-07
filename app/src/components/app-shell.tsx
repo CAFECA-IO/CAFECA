@@ -7,18 +7,20 @@ import { DEPLOYMENT, NETWORK } from "@/lib/config";
 import { useWallet } from "./wallet-provider";
 import { CafecaTile } from "./cafeca-logo";
 import { TermsGate } from "./terms-gate";
-import { IdCardIcon, PasskeyIcon } from "./icons";
+import { PasskeyIcon, ScanIcon } from "./icons";
 import { Badge, Button, cx, Notice, Spinner, errMsg, useToast } from "./ui";
 
-type Tab = { href: string; label: string; icon: string };
+/** match：哪些路徑屬於這個分頁（設定分頁涵蓋實名、裝置、卡片、公司） */
+type Tab = { href: string; label: string; icon: string; match: string[] };
 const LEFT: Tab[] = [
-  { href: "/wallet", label: "錢包", icon: "M3 7h18v12H3zM3 7l2-3h14l2 3M16 13h2" },
-  { href: "/chat", label: "聊天", icon: "M4 5h16v11H8l-4 4z" },
+  { href: "/id", label: "身分證", icon: "M3 5h18v14H3zM7 10a2 2 0 104 0 2 2 0 10-4 0M5.5 16c.6-1.6 1.9-2.5 3.5-2.5s2.9.9 3.5 2.5M14 9h5M14 12h5", match: ["/id"] },
+  { href: "/chat", label: "聊天", icon: "M4 5h16v11H8l-4 4z", match: ["/chat"] },
 ];
 const RIGHT: Tab[] = [
-  { href: "/card", label: "卡片", icon: "M3 6h18v12H3zM3 10h18" },
-  { href: "/security", label: "安全", icon: "M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z" },
+  { href: "/tickets", label: "票券", icon: "M3 7h18v3a2 2 0 000 4v3H3v-3a2 2 0 000-4zM14 7v10", match: ["/tickets"] },
+  { href: "/settings", label: "設定", icon: "M12 15a3 3 0 100-6 3 3 0 000 6zM19.4 13a7.5 7.5 0 000-2l2-1.5-2-3.4-2.3.9a7.5 7.5 0 00-1.7-1L15 3.5h-4l-.4 2.5a7.5 7.5 0 00-1.7 1l-2.3-.9-2 3.4 2 1.5a7.5 7.5 0 000 2l-2 1.5 2 3.4 2.3-.9a7.5 7.5 0 001.7 1l.4 2.5h4l.4-2.5a7.5 7.5 0 001.7-1l2.3.9 2-3.4z", match: ["/settings", "/security", "/card", "/kyc", "/company"] },
 ];
+const isActive = (t: Tab, path: string | null) => !!path && t.match.some((m) => path === m || path.startsWith(m + "/"));
 
 /** 登入後的 App 使用深紫夜色主題（html.app-dark），離開 App 內頁時移除 */
 function useAppTheme() {
@@ -86,14 +88,14 @@ export function AppShell({ children, title, requireSession = true }: { children:
         {!DEPLOYMENT.deployed && <Notice tone="warn">合約尚未部署到測試網：請先執行 npm run deploy。</Notice>}
         {chain.recoveryPending && (
           <Notice tone="danger">
-            帳戶有進行中的恢復請求，期間轉出已凍結。如果不是你本人發起，請到「安全」頁立即取消。
+            身分有進行中的恢復請求。如果不是你本人發起，請到「設定 → 登入方式與裝置」立即取消。
           </Notice>
         )}
         {needUnlock ? (
           <div className="rise mt-10 flex flex-col items-center gap-4 text-center">
             <CafecaTile className="size-16" />
             <div>
-              <div className="text-lg font-semibold">解鎖錢包</div>
+              <div className="text-lg font-semibold">解鎖身分</div>
               <p className="mt-1 text-sm text-ink-2">用此裝置的 Passkey 簽署登入挑戰（ERC-1271）</p>
             </div>
             <Button
@@ -121,22 +123,22 @@ export function AppShell({ children, title, requireSession = true }: { children:
       <nav className="fixed inset-x-0 bottom-0 z-40 mx-auto max-w-md px-3 pb-[max(env(safe-area-inset-bottom),12px)]">
         <div className="relative grid grid-cols-5 items-end rounded-[26px] border border-line bg-surface/90 shadow-[0_-8px_30px_-12px_rgba(0,0,0,0.6)] backdrop-blur-xl">
           {LEFT.map((t) => (
-            <NavTab key={t.href} tab={t} active={!!path?.startsWith(t.href)} />
+            <NavTab key={t.href} tab={t} active={isActive(t, path)} />
           ))}
           <div className="flex justify-center">
             <Link
-              href="/id"
-              aria-label="我的數位身分證"
+              href="/scan"
+              aria-label="掃描 QR code"
               className={cx(
                 "pill-gradient -mt-7 grid size-16 place-items-center rounded-full border-4 border-bg text-white transition active:scale-95",
-                path?.startsWith("/id") && "ring-2 ring-brand/60",
+                path?.startsWith("/scan") && "ring-2 ring-brand/60",
               )}
             >
-              <IdCardIcon className="size-8" />
+              <ScanIcon className="size-8" />
             </Link>
           </div>
           {RIGHT.map((t) => (
-            <NavTab key={t.href} tab={t} active={!!path?.startsWith(t.href)} />
+            <NavTab key={t.href} tab={t} active={isActive(t, path)} />
           ))}
         </div>
       </nav>

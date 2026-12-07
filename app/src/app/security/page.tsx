@@ -21,9 +21,9 @@ import { PasskeyIcon, ScanIcon } from "@/components/icons";
 import { AppShell } from "@/components/app-shell";
 import { useCardConfirm } from "@/components/card-provider";
 import { useWallet } from "@/components/wallet-provider";
-import { Badge, Button, inputCls, Notice, Panel, TxLink, errMsg, fmtTwdc, short, useToast } from "@/components/ui";
+import { Badge, Button, inputCls, Notice, Panel, TxLink, errMsg, short, useToast } from "@/components/ui";
 
-/** addedAt：毫秒。onChain＝錢包合約上已有；inDb＝資料庫的身分金鑰（為準） */
+/** addedAt：毫秒。onChain＝鏈上帳戶上已有；inDb＝資料庫的身分金鑰（為準） */
 type KeyRow = { keyId: Hex; keyClass: number; addedAt: number; label: string; qx?: Hex; qy?: Hex; rpIdHash?: Hex; onChain: boolean; inDb: boolean };
 
 export default function SecurityPage() {
@@ -44,7 +44,6 @@ function SecurityBody() {
   const [pendingRemoval, setPendingRemoval] = useState<{ keyId: Hex; label: string }[]>([]);
   const [chainDown, setChainDown] = useState(false);
   const [schedules, setSchedules] = useState<(LocalSchedule & { live: number })[]>([]);
-  const [current, setCurrent] = useState<{ perTx: bigint; daily: bigint } | null>(null);
   const [recovery, setRecovery] = useState<{ readyAt: number; escalated: boolean } | null>(null);
   const [pairText, setPairText] = useState("");
   const [pairLink, setPairLink] = useState<PairLink | null>(null);
@@ -88,14 +87,11 @@ function SecurityBody() {
       }
     } catch (e) {
       down = true;
-      console.warn("讀取錢包合約失敗", e);
+      console.warn("讀取鏈上帳戶失敗", e);
     }
     setKeys(rows);
     setChainDown(down);
     if (down) return;
-
-    const [perTx, daily] = await publicClient.readContract({ address: DEPLOYMENT.keyring, abi: keyringValidatorAbi, functionName: "limits", args: [DEPLOYMENT.twdc, w.address] });
-    setCurrent({ perTx, daily });
 
     const local = loadSchedules(w.address);
     const live = await Promise.all(local.map(async (s) => ({ ...s, live: await scheduledReadyAt(w.address, s.hash) })));
@@ -131,7 +127,7 @@ function SecurityBody() {
       const pk = await registerPasskey(`CAFECA ${short(w.address)}`, label || "新裝置", hexToBytes(w.address));
       const res = await addDeviceKey(w, pk, confirmOnCard);
       saveWallet({ ...w, passkeys: [...w.passkeys, pk] });
-      toast(<span>已新增 Passkey{res.txHash ? <> <TxLink hash={res.txHash} /></> : res.chainError ? "（錢包合約稍後同步）" : ""}</span>, "ok");
+      toast(<span>已新增 Passkey{res.txHash ? <> <TxLink hash={res.txHash} /></> : res.chainError ? "（鏈上帳戶稍後同步）" : ""}</span>, "ok");
     });
 
   /** 共管：掃描新裝置的配對 QR（或貼上配對連結）→ 比對確認碼 → 加入（所有裝置金鑰同級） */
@@ -151,20 +147,20 @@ function SecurityBody() {
   const removeKey = (k: KeyRow) =>
     wrap("rm" + k.keyId, async () => {
       const res = await removeDeviceKey(w, k, confirmOnCard);
-      toast(<span>已移除 {k.label}{res.txHash ? <> <TxLink hash={res.txHash} /></> : res.chainError ? "（錢包合約稍後同步）" : ""}</span>, "ok");
+      toast(<span>已移除 {k.label}{res.txHash ? <> <TxLink hash={res.txHash} /></> : res.chainError ? "（鏈上帳戶稍後同步）" : ""}</span>, "ok");
     });
 
-  /** 資料庫已生效、錢包合約尚未同步的變更：由使用者簽署補送 */
+  /** 資料庫已生效、鏈上帳戶尚未同步的變更：由使用者簽署補送 */
   const syncAdd = (k: KeyRow) =>
     wrap("sa" + k.keyId, async () => {
       if (!k.qx || !k.qy || !k.rpIdHash) throw new Error("缺少公鑰資料");
       const tx = await syncAddKey(w, { keyId: k.keyId, qx: k.qx, qy: k.qy, rpIdHash: k.rpIdHash }, confirmOnCard);
-      toast(<span>已同步到錢包合約{tx && <> <TxLink hash={tx} /></>}</span>, "ok");
+      toast(<span>已同步到鏈上帳戶{tx && <> <TxLink hash={tx} /></>}</span>, "ok");
     });
   const syncRemove = (keyId: Hex) =>
     wrap("sr" + keyId, async () => {
       const tx = await syncRemoveKey(w, keyId, confirmOnCard);
-      toast(<span>已從錢包合約移除{tx && <> <TxLink hash={tx} /></>}</span>, "ok");
+      toast(<span>已從鏈上帳戶移除{tx && <> <TxLink hash={tx} /></>}</span>, "ok");
     });
 
   const execSchedule = (s: LocalSchedule) =>
@@ -187,7 +183,7 @@ function SecurityBody() {
     wrap("cr", async () => {
       const call = execCall(DEPLOYMENT.recovery, encodeFunctionData({ abi: recoveryValidatorAbi, functionName: "cancelRecovery", args: [] }));
       const res = await runOp(w, call, confirmOnCard);
-      toast(<span>已取消恢復請求，轉出已解凍 <TxLink hash={res.txHash} /></span>, "ok");
+      toast(<span>已取消恢復請求 <TxLink hash={res.txHash} /></span>, "ok");
     });
 
   const logout = async () => {
@@ -201,14 +197,14 @@ function SecurityBody() {
         <dl className="space-y-1.5 text-sm">
           <Row k="身分根" v="FIDO2 裝置金鑰（無第三方登入）" />
           <Row k="平台備援" v={chain.guardian ? <Badge tone="brand">已啟用</Badge> : <Badge>未啟用</Badge>} />
-          <Row k="錢包地址" v={<span className="font-mono text-xs">{short(w.address, 8)}</span>} />
+          <Row k="身分地址" v={<span className="font-mono text-xs">{short(w.address, 8)}</span>} />
           <Row k="身分等級" v={chain.level >= 2 ? <Badge tone="ok">L2 實名</Badge> : <Badge>L0</Badge>} />
           <Row k="帳戶模式" v={chain.masterMode ? <Badge tone="brand">主金鑰模式</Badge> : <Badge>標準模式</Badge>} />
         </dl>
       </Panel>
 
       {recovery && (
-        <Panel title="進行中的恢復" action={<Badge tone="danger">轉出凍結中</Badge>}>
+        <Panel title="進行中的恢復" action={<Badge tone="danger">恢復進行中</Badge>}>
           <p className="mb-3 text-sm text-ink-2">
             平台備援金鑰發起了恢復{recovery.escalated ? "（爭議升級，已經過平台人工複核）" : ""}，預計
             {new Date(recovery.readyAt * 1000).toLocaleString("zh-TW")} 生效，屆時所有裝置金鑰會被新裝置取代。若非本人操作，請立即取消。
@@ -228,13 +224,13 @@ function SecurityBody() {
               <div>
                 <div className="flex items-center gap-2 text-sm font-medium">
                   {k.label}<Badge>裝置</Badge>
-                  {!k.onChain && !chainDown && <Badge tone="warn">錢包合約待同步</Badge>}
+                  {!k.onChain && !chainDown && <Badge tone="warn">鏈上帳戶待同步</Badge>}
                 </div>
                 <div className="font-mono text-xs text-ink-3">{k.keyId.slice(0, 18)}… · {new Date(k.addedAt).toLocaleDateString("zh-TW")}</div>
               </div>
               <div className="flex gap-1">
                 {!k.onChain && !chainDown && k.inDb && (
-                  <Button size="sm" variant="secondary" onClick={() => syncAdd(k)} busy={busy === "sa" + k.keyId}>同步到錢包</Button>
+                  <Button size="sm" variant="secondary" onClick={() => syncAdd(k)} busy={busy === "sa" + k.keyId}>同步到鏈上</Button>
                 )}
                 {keys.filter((x) => x.keyClass === KeyClass.DAILY).length > 1 && (
                   <Button size="sm" variant="ghost" onClick={() => removeKey(k)} busy={busy === "rm" + k.keyId}>移除</Button>
@@ -244,10 +240,10 @@ function SecurityBody() {
           ))}
         </ul>
 
-        {chainDown && <Notice tone="warn">暫時無法讀取錢包合約；登入與裝置管理照常，鏈上同步會在恢復後補上。</Notice>}
+        {chainDown && <Notice tone="warn">暫時無法讀取鏈上帳戶；登入與裝置管理照常，鏈上同步會在恢復後補上。</Notice>}
         {pendingRemoval.length > 0 && !chainDown && (
           <div className="mt-3 rounded-xl border border-line p-3">
-            <div className="text-xs font-medium text-ink-3">已移除、錢包合約待同步（這些裝置已無法登入）</div>
+            <div className="text-xs font-medium text-ink-3">已移除、鏈上帳戶待同步（這些裝置已無法登入）</div>
             <ul className="mt-1 divide-y divide-line">
               {pendingRemoval.map((k) => (
                 <li key={k.keyId} className="flex items-center justify-between py-2">
@@ -255,7 +251,7 @@ function SecurityBody() {
                     <div className="text-sm">{k.label}</div>
                     <div className="font-mono text-xs text-ink-3">{k.keyId.slice(0, 18)}…</div>
                   </div>
-                  <Button size="sm" variant="secondary" onClick={() => syncRemove(k.keyId)} busy={busy === "sr" + k.keyId}>從錢包移除</Button>
+                  <Button size="sm" variant="secondary" onClick={() => syncRemove(k.keyId)} busy={busy === "sr" + k.keyId}>從鏈上移除</Button>
                 </li>
               ))}
             </ul>
@@ -277,7 +273,7 @@ function SecurityBody() {
             <div className="text-xs text-ink-3">
               {chain.guardian ? (
                 <>
-                  <span className="font-mono">{short(chain.guardian, 6)}</span> · 只能協助恢復，不能轉帳；任何裝置都能取消它發起的恢復
+                  <span className="font-mono">{short(chain.guardian, 6)}</span> · 只能協助恢復身分；任何裝置都能取消它發起的恢復
                 </>
               ) : (
                 <>完成實名驗證（證件＋臉部影像）後啟用。<Link href="/kyc" className="text-brand">前往驗證</Link></>
@@ -340,29 +336,6 @@ function SecurityBody() {
             </div>
           </div>
         </div>
-      </Panel>
-
-      <Panel title="公司帳戶">
-        <p className="mb-3 text-sm text-ink-2">以商工登記驗證公司，和同事各自用自己的 Passkey 代公司轉帳、以公司身分登入網站。</p>
-        <Link href="/company" className="block"><Button className="w-full" variant="secondary" testId="goto-company">管理公司帳戶</Button></Link>
-      </Panel>
-
-      <Panel title="TWDC 額度">
-        {current ? (
-          <div className="grid grid-cols-2 gap-3 text-sm" data-testid="limits">
-            <div className="rounded-xl border border-line px-3 py-2.5">
-              <div className="text-xs text-ink-3">單筆上限</div>
-              <div className="font-semibold">{fmtTwdc(current.perTx)} TWDC</div>
-            </div>
-            <div className="rounded-xl border border-line px-3 py-2.5">
-              <div className="text-xs text-ink-3">每日上限</div>
-              <div className="font-semibold">{fmtTwdc(current.daily)} TWDC</div>
-            </div>
-          </div>
-        ) : (
-          <p className="text-sm text-ink-3">讀取中…</p>
-        )}
-        <p className="mt-2 text-xs text-ink-3">交易額度由 CAFECA 依實名等級與風控設定，使用者無法自行調整；需要調升或調降請聯絡客服。超過日常額度的交易需要實體卡確認。</p>
       </Panel>
 
       {schedules.length > 0 && (

@@ -219,8 +219,8 @@ function KycBody() {
                 CAFECA 在硬體安全模組（HSM）為你保管一把獨立的備援金鑰 <span className="font-mono text-xs">{short(chain.guardian, 6)}</span>。你的裝置與卡片都無法移除它；它唯一能做的事，是在你遺失所有裝置、重新通過證件＋臉部驗證後，協助你把新裝置加回身分。
               </p>
               <ul className="list-disc space-y-0.5 pl-5 text-xs">
-                <li>不能轉帳、不能調整額度、不能動你的 AI 子錢包或卡片</li>
-                <li>發起恢復後需等待 48 小時（已綁卡 7 天），期間轉出凍結，你任何一台裝置都能取消</li>
+                <li>不能簽署任何操作、不能直接加入裝置、不能動你的實體卡</li>
+                <li>發起恢復後需等待 48 小時（已綁卡 7 天），期間你任何一台裝置都能取消</li>
                 <li>萬一備援金鑰外洩，平台以離線根金鑰立即輪替</li>
               </ul>
             </div>

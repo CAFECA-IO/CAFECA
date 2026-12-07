@@ -25,8 +25,10 @@ export default function DeeplinkPage() {
 
   useEffect(() => {
     try {
+      const l = parseDeeplink(window.location.href, window.location.origin);
+      if (l.action === "pay") throw new Error("CAFECA 已不提供付款與轉帳功能");
       // eslint-disable-next-line react-hooks/set-state-in-effect
-      setLink(parseDeeplink(window.location.href, window.location.origin));
+      setLink(l);
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     }
@@ -37,13 +39,7 @@ export default function DeeplinkPage() {
     if (link.action === "recover") return router.replace(`/recover?address=${link.address}`);
     if (!hydrated) return;
     if (!wallet) return router.replace("/start");
-    if (link.action === "pay") {
-      const q = new URLSearchParams({ to: link.to });
-      if (link.amount !== undefined) q.set("amt", link.amount.toString());
-      router.replace(`/wallet?${q}`);
-    } else if (link.action === "id") {
-      router.replace(`/chat?with=${encodeURIComponent(link.address ?? `@${link.handle}`)}`);
-    }
+    if (link.action === "id") router.replace(`/chat?with=${encodeURIComponent(link.address ?? `@${link.handle}`)}`);
   }, [link, hydrated, wallet, router]);
 
   if (error) {

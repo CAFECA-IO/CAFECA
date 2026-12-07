@@ -25,7 +25,8 @@
     "hsm": "tsx --conditions react-server scripts/hsm.mts",
     "test": "tsx --test \"src/**/*.test.ts\"",
     "probe": "node scripts/probe.mjs",
-    "legacy:replay": "tsx scripts/legacy-replay.mts"
+    "legacy:replay": "tsx scripts/legacy-replay.mts",
+    "token:mint": "tsx scripts/token-mint.mts"
   },
   "dependencies": {
     "@huggingface/transformers": "^4.3.0",

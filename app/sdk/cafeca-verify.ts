@@ -17,7 +17,7 @@ export type { KycStatus, SignInResponse, VerifiedSignIn };
 export type CafecaConfiguration = {
   issuer: string;
   chain: { id: number; rpc: string };
-  contracts: { factory: Address; keyring: Address; attestation: Address; recovery: Address; twdc?: Address; entryPoint?: Address; identityRegistry?: Address | null } | null;
+  contracts: { factory: Address; keyring: Address; attestation: Address; recovery: Address; entryPoint?: Address; identityRegistry?: Address | null } | null;
 };
 
 export type VerifierOptions = {

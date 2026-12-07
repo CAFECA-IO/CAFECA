@@ -185,9 +185,10 @@ async function main() {
   const anchorOnly = process.argv.includes("--anchor");
   const cafecaAnchorOnly = process.argv.includes("--cafeca-anchor");
   const create3Only = process.argv.includes("--create3-factory");
+  const tokensOnly = process.argv.includes("--tokens");
   const deposit = factoryOnly ? 0n : parseEther(env.PAYMASTER_DEPOSIT ?? "5");
   const stake = factoryOnly ? 0n : parseEther(env.PAYMASTER_STAKE ?? "1");
-  if (!identityOnly && !entityOnly && !cafecaAnchorOnly && !create3Only && balance < deposit + stake + parseEther(factoryOnly ? "0.2" : "1")) {
+  if (!identityOnly && !entityOnly && !cafecaAnchorOnly && !create3Only && !tokensOnly && balance < deposit + stake + parseEther(factoryOnly ? "0.2" : "1")) {
     console.error(`\n部署者地址：${deployer.address}`);
     console.error(`請轉入 ${NETWORK.native.symbol} 到這個地址（目前 ${formatEther(balance)} ${NETWORK.native.symbol}），再執行一次 npm run deploy。`);
     console.error("私鑰已存在 .env.local 的 DEPLOYER_PRIVATE_KEY，請妥善保管。\n");
@@ -269,6 +270,7 @@ async function main() {
   const saltOf = (name: string) => keccak256(toBytes(`CAFECA_V2/${name}`));
   /** 確定性部署時預測合約地址（與建構子參數無關） */
   async function predicted(name: string): Promise<Address> {
+    // name 是 CREATE3 的 salt 標籤（同一份合約部署多次時，例如兩種代幣，以標籤區分）
     return getAddress((await pub.readContract({ address: C3!, abi: c3Abi, functionName: "getDeployed", args: [deployer.address, saltOf(name)] })) as Address);
   }
   if (C3) {
@@ -279,20 +281,20 @@ async function main() {
     throw new Error("這個網路還沒有 CafecaCreate3Factory。請先執行 npm run deploy -- --create3-factory（換鏈後錢包地址才會相同）；確定不需要時加 --non-deterministic");
   }
 
-  async function deploy(name: string, args: unknown[] = []): Promise<Address> {
+  async function deploy(name: string, args: unknown[] = [], label = name): Promise<Address> {
     const a = artifact(name);
     if (C3) {
-      const addr = await predicted(name);
+      const addr = await predicted(label);
       const existing = await pub.getCode({ address: addr });
       if (existing && existing !== "0x") {
-        console.log(`  ${name.padEnd(24)} ${addr}（已存在，沿用）`);
+        console.log(`  ${label.padEnd(24)} ${addr}（已存在，沿用）`);
         return addr;
       }
       const initCode = encodeDeployData({ abi: a.abi, bytecode: a.bytecode, args } as never);
-      const hash = await wallet.writeContract({ address: C3, abi: c3Abi, functionName: "deploy", args: [saltOf(name), initCode], ...(await feeOpts()) } as never);
+      const hash = await wallet.writeContract({ address: C3, abi: c3Abi, functionName: "deploy", args: [saltOf(label), initCode], ...(await feeOpts()) } as never);
       const rc = await pub.waitForTransactionReceipt({ hash, timeout: 180_000 });
-      if (rc.status !== "success") throw new Error(`${name} 部署失敗 ${hash}`);
-      console.log(`  ${name.padEnd(24)} ${addr}`);
+      if (rc.status !== "success") throw new Error(`${label} 部署失敗 ${hash}`);
+      console.log(`  ${label.padEnd(24)} ${addr}`);
       return addr;
     }
     const hash = await wallet.deployContract({ abi: a.abi, bytecode: a.bytecode, args, ...(await feeOpts()) } as never);
@@ -402,6 +404,23 @@ async function main() {
     return;
   }
 
+  /** 法幣計價代幣：CTWD、CUSD（CafecaStable，6 位小數，只有擁有者能鑄造；擁有者＝部署者，之後可兩步驟轉給多簽） */
+  async function deployTokens() {
+    const ctwd = await deploy("CafecaStable", ["CAFECA TWD", "CTWD", deployer.address], "CTWD");
+    const cusd = await deploy("CafecaStable", ["CAFECA USD", "CUSD", deployer.address], "CUSD");
+    return { ctwd, cusd };
+  }
+
+  // 只部署代幣（既有部署增量加上 CTWD、CUSD：npm run deploy -- --tokens）
+  if (tokensOnly) {
+    const d = existsSync(IN_FILE) ? JSON.parse(readFileSync(IN_FILE, "utf8")) : { chainId, deployed: false };
+    if (d.chainId !== chainId) throw new Error("既有部署檔不在這條鏈上");
+    const t = await deployTokens();
+    saveDeployment({ ...d, ...t });
+    console.log(`完成 ✓ CTWD ${t.ctwd}、CUSD ${t.cusd} 已寫入 ${path.relative(ROOT, OUT_FILE)}；鑄造：npm run token:mint -- CUSD <地址> <數量>`);
+    return;
+  }
+
   if (cafecaAnchorOnly) {
     // 通用存證合約不依賴其他合約：BorgChain 上可以先單獨部署
     const d = existsSync(IN_FILE) ? JSON.parse(readFileSync(IN_FILE, "utf8")) : { chainId, deployed: false };
@@ -484,7 +503,9 @@ async function main() {
   if (!same(keyring, pKeyring) || !same(recovery, pRecovery) || !same(channelValidator, pCv) || !same(channelManager, pCm)) {
     throw new Error("預測地址不符，請重新部署");
   }
-  const twdc = await deploy("TestStable");
+  // 工廠與法人帳戶的預設額度以 CTWD 計價（舊部署的 twdc 欄位指向 Boltchain 時期的測試幣 TestStable）
+  const { ctwd, cusd } = await deployTokens();
+  const twdc = ctwd;
   const factory = await deploy("IdentityAccountFactory", [
     accountImpl,
     keyring,
@@ -527,6 +548,8 @@ async function main() {
     auditAnchor,
     paymaster,
     twdc,
+    ctwd,
+    cusd,
     startBlock,
   };
   saveDeployment(out);

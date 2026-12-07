@@ -82,7 +82,7 @@ export default function LinkDevicePage() {
           localStorage.removeItem(PK);
           saveWallet({ address, passkeys: [pending.passkey], createdAt: Date.now() });
           toast("這台裝置已加入你的數位身分，請用 Passkey 解鎖", "ok");
-          router.replace("/wallet");
+          router.replace("/id");
           return;
         }
       }
@@ -184,7 +184,7 @@ export default function LinkDevicePage() {
               <div className="mt-3 break-all rounded-xl bg-surface-2 p-2.5 font-mono text-[10px] text-ink-3" data-testid="pair-link">{link}</div>
               <Button variant="secondary" className="mt-2 w-full" onClick={copy}>{copied ? "已複製" : "複製配對連結"}</Button>
               <div className="mt-3 flex items-center justify-center gap-2 text-xs text-ink-3">
-                <Spinner className="text-brand" /> 對方確認後這個頁面會自動進入錢包
+                <Spinner className="text-brand" /> 對方確認後這個頁面會自動進入你的身分證
               </div>
             </>
           )}

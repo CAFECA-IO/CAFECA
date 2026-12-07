@@ -2,7 +2,7 @@
 
 import { createContext, useCallback, useContext, useRef, useState, type ReactNode } from "react";
 import { formatUnits, zeroAddress, type Hex } from "viem";
-import { DEPLOYMENT, OP_KIND_LABEL, TWDC_DECIMALS, NETWORK } from "@/lib/config";
+import { OP_KIND_LABEL, NETWORK } from "@/lib/config";
 import { cardSign, getCard } from "@/lib/card-sim";
 import { ctxdOf, type CardConfirm } from "@/lib/client";
 import type { TxSummary } from "@/lib/userop";
@@ -28,10 +28,7 @@ export function useCardConfirm() {
 
 function amountText(token: string, amount: bigint) {
   if (amount === 2n ** 256n - 1n) return "無上限";
-  if (token.toLowerCase() === DEPLOYMENT.twdc.toLowerCase()) {
-    return `${Number(formatUnits(amount, TWDC_DECIMALS)).toLocaleString("zh-TW")} TWDC`;
-  }
-  if (token === zeroAddress) return `${formatUnits(amount, 18)} BOLT`;
+  if (token === zeroAddress) return `${formatUnits(amount, 18)} ${NETWORK.native.symbol}`;
   return `${amount.toString()} @${short(token)}`;
 }
 

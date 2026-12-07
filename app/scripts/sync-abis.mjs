@@ -16,6 +16,7 @@ const names = {
   CafecaMultisig: "CafecaMultisig.sol/CafecaMultisig",
   CafecaAnchor: "CafecaAnchor.sol/CafecaAnchor",
   CafecaCreate3Factory: "CafecaCreate3Factory.sol/CafecaCreate3Factory",
+  CafecaStable: "CafecaStable.sol/CafecaStable",
 };
 const ts = ["// 由 contracts/out 自動產生，請勿手動編輯", ""];
 for (const [k, v] of Object.entries(names)) {

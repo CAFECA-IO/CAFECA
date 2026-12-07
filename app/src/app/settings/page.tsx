@@ -1,0 +1,77 @@
+"use client";
+
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import type { ReactNode } from "react";
+import { AppShell } from "@/components/app-shell";
+import { HandlePanel } from "@/components/handle-panel";
+import { useWallet } from "@/components/wallet-provider";
+import { Badge, Button, short } from "@/components/ui";
+
+/** 設定：個人資料與各項身分設定的入口 */
+export default function SettingsPage() {
+  return (
+    <AppShell title="設定">
+      <SettingsBody />
+    </AppShell>
+  );
+}
+
+function SettingsBody() {
+  const { wallet, chain, logout } = useWallet();
+  const router = useRouter();
+  const w = wallet!;
+
+  const signOut = async () => {
+    if (!window.confirm("確定要登出此裝置嗎？金鑰仍保留在裝置上，之後可以直接用 Passkey 登入。")) return;
+    await logout();
+    router.replace("/start");
+  };
+
+  return (
+    <>
+      <HandlePanel />
+
+      <Group title="身分">
+        <Item href="/kyc" title="實名驗證" desc="證件＋臉部影像，啟用平台備援金鑰" right={chain.level >= 2 ? <Badge tone="ok">L2</Badge> : <Badge>未完成</Badge>} />
+        <Item href="/security" title="登入方式與裝置" desc="Passkey、新增或移除裝置、登入紀錄、資料揭露" />
+        <Item href="/card" title="CAFECA 實體卡" desc="硬體金鑰：高風險操作確認、遺失手機時恢復" right={chain.masterMode ? <Badge tone="brand">已綁定</Badge> : <Badge>未持有</Badge>} />
+        <Item href="/company" title="公司帳戶" desc="以商工登記驗證公司，和同事以公司身分登入" />
+      </Group>
+
+      <Group title="其他">
+        <Item href="/terms" title="服務條款" />
+        <Item href="/privacy" title="隱私權告知" />
+      </Group>
+
+      <div className="px-1 text-xs text-ink-3">
+        身分地址 <span className="font-mono">{short(w.address, 8)}</span>
+      </div>
+      <Button variant="secondary" className="w-full" onClick={signOut}>登出此裝置</Button>
+    </>
+  );
+}
+
+function Group({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <section>
+      <div className="mb-1.5 px-1 text-xs font-medium text-ink-3">{title}</div>
+      <ul className="divide-y divide-line overflow-hidden rounded-3xl border border-line bg-surface">{children}</ul>
+    </section>
+  );
+}
+
+function Item({ href, title, desc, right }: { href: string; title: string; desc?: string; right?: ReactNode }) {
+  return (
+    <li>
+      <Link href={href} className="flex items-center gap-3 px-4 py-3 hover:bg-surface-2">
+        <span className="min-w-0 flex-1">
+          <span className="block text-sm font-medium">{title}</span>
+          {desc && <span className="block text-xs text-ink-3">{desc}</span>}
+        </span>
+        {right}
+        <span className="text-ink-3" aria-hidden>›</span>
+      </Link>
+    </li>
+  );
+}

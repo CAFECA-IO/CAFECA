@@ -25,7 +25,11 @@ export type Deployment = {
   multisig?: Address;
   entityFactory?: Address;
   paymaster: Address;
+  /** 額度計價代幣（KeyringValidator、工廠的預設額度）；新部署＝CTWD */
   twdc: Address;
+  /** 管理者鑄造的法幣計價代幣（CafecaStable）；舊部署以 npm run deploy -- --tokens 增量加上 */
+  ctwd?: Address;
+  cusd?: Address;
   startBlock: number;
 };
 
@@ -98,8 +102,11 @@ export const DEPLOYMENT: Deployment = new Proxy({} as Deployment, {
 });
 
 /** 伺服器端：目前的部署位址（給根 layout 注入瀏覽器） */
+/** 交給瀏覽器的部署資訊：不含代幣合約位址（App 不提供代幣功能，也不對外公布代幣地址） */
 export function deploymentSnapshot(): Deployment {
-  return { ...(deploymentCache ??= loadDeployment()) };
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars
+  const { twdc, ctwd, cusd, ...rest } = (deploymentCache ??= loadDeployment());
+  return rest as Deployment;
 }
 
 export const CHAIN_ID = NETWORK.chainId;
