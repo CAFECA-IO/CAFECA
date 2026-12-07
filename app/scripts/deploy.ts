@@ -15,6 +15,10 @@
  *
  * 增量部署稽核紀錄上鏈合約（規格 §16.6 P3-A6）：npm run deploy -- --anchor
  *
+ * 確定性部署（換鏈後錢包地址不變）：每條新鏈先執行一次 npm run deploy -- --create3-factory
+ *   （以 .env.create3 的專用金鑰在 nonce 0 部署 CafecaCreate3Factory，地址寫入 networks.json），
+ *   之後的部署都經由它以 CREATE3 進行；合約地址只由（部署者、合約名稱）決定。
+ *
  * 增量部署通用存證合約 CafecaAnchor（資產 epoch、資料證明、稽核紀錄）：npm run deploy -- --cafeca-anchor
  *   上鏈金鑰 ANCHOR_PRIVATE_KEY 會被設為 operator；部署者為 owner。
  *
@@ -28,12 +32,15 @@ import path from "path";
 import {
   createPublicClient,
   createWalletClient,
+  encodeDeployData,
   formatEther,
   getAddress,
   getContractAddress,
   http,
+  keccak256,
   parseEther,
   parseUnits,
+  toBytes,
   toHex,
   type Abi,
   type Address,
@@ -177,9 +184,10 @@ async function main() {
   const entityOnly = process.argv.includes("--entity");
   const anchorOnly = process.argv.includes("--anchor");
   const cafecaAnchorOnly = process.argv.includes("--cafeca-anchor");
+  const create3Only = process.argv.includes("--create3-factory");
   const deposit = factoryOnly ? 0n : parseEther(env.PAYMASTER_DEPOSIT ?? "5");
   const stake = factoryOnly ? 0n : parseEther(env.PAYMASTER_STAKE ?? "1");
-  if (!identityOnly && !entityOnly && !cafecaAnchorOnly && balance < deposit + stake + parseEther(factoryOnly ? "0.2" : "1")) {
+  if (!identityOnly && !entityOnly && !cafecaAnchorOnly && !create3Only && balance < deposit + stake + parseEther(factoryOnly ? "0.2" : "1")) {
     console.error(`\n部署者地址：${deployer.address}`);
     console.error(`請轉入 ${NETWORK.native.symbol} 到這個地址（目前 ${formatEther(balance)} ${NETWORK.native.symbol}），再執行一次 npm run deploy。`);
     console.error("私鑰已存在 .env.local 的 DEPLOYER_PRIVATE_KEY，請妥善保管。\n");
@@ -202,8 +210,85 @@ async function main() {
   const legacy = block.baseFeePerGas === null || block.baseFeePerGas === undefined;
   const feeOpts = async () => (legacy ? { gasPrice: ((await pub.getGasPrice()) * 12n) / 10n } : {});
 
+  // ───────── 確定性部署（docs/identity-continuity-plan.md 第 6 節） ─────────
+  // CafecaCreate3Factory 以專用金鑰（.env.create3）在每條鏈的 nonce 0 部署，地址各鏈相同，寫在 networks.json。
+  // 有它時，所有合約都以 CREATE3 部署：地址只由（部署者、salt）決定，換鏈後錢包工廠與帳戶實作地址不變，
+  // 同一把 FIDO2 金鑰在每條鏈得到同一個錢包地址。
+  if (create3Only) {
+    const f = path.join(ROOT, ".env.create3");
+    let key = existsSync(f) ? parseEnv(readFileSync(f, "utf8")).CREATE3_FACTORY_DEPLOYER_KEY : "";
+    if (!key) {
+      key = generatePrivateKey();
+      writeFileSync(
+        f,
+        "# CafecaCreate3Factory 專用部署金鑰：每條新鏈只用它送第一筆交易（nonce 0）部署工廠，讓工廠地址各鏈相同。\n" +
+          "# 請備份到安全的地方；不可遺失，也不可拿去做任何其他交易。\n" +
+          `CREATE3_FACTORY_DEPLOYER_KEY=${key}\n`,
+        { mode: 0o600 },
+      );
+      console.log(`已產生專用金鑰並寫入 ${path.relative(ROOT, f)}（不進 git，請備份）`);
+    }
+    const acct = privateKeyToAccount(key as Hex);
+    const expected = getContractAddress({ from: acct.address, nonce: 0n });
+    const code = await pub.getCode({ address: expected });
+    if (code && code !== "0x") {
+      console.log(`CafecaCreate3Factory 已部署：${expected}`);
+    } else {
+      const nonce = await pub.getTransactionCount({ address: acct.address });
+      if (nonce !== 0) throw new Error(`專用金鑰 ${acct.address} 在這條鏈的 nonce 是 ${nonce}，不是 0，無法部署到各鏈相同的地址`);
+      const bal = await pub.getBalance({ address: acct.address });
+      if (bal === 0n) {
+        console.error(`\n請先轉少量 ${NETWORK.native.symbol}（例如 0.01）給專用金鑰 ${acct.address}，只用來付這一筆部署的手續費，再執行一次。`);
+        process.exit(1);
+      }
+      const a = artifact("CafecaCreate3Factory");
+      const w = createWalletClient({ account: acct, chain, transport: http(rpc, { timeout: 120_000 }) });
+      const hash = await w.deployContract({ abi: a.abi, bytecode: a.bytecode, ...(await feeOpts()) } as never);
+      const rc = await pub.waitForTransactionReceipt({ hash, timeout: 180_000 });
+      if (rc.status !== "success" || !rc.contractAddress || getAddress(rc.contractAddress) !== getAddress(expected)) throw new Error(`CafecaCreate3Factory 部署失敗 ${hash}`);
+      console.log(`CafecaCreate3Factory 已部署：${expected}（${NETWORK.explorer}/tx/${hash}）`);
+    }
+    const nf = path.join(ROOT, "deployments", "networks.json");
+    const nets = JSON.parse(readFileSync(nf, "utf8"));
+    if (nets[NETWORK.key].create3Factory !== expected) {
+      nets[NETWORK.key].create3Factory = expected;
+      writeFileSync(nf, JSON.stringify(nets, null, 2) + "\n");
+      console.log(`已寫入 deployments/networks.json（${NETWORK.key}.create3Factory），請提交這個檔案`);
+    }
+    return;
+  }
+
+  const C3 = NETWORK.create3Factory as Address | undefined;
+  const c3Abi = artifact("CafecaCreate3Factory").abi;
+  const saltOf = (name: string) => keccak256(toBytes(`CAFECA_V2/${name}`));
+  /** 確定性部署時預測合約地址（與建構子參數無關） */
+  async function predicted(name: string): Promise<Address> {
+    return getAddress((await pub.readContract({ address: C3!, abi: c3Abi, functionName: "getDeployed", args: [deployer.address, saltOf(name)] })) as Address);
+  }
+  if (C3) {
+    const code = await pub.getCode({ address: C3 });
+    if (!code || code === "0x") throw new Error(`networks.json 的 create3Factory ${C3} 在這條鏈上沒有合約，請先執行 npm run deploy -- --create3-factory`);
+    console.log(`確定性部署：CafecaCreate3Factory ${C3}，部署者 ${deployer.address}`);
+  } else if (!process.argv.includes("--non-deterministic") && !cafecaAnchorOnly && !anchorOnly) {
+    throw new Error("這個網路還沒有 CafecaCreate3Factory。請先執行 npm run deploy -- --create3-factory（換鏈後錢包地址才會相同）；確定不需要時加 --non-deterministic");
+  }
+
   async function deploy(name: string, args: unknown[] = []): Promise<Address> {
     const a = artifact(name);
+    if (C3) {
+      const addr = await predicted(name);
+      const existing = await pub.getCode({ address: addr });
+      if (existing && existing !== "0x") {
+        console.log(`  ${name.padEnd(24)} ${addr}（已存在，沿用）`);
+        return addr;
+      }
+      const initCode = encodeDeployData({ abi: a.abi, bytecode: a.bytecode, args } as never);
+      const hash = await wallet.writeContract({ address: C3, abi: c3Abi, functionName: "deploy", args: [saltOf(name), initCode], ...(await feeOpts()) } as never);
+      const rc = await pub.waitForTransactionReceipt({ hash, timeout: 180_000 });
+      if (rc.status !== "success") throw new Error(`${name} 部署失敗 ${hash}`);
+      console.log(`  ${name.padEnd(24)} ${addr}`);
+      return addr;
+    }
     const hash = await wallet.deployContract({ abi: a.abi, bytecode: a.bytecode, args, ...(await feeOpts()) } as never);
     const rc = await pub.waitForTransactionReceipt({ hash, timeout: 180_000 });
     if (rc.status !== "success" || !rc.contractAddress) throw new Error(`${name} 部署失敗 ${hash}`);
@@ -246,7 +331,7 @@ async function main() {
   const signerCls = env.KYC_SIGNER_CLASS === "PRODUCTION" ? 2 : 1;
 
   async function deployPaymaster(entryPoint: Address, registry: Address, channelManager: Address) {
-    const paymaster = await deploy("CafecaPaymaster", [entryPoint, pmSigner, registry, channelManager]);
+    const paymaster = await deploy("CafecaPaymaster", [entryPoint, pmSigner, registry, channelManager, deployer.address]);
     await send(paymaster, "CafecaPaymaster", "setTier", [0, parseEther("5"), 30]);
     await send(paymaster, "CafecaPaymaster", "setTier", [1, parseEther("15"), 100]);
     await send(paymaster, "CafecaPaymaster", "setTier", [2, parseEther("50"), 300]);
@@ -371,9 +456,12 @@ async function main() {
   const attestation = await deploy("AttestationRegistry", [deployer.address]);
   const deviceDirectory = await deploy("DeviceDirectory");
 
+  // KeyringValidator 與 RecoveryValidator、通道合約互相引用：先預測地址再部署
   const n = await pub.getTransactionCount({ address: deployer.address, blockTag: "pending" });
   const predict = (k: number) => getContractAddress({ from: deployer.address, nonce: BigInt(n + k) });
-  const [pKeyring, pRecovery, pCv, pCm] = [predict(0), predict(1), predict(2), predict(3)];
+  const [pKeyring, pRecovery, pCv, pCm] = C3
+    ? await Promise.all(["KeyringValidator", "RecoveryValidator", "ChannelValidator", "ChannelManager"].map(predicted))
+    : [predict(0), predict(1), predict(2), predict(3)];
   // limitAdmin：交易額度只能由管理者調整（測試網＝部署者／營運錢包；正式環境改為多簽）
   const keyring = await deploy("KeyringValidator", [pRecovery, pCm, pCv, deviceDirectory, attestation, deployer.address]);
   const recovery = await deploy("RecoveryValidator", [keyring, attestation]);

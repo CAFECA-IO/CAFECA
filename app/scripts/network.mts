@@ -16,6 +16,8 @@ export type Network = {
   rpc: string;
   explorer: string;
   native: { name: string; symbol: string; decimals: number };
+  /** CafecaCreate3Factory（各鏈相同地址；npm run deploy -- --create3-factory 後寫入） */
+  create3Factory?: string;
 };
 
 export const ENVIRONMENTS = ["development", "staging", "production"] as const;

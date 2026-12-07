@@ -14,7 +14,7 @@ contract PaymasterTest is Base {
 
     function setUp() public override {
         super.setUp();
-        pm = new CafecaPaymaster(ep, vm.addr(POLICY_PK), address(att), address(cm));
+        pm = new CafecaPaymaster(ep, vm.addr(POLICY_PK), address(att), address(cm), address(this));
         pm.setTier(0, 1 ether, 3); // L0：每日 3 筆（測試用）
         vm.deal(address(this), 100 ether);
         pm.deposit{value: 10 ether}();

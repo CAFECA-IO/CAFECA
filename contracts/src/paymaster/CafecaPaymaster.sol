@@ -54,7 +54,9 @@ contract CafecaPaymaster is BasePaymaster {
     event TierSet(uint8 level, uint128 dailyWeiCap, uint32 dailyOpsCap);
     event Sponsored(address indexed identity, address indexed sender, uint256 actualGasCost);
 
-    constructor(IEntryPoint ep, address signer_, address attestation_, address channels_) BasePaymaster(ep) {
+    /// @param owner_ 擁有者。以 CREATE3 確定性部署時 msg.sender 是部署代理，所以明確指定（BasePaymaster 預設為 msg.sender）
+    constructor(IEntryPoint ep, address signer_, address attestation_, address channels_, address owner_) BasePaymaster(ep) {
+        if (owner_ != msg.sender) _transferOwnership(owner_);
         policySigner = signer_;
         attestation = IAttestationView(attestation_);
         channels = IChannelParent(channels_);
