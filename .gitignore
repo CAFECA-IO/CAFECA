@@ -37,8 +37,9 @@ Claude outputs/
 *.pem
 *.key
 
-# 各自部署的合約位址（npm run deploy 預設寫這裡；共用版本用 --publish 更新 boltchain-testnet.json）
-app/deployments/*.local.json
+# 部署結果（合約地址）不進 git：每個環境各自部署（deployments/<network>.<env>.json），執行時以 CAFECA_DEPLOYMENT 提供
+app/deployments/*.json
+!app/deployments/networks.json
 
 # MediaPipe wasm 與臉部模型（npm install 時由 scripts/fetch-models.mjs 下載）
 app/public/mediapipe/

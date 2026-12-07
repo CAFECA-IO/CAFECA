@@ -130,8 +130,7 @@ http_code() { curl -s -o /dev/null -m "${2:-10}" -w '%{http_code}' "$1" 2>/dev/n
 json_get() { curl -fsS -m "${2:-10}" "$1" 2>/dev/null || true; }
 rpc() { curl -fsS -m 10 -H 'content-type: application/json' -d "$1" "$LOCAL/api/rpc" 2>/dev/null || true; }
 
-DEP_FILE="deployments/boltchain-testnet.local.json"
-[ -f "$DEP_FILE" ] || DEP_FILE="deployments/boltchain-testnet.json"
+DEP_FILE="deployments/${CAFECA_NETWORK:-borgchain}.${CAFECA_ENV:-production}.json"
 
 APP_OK=1 PAGES_OK=1 RPC_OK=1 INDEX_OK=1 PUBLIC_OK=1 MODELS_OK=1 FFMPEG_OK=1 CRON_OK=1 DISK_OK=1
 FUNDS_MSG="" NODE_MSG=""

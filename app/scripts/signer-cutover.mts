@@ -18,9 +18,8 @@
  */
 import { copyFileSync, existsSync, readFileSync, writeFileSync } from "fs";
 import path from "path";
-import { deploymentFile, NETWORK } from "./network.mjs";
+import { deploymentFile, ENV_FILE, NETWORK } from "./network.mjs";
 
-const ENV_FILE = ".env.local";
 const [cmd, ...flags] = process.argv.slice(2);
 
 function loadEnv() {
@@ -30,7 +29,7 @@ function loadEnv() {
     if (m && process.env[m[1]] === undefined) process.env[m[1]] = m[2];
   }
   const p = deploymentFile();
-  if (p && !process.env.NEXT_PUBLIC_CAFECA_DEPLOYMENT) process.env.NEXT_PUBLIC_CAFECA_DEPLOYMENT = JSON.stringify(JSON.parse(readFileSync(p, "utf8")));
+  if (p && !process.env.CAFECA_DEPLOYMENT) process.env.CAFECA_DEPLOYMENT = JSON.stringify(JSON.parse(readFileSync(p, "utf8")));
   if (!process.env.NEXT_PUBLIC_CAFECA_NETWORK) process.env.NEXT_PUBLIC_CAFECA_NETWORK = JSON.stringify(NETWORK);
 }
 

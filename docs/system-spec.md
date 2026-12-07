@@ -1261,7 +1261,9 @@ stateDiagram-v2
 
 ### 11.9 區塊鏈轉接層與上鏈佇列（2026-12-07）
 
-**網路設定**：`deployments/networks.json`，以 `CAFECA_NETWORK` 選擇（預設 `borgchain`）。
+**網路設定**：`deployments/networks.json`，以 `CAFECA_NETWORK` 選擇（預設 `borgchain`；開發與 CI 可用 `local`＝本機 Anvil 31337）。
+
+**環境與部署位址**：`CAFECA_ENV`＝`development`、`staging`、`production`，每個環境各自部署合約、使用各自的金鑰（development：`.env.local`；其他：`.env.deploy.<env>`）。部署結果寫在 `deployments/<network>.<env>.json`，**不進 git**；執行時由環境變數 `CAFECA_DEPLOYMENT`（JSON）提供，伺服器讀取後由根 layout 注入瀏覽器（`window.__CAFECA_DEPLOYMENT__`），不在建置時寫進程式。
 
 | 項目 | 值 |
 |---|---|
@@ -1280,7 +1282,7 @@ function backfill(bytes32 seqType, uint64 seqId, bytes32 root, bytes32 prevHeade
 headerHash = keccak256(abi.encode(keccak256("CAFECA_ANCHOR_HEADER_V1"), seqType, seqId, root, prevHeaderHash, keccak256(meta)))
 ```
 
-- `seqType = keccak256(序列名稱)`：`epoch`（資產）、`evidence`（資料證明）、`audit`（稽核紀錄）；預備環境加 `stg-` 前綴。
+- `seqType = keccak256(序列名稱)`：`epoch`（資產）、`evidence`（資料證明）、`audit`（稽核紀錄）。各環境（development、staging、production）部署各自的 `CafecaAnchor`，所以序列名稱不需要環境前綴。
 - headerHash **不含 chainId**：同一份歷史在任何鏈上的 header 雜湊相同。
 - owner 為部署者（之後移交 CafecaMultisig，兩段式）；operator 為上鏈金鑰 `ANCHOR_PRIVATE_KEY`。
 

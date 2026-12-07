@@ -17,9 +17,8 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "fs";
 import path from "path";
 import { createPublicClient, createWalletClient, defineChain, encodeFunctionData, getAddress, http, isAddress, type Abi, type Address, type Hex } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
-import { deploymentFile, NETWORK } from "./network.mjs";
+import { deploymentFile, ENV_FILE, NETWORK } from "./network.mjs";
 
-const ENV_FILE = ".env.local";
 const env: Record<string, string> = {};
 if (existsSync(ENV_FILE))
   for (const l of readFileSync(ENV_FILE, "utf8").split("\n")) {

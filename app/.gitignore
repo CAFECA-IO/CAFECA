@@ -47,3 +47,8 @@ data/
 
 # 依賴方參考客戶端的私鑰（npm run rp -- keygen）
 rp-key.json
+
+# 部署結果（合約地址）不進 git：每個環境各自部署，結果放在 deployments/<network>.<env>.json，
+# 正式與預備環境以 CAFECA_DEPLOYMENT 環境變數提供（見 src/lib/config.ts）
+/deployments/*.json
+!/deployments/networks.json

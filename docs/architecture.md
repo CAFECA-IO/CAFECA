@@ -440,7 +440,8 @@ flowchart LR
 ```
 
 - **區域**：資料與運算放在台灣區域（例如 GCP asia-east1），符合個資在地化期待並降低延遲。
-- **環境**：dev（本機 Docker Compose：Postgres、Redis、MinIO、Anvil）、staging（Caloud 預備環境、TapPay sandbox；上 BorgChain 主網但用獨立合約、錢包與 `stg-` 序列前綴）、production（Caloud）。不使用測試網。
+- **環境**：development（本機；BorgChain 主網或本機 Anvil）、staging（Caloud 預備環境、TapPay sandbox、BorgChain 主網）、production（Caloud、BorgChain 主網）。不使用測試網。**每個環境部署自己的合約、使用自己的金鑰**（`CAFECA_ENV`）。
+- **部署結果不進 git**：合約地址寫在本機的 `deployments/<network>.<env>.json`（已被 `.gitignore` 排除），執行時由環境變數 `CAFECA_DEPLOYMENT` 提供，不在建置時寫進程式；同一個映像可用於預備與正式環境。
 - **Caloud**：映像由 GitHub Actions 建置推到 `ghcr.io/cafeca-io`，以 compose 部署（不使用 build、ports、privileged、主機路徑掛載）；排程以 compose 內的 sidecar 呼叫；網域以 `create_domain → verify_domain → bind_domain` 綁定。部署檔在 `deploy/caloud/`。
 - **對外連線探測**：`node scripts/probe.mjs` 在容器內確認 BorgChain RPC、DropHere、TapPay、Apple／Google、Web Push 都連得到。
 - **資料庫遷移**：以 migration 工具管理（如 Drizzle Kit），部署前先跑向後相容的遷移。

@@ -48,13 +48,58 @@ const BORGCHAIN: Network = {
 
 export const NETWORK: Network = { ...BORGCHAIN, ...(JSON.parse(process.env.NEXT_PUBLIC_CAFECA_NETWORK ?? "{}") as Partial<Network>) };
 
-/**
- * 部署位址由 next.config.ts 在啟動時讀入（優先 deployments/<network>.local.json，
- * 沒有才用 git 追蹤的 deployments/<network>.json），避免每個人部署後改到共用檔案。
- */
-export const DEPLOYMENT = JSON.parse(process.env.NEXT_PUBLIC_CAFECA_DEPLOYMENT ?? "{}") as Deployment;
+/** 執行環境：development（本機）、staging（預備）、production（正式），各自部署自己的合約 */
+export type CafecaEnv = "development" | "staging" | "production";
 
-export const CHAIN_ID = DEPLOYMENT.chainId ?? NETWORK.chainId;
+declare global {
+  interface Window {
+    /** 由根 layout 在每次請求時注入（見 src/app/layout.tsx） */
+    __CAFECA_DEPLOYMENT__?: Deployment;
+  }
+}
+
+/**
+ * 部署位址（合約地址）**不進 git、也不在建置時寫進程式**，而是在執行時讀取，
+ * 讓同一個映像可以部署到不同環境、各自使用自己的合約：
+ * - 伺服器：環境變數 CAFECA_DEPLOYMENT（JSON）。Caloud 在 App 的 env 設定；
+ *   本機 npm run dev／start 由 next.config.ts 從 deployments/<network>.<env>.json 載入（該檔不進 git）。
+ * - 瀏覽器：根 layout 把伺服器的值注入為 window.__CAFECA_DEPLOYMENT__。
+ * chainId 與網路不符時視為尚未部署。
+ */
+function loadDeployment(): Deployment {
+  const empty = { chainId: NETWORK.chainId, deployed: false } as Deployment;
+  let d: Partial<Deployment> | null = null;
+  if (typeof window !== "undefined") d = window.__CAFECA_DEPLOYMENT__ ?? null;
+  else {
+    try {
+      d = JSON.parse(process.env.CAFECA_DEPLOYMENT || "null");
+    } catch {
+      console.error("[CAFECA] CAFECA_DEPLOYMENT 不是合法的 JSON，視為尚未部署");
+    }
+  }
+  if (!d) return empty;
+  if (d.chainId !== NETWORK.chainId) {
+    console.warn(`[CAFECA] 部署位址的 chainId（${d.chainId}）與網路 ${NETWORK.key}（${NETWORK.chainId}）不符，視為尚未部署`);
+    return empty;
+  }
+  return { ...empty, ...d } as Deployment;
+}
+
+let deploymentCache: Deployment | null = null;
+/** 讀取時才載入（瀏覽器端要等 layout 注入的值） */
+export const DEPLOYMENT: Deployment = new Proxy({} as Deployment, {
+  get: (_t, k) => (deploymentCache ??= loadDeployment())[k as keyof Deployment],
+  has: (_t, k) => k in (deploymentCache ??= loadDeployment()),
+  ownKeys: () => Reflect.ownKeys((deploymentCache ??= loadDeployment())),
+  getOwnPropertyDescriptor: (_t, k) => ({ enumerable: true, configurable: true, value: (deploymentCache ??= loadDeployment())[k as keyof Deployment] }),
+});
+
+/** 伺服器端：目前的部署位址（給根 layout 注入瀏覽器） */
+export function deploymentSnapshot(): Deployment {
+  return { ...(deploymentCache ??= loadDeployment()) };
+}
+
+export const CHAIN_ID = NETWORK.chainId;
 
 /** 原生幣代號（BorgChain：nanite） */
 export const NATIVE_SYMBOL = NETWORK.native.symbol;

@@ -14,6 +14,9 @@ services:
     restart: unless-stopped
     environment:
       CAFECA_MODE: ${CAFECA_MODE:-}
+      # 環境（staging／production），以及這個環境自己的合約地址（npm run deploy 完成時印出，不進 git）
+      CAFECA_ENV: ${CAFECA_ENV}
+      CAFECA_DEPLOYMENT: ${CAFECA_DEPLOYMENT}
       PUBLIC_ORIGIN: ${PUBLIC_ORIGIN}
       RPC_URL: ${RPC_URL:-https://borg-rpc.caloud.tw}
       PUBLIC_RPC_URL: ${PUBLIC_RPC_URL:-}

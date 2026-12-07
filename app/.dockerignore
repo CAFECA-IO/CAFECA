@@ -3,7 +3,8 @@ node_modules
 data
 .env*
 !.env.example
-deployments/*.local.json
+deployments/*.json
+!deployments/networks.json
 models
 public/mediapipe
 *.log

@@ -1,7 +1,8 @@
 # CAFECA 錢包服務容器映像（部署到 Caloud；計畫 D-1）
 # 在 GitHub Actions 建置並推送到 ghcr.io/cafeca-io/cafeca-app，Caloud 的 compose 只引用映像（不使用 build）。
 #   docker build --build-arg CAFECA_NETWORK=borgchain -t cafeca-app ./app
-# 部署位址（deployments/<network>.json）在建置時寫進程式，所以網路以 build arg 指定。
+# 網路（deployments/networks.json）以 build arg 指定並在建置時寫進程式；
+# 部署位址（合約地址）不進映像，執行時由 CAFECA_DEPLOYMENT 環境變數提供，所以同一個映像可用於預備與正式環境。
 
 ARG NODE_VERSION=24.22.1
 
@@ -32,7 +33,6 @@ COPY --from=build --chown=node:node /app/.next/static ./.next/static
 COPY --from=build --chown=node:node /app/public ./public
 COPY --from=build --chown=node:node /app/content ./content
 COPY --from=build --chown=node:node /app/models ./models
-COPY --from=build --chown=node:node /app/deployments ./deployments
 COPY --from=build --chown=node:node /app/scripts/probe.mjs ./scripts/probe.mjs
 # data/ 放在 Caloud 的 named volume（store.json、事件索引、KYC 檔案）
 RUN mkdir -p /app/data && chown node:node /app/data

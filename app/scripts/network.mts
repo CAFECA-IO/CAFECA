@@ -1,6 +1,10 @@
 /**
- * 腳本共用：依 CAFECA_NETWORK（預設 borgchain）讀 deployments/networks.json，
- * 部署檔為 deployments/<network>.local.json（本機）或 deployments/<network>.json（共用）。
+ * 腳本共用：
+ * - 網路：CAFECA_NETWORK（預設 borgchain），定義在 deployments/networks.json。
+ * - 環境：CAFECA_ENV＝development（預設）、staging、production。每個環境部署自己的合約、使用自己的金鑰。
+ * - 部署結果：deployments/<network>.<env>.json（不進 git）。
+ * - 金鑰檔：development 用 .env.local；staging／production 用 .env.deploy.<env>（不進 git）。
+ *   可用 CAFECA_ENV_FILE 指定其他檔案（例如舊伺服器上的 .env.local）。
  */
 import { existsSync, readFileSync } from "fs";
 import path from "path";
@@ -14,6 +18,9 @@ export type Network = {
   native: { name: string; symbol: string; decimals: number };
 };
 
+export const ENVIRONMENTS = ["development", "staging", "production"] as const;
+export type CafecaEnv = (typeof ENVIRONMENTS)[number];
+
 const DIR = path.join(process.cwd(), "deployments");
 
 export function loadNetwork(): Network {
@@ -25,10 +32,13 @@ export function loadNetwork(): Network {
 }
 
 export const NETWORK = loadNetwork();
-export const SHARED_DEPLOYMENT = path.join(DIR, `${NETWORK.key}.json`);
-export const LOCAL_DEPLOYMENT = path.join(DIR, `${NETWORK.key}.local.json`);
+export const CAFECA_ENV = (process.env.CAFECA_ENV ?? "development") as CafecaEnv;
+if (!ENVIRONMENTS.includes(CAFECA_ENV)) throw new Error(`未知的 CAFECA_ENV：${CAFECA_ENV}（可用：${ENVIRONMENTS.join("、")}）`);
 
-/** 目前使用的部署檔（本機優先） */
+export const DEPLOYMENT_FILE = path.join(DIR, `${NETWORK.key}.${CAFECA_ENV}.json`);
+export const ENV_FILE = path.join(process.cwd(), process.env.CAFECA_ENV_FILE ?? (CAFECA_ENV === "development" ? ".env.local" : `.env.deploy.${CAFECA_ENV}`));
+
+/** 目前環境的部署檔（不存在時為 undefined） */
 export function deploymentFile(): string | undefined {
-  return [LOCAL_DEPLOYMENT, SHARED_DEPLOYMENT].find((f) => existsSync(f));
+  return existsSync(DEPLOYMENT_FILE) ? DEPLOYMENT_FILE : undefined;
 }

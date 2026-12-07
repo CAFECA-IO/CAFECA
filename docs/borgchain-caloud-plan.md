@@ -61,7 +61,7 @@ worker（pg-boss）─ ledger.epoch（資產，每小時）    ─┐
 | A-1 | 合約 | 在 BorgChain 主網部署 `CafecaAnchor`（Solidity）：`anchor(seqType, seqId, root, meta, prevHeaderHash)`，資產 epoch 與資料證明批次共用；部署前在本機 EVM（Anvil，chain ID 設為 28222）完成測試 |
 | A-1a | 連線設定 | `BORG_CHAIN_ID=28222`、`BORG_RPC_URL=https://borg-rpc.caloud.tw`、`BORG_EXPLORER_URL=https://borg-explorer.caloud.tw`；收據與驗證頁的交易連結指向瀏覽器；啟動時比對 `eth_chainId`，不符即拒絕送出 |
 | A-1b | 手續費 | 每小時 2～3 筆交易，以 base fee 0.010 Gwei 估算費用極低；上鏈錢包由 nanite 金庫補款（見 5.1），只保留約 90 天用量；餘額低於 30 天用量時告警，用完前 anchor 只會延遲、不影響服務 |
-| A-1d | 預備環境 | 預備環境同樣上主網，但使用獨立的合約、上鏈錢包與 `seqType` 前綴（`stg-`），公開驗證頁不顯示預備資料；開發與 CI 用本機 Anvil |
+| A-1d | 各環境獨立合約 | development、staging、production 各自部署合約、各自一套金鑰與上鏈錢包（`CAFECA_ENV`）；部署結果不進 git，執行時以 `CAFECA_DEPLOYMENT` 提供；開發與 CI 也可用本機 Anvil（`CAFECA_NETWORK=local`） |
 | A-1c | 確認 | 6 秒出塊、即時最終確認：交易進入已最終確認區塊即視為完成；超過 10 個區塊未上鏈即重送 |
 | A-2 | 上鏈流程 | epoch 封存（純鏈下）→ 寫入 `anchor_outbox` → worker 送出 → 等待最終性 → 記錄 txHash／區塊；失敗以指數退避重試，依 epochId 順序補送 |
 | A-3 | 稽核檢查拆分 | 鏈下檢查（雙式記帳平衡、Merkle 總和、批次到期）不通過 → 依現行規則凍結；鏈上檢查（anchor 是否存在、是否一致）因鏈不可用而無法完成 → 標記 **延遲**，不凍結 |

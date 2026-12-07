@@ -5,8 +5,10 @@
  *
  * 第一次執行：自動產生部署者私鑰（DEPLOYER_PRIVATE_KEY）並印出地址，請轉原生幣（BorgChain：nanite）進去後再執行一次。
  * 也會自動產生其餘服務金鑰（paymaster 簽章、發卡方、KYC、Visa 處理商、商家）並寫回 .env.local，
- * 部署結果預設寫入 deployments/<network>.local.json（不進 git）；
- * 要更新團隊共用的 deployments/<network>.json 時加 --publish（npm run deploy -- --publish）。
+ * 每個環境（CAFECA_ENV＝development／staging／production）部署自己的合約、使用自己的金鑰：
+ *   金鑰：development 用 .env.local，其他用 .env.deploy.<env>；部署結果：deployments/<network>.<env>.json。
+ *   兩者都不進 git。部署完成後印出 CAFECA_DEPLOYMENT=…，貼到該環境（Caloud App）的 env。
+ *   例：CAFECA_ENV=staging npm run deploy -- --cafeca-anchor
  *
  * 增量部署法人帳戶（規格 §16.4）：npm run deploy -- --entity
  *   只部署 MemberValidator 與 EntityAccountFactory（讀 IdentityRegistry v2），不動既有自然人帳戶。
@@ -21,7 +23,7 @@
  *   並重新部署改讀 v2 的 CafecaPaymaster（取回舊 paymaster 的押金）。完成後重新啟動 npm run dev／start。
  */
 import { readFileSync, writeFileSync, existsSync } from "fs";
-import { LOCAL_DEPLOYMENT, NETWORK, SHARED_DEPLOYMENT } from "./network.mjs";
+import { CAFECA_ENV, DEPLOYMENT_FILE, ENV_FILE, NETWORK } from "./network.mjs";
 import path from "path";
 import {
   createPublicClient,
@@ -49,12 +51,20 @@ function native(env: Record<string, string>) {
 }
 
 const ROOT = process.cwd();
-const ENV_FILE = path.join(ROOT, ".env.local");
-// 預設寫入本機專用、不進 git 的 .local.json；加 --publish 才更新 git 追蹤的共用部署檔
-const SHARED_FILE = SHARED_DEPLOYMENT;
-const LOCAL_FILE = LOCAL_DEPLOYMENT;
-const OUT_FILE = process.argv.includes("--publish") ? SHARED_FILE : LOCAL_FILE;
-const IN_FILE = existsSync(OUT_FILE) ? OUT_FILE : SHARED_FILE;
+// 部署結果只寫在本機、不進 git（每個環境一個檔案）
+const OUT_FILE = DEPLOYMENT_FILE;
+const IN_FILE = DEPLOYMENT_FILE;
+if (process.argv.includes("--publish")) {
+  console.error("部署結果不進 git，已不支援 --publish。請把部署後印出的 CAFECA_DEPLOYMENT 設定到該環境的 env。");
+  process.exit(1);
+}
+
+/** 寫入部署檔，並印出要設定到該環境的 CAFECA_DEPLOYMENT */
+function saveDeployment(d: Record<string, unknown>) {
+  writeFileSync(OUT_FILE, JSON.stringify(d, null, 2) + "\n", { mode: 0o600 });
+  console.log(`\n[${CAFECA_ENV}] 部署位址已寫入 ${path.relative(ROOT, OUT_FILE)}（不進 git）。`);
+  console.log(`部署到 Caloud 時，把下面這行加入 ${CAFECA_ENV} App 的 env：\nCAFECA_DEPLOYMENT=${JSON.stringify(d)}\n`);
+}
 
 function parseEnv(text: string): Record<string, string> {
   const out: Record<string, string> = {};
@@ -121,7 +131,7 @@ async function main() {
   const wallet = createWalletClient({ account: deployer, chain, transport: http(rpc, { timeout: 120_000 }) });
 
   const balance = await pub.getBalance({ address: deployer.address });
-  console.log(`chainId ${chainId}，部署者 ${deployer.address}，餘額 ${formatEther(balance)} ${NETWORK.native.symbol}`);
+  console.log(`環境 ${CAFECA_ENV}（金鑰 ${path.relative(ROOT, ENV_FILE)}），chainId ${chainId}，部署者 ${deployer.address}，餘額 ${formatEther(balance)} ${NETWORK.native.symbol}`);
   const factoryOnly = process.argv.includes("--factory");
   const identityOnly = process.argv.includes("--identity");
   const entityOnly = process.argv.includes("--entity");
@@ -184,7 +194,7 @@ async function main() {
       parseUnits("30000", 6),
       ...native(env),
     ]);
-    writeFileSync(OUT_FILE, JSON.stringify({ ...d, factory }, null, 2) + "\n");
+    saveDeployment({ ...d, factory });
     console.log(`完成 ✓ 舊工廠 ${d.factory} → 新工廠 ${factory}`);
     console.log("注意：帳戶地址由工廠地址決定，舊工廠建立的測試錢包需重新開戶。");
     return;
@@ -236,7 +246,7 @@ async function main() {
     // 4. 改讀 v2 的 paymaster
     console.log("重新部署 CafecaPaymaster（讀 v2）…");
     const paymaster = await deployPaymaster(d.entryPoint, identityRegistry, d.channelManager);
-    writeFileSync(OUT_FILE, JSON.stringify({ ...d, identityRegistry, paymaster, paymasterV1: d.paymaster }, null, 2) + "\n");
+    saveDeployment({ ...d, identityRegistry, paymaster, paymasterV1: d.paymaster });
     console.log(`完成 ✓ 已寫入 ${path.relative(ROOT, OUT_FILE)}；請重新啟動 npm run dev／start 讓錢包與 bundler 讀到新位址`);
     return;
   }
@@ -256,8 +266,8 @@ async function main() {
     if (d.entityFactory && !process.argv.includes("--force")) throw new Error(`已經部署過法人帳戶合約（${d.entityFactory}）；要重新部署請加 --force`);
     console.log("部署法人帳戶合約…");
     const e = await deployEntity(d.accountImpl, d.identityRegistry, d.twdc);
-    writeFileSync(OUT_FILE, JSON.stringify({ ...d, ...e }, null, 2) + "\n");
-    console.log(`完成 ✓ 已寫入 ${path.relative(ROOT, OUT_FILE)}；請重新建置並啟動（npm run build／start）`);
+    saveDeployment({ ...d, ...e });
+    console.log(`完成 ✓ 已寫入 ${path.relative(ROOT, OUT_FILE)}；請重新啟動 npm run dev／start（或更新該環境的 CAFECA_DEPLOYMENT）`);
     return;
   }
 
@@ -268,7 +278,7 @@ async function main() {
     if (d.cafecaAnchor && !process.argv.includes("--force")) throw new Error(`已經部署過 CafecaAnchor（${d.cafecaAnchor}）；要重新部署請加 --force`);
     const operator = privateKeyToAccount(env.ANCHOR_PRIVATE_KEY as Hex).address;
     const cafecaAnchor = await deploy("CafecaAnchor", [deployer.address, operator]);
-    writeFileSync(OUT_FILE, JSON.stringify({ ...d, cafecaAnchor }, null, 2) + "\n");
+    saveDeployment({ ...d, cafecaAnchor });
     console.log(`完成 ✓ CafecaAnchor ${cafecaAnchor}（operator ${operator}）已寫入 ${path.relative(ROOT, OUT_FILE)}`);
     console.log(`請轉入少量 ${NETWORK.native.symbol} 給 operator 支付上鏈手續費，並重新建置啟動`);
     return;
@@ -280,8 +290,8 @@ async function main() {
     if (!d.deployed || d.chainId !== chainId) throw new Error("既有部署不在這條鏈上，請先完整部署");
     if (d.auditAnchor && !process.argv.includes("--force")) throw new Error(`已經部署過 AuditAnchor（${d.auditAnchor}）；要重新部署請加 --force`);
     const auditAnchor = await deploy("AuditAnchor", [deployer.address]);
-    writeFileSync(OUT_FILE, JSON.stringify({ ...d, auditAnchor }, null, 2) + "\n");
-    console.log(`完成 ✓ 已寫入 ${path.relative(ROOT, OUT_FILE)}；請重新建置並啟動（npm run build／start）`);
+    saveDeployment({ ...d, auditAnchor });
+    console.log(`完成 ✓ 已寫入 ${path.relative(ROOT, OUT_FILE)}；請重新啟動 npm run dev／start（或更新該環境的 CAFECA_DEPLOYMENT）`);
     return;
   }
 
@@ -374,7 +384,7 @@ async function main() {
     twdc,
     startBlock,
   };
-  writeFileSync(OUT_FILE, JSON.stringify(out, null, 2) + "\n");
+  saveDeployment(out);
   console.log(`完成 ✓ 已寫入 ${path.relative(ROOT, OUT_FILE)}`);
   console.log(`剩餘 ${formatEther(await pub.getBalance({ address: deployer.address }))} BOLT`);
 }

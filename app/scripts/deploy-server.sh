@@ -22,6 +22,9 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 APP_DIR="$(pwd)"
 ENV_FILE="$APP_DIR/.env.local"
+# 這台伺服器是正式環境，金鑰沿用 .env.local（npm run deploy 依 CAFECA_ENV／CAFECA_ENV_FILE 決定金鑰檔與部署檔）
+export CAFECA_ENV="${CAFECA_ENV:-production}"
+export CAFECA_ENV_FILE="${CAFECA_ENV_FILE:-.env.local}"
 PM2_NAME="${PM2_NAME:-cafeca}"
 PORT="${PORT:-10002}"
 
@@ -100,6 +103,7 @@ origin="${PUBLIC_ORIGIN:-$(env_get PUBLIC_ORIGIN)}"
 [ -n "$origin" ] || die "請提供對外網址：PUBLIC_ORIGIN=https://cafeca.io npm run deploy:server"
 origin="${origin%/}"
 env_set PUBLIC_ORIGIN "$origin"
+env_set CAFECA_ENV "$CAFECA_ENV"
 ok "PUBLIC_ORIGIN=$origin"
 if [ -z "$(env_get KYC_REVIEW_TOKEN)" ]; then
   env_set KYC_REVIEW_TOKEN "$(node -e 'console.log(require("crypto").randomBytes(16).toString("hex"))')"
@@ -135,8 +139,7 @@ fi
 
 # ───────────────────────── 5. IdentityRegistry v2 ─────────────────────────
 step "IdentityRegistry v2"
-dep_file="deployments/${CAFECA_NETWORK:-borgchain}.local.json"
-[ -f "$dep_file" ] || dep_file="deployments/${CAFECA_NETWORK:-borgchain}.json"
+dep_file="deployments/${CAFECA_NETWORK:-borgchain}.${CAFECA_ENV:-production}.json"
 if node -e "process.exit(require('./$dep_file').identityRegistry ? 0 : 1)" 2>/dev/null; then
   ok "已部署：$(node -p "require('./$dep_file').identityRegistry")"
 elif [ "${SKIP_IDENTITY:-}" = "1" ]; then
@@ -148,8 +151,7 @@ fi
 
 # ───────────────────────── 5b. 法人帳戶合約 ─────────────────────────
 step "法人帳戶合約（MemberValidator＋EntityAccountFactory）"
-dep_file="deployments/${CAFECA_NETWORK:-borgchain}.local.json"
-[ -f "$dep_file" ] || dep_file="deployments/${CAFECA_NETWORK:-borgchain}.json"
+dep_file="deployments/${CAFECA_NETWORK:-borgchain}.${CAFECA_ENV:-production}.json"
 if node -e "process.exit(require('./$dep_file').entityFactory ? 0 : 1)" 2>/dev/null; then
   ok "已部署：$(node -p "require('./$dep_file').entityFactory")"
 elif [ "${SKIP_ENTITY:-}" = "1" ]; then
@@ -163,8 +165,7 @@ fi
 
 # ───────────────────────── 5c. 稽核紀錄上鏈合約 ─────────────────────────
 step "稽核紀錄上鏈（AuditAnchor）"
-dep_file="deployments/${CAFECA_NETWORK:-borgchain}.local.json"
-[ -f "$dep_file" ] || dep_file="deployments/${CAFECA_NETWORK:-borgchain}.json"
+dep_file="deployments/${CAFECA_NETWORK:-borgchain}.${CAFECA_ENV:-production}.json"
 if node -e "process.exit(require('./$dep_file').auditAnchor ? 0 : 1)" 2>/dev/null; then
   ok "已部署：$(node -p "require('./$dep_file').auditAnchor")"
 elif [ "${SKIP_ANCHOR:-}" = "1" ]; then

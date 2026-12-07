@@ -4,7 +4,11 @@
 
 **2026-12-07 起改用 BorgChain 主網（chain ID 28222），部署於 Caloud**（計畫見 [docs/borgchain-caloud-plan.md](../docs/borgchain-caloud-plan.md)）：
 
-- **網路**：`CAFECA_NETWORK`（預設 `borgchain`，定義在 `deployments/networks.json`）；部署位址在 `deployments/<network>.json`／`.local.json`。BorgChain 上尚未部署合約時 `deployed: false`。舊的 Boltchain 測試網保留為 `CAFECA_NETWORK=boltchain-testnet`，存證不遷移。
+- **網路**：`CAFECA_NETWORK`（預設 `borgchain`；`local`＝本機 Anvil；舊的 `boltchain-testnet` 只保留給既有開發資料，存證不遷移），定義在 `deployments/networks.json`。
+- **環境與合約**：`CAFECA_ENV`＝`development`（預設）、`staging`、`production`，**每個環境部署自己的合約、使用自己的金鑰**：
+  - 金鑰：development 用 `.env.local`；staging／production 用 `.env.deploy.<env>`。
+  - 部署：`CAFECA_ENV=staging npm run deploy -- --cafeca-anchor`，結果寫在 `deployments/<network>.<env>.json`。
+  - **部署結果不進 git**，也不在建置時寫進程式：伺服器在執行時讀環境變數 `CAFECA_DEPLOYMENT`（部署完成時會印出這一行，貼到 Caloud App 的 env）；本機 `npm run dev` 沒設定時自動讀 `deployments/<network>.development.json`。
 - **身分與區塊鏈脫鉤**：登入、條款同意、資料調閱同意改以鏈下金鑰目錄驗證 Passkey 簽章（`src/server/passkey-auth/`），區塊鏈不可用時照常登入；ESLint 規則禁止登入與身分模組引用 `server/chain`。
 - **存證**：通用合約 `CafecaAnchor`（`npm run deploy -- --cafeca-anchor`，上鏈金鑰 `ANCHOR_PRIVATE_KEY` 為 operator）；稽核紀錄改為排入上鏈佇列（`src/server/anchor/`），鏈不可用時只顯示「上鏈延遲」。
 - **Caloud**：`Dockerfile`、`../deploy/caloud/compose.yml`、`../.github/workflows/caloud-image.yml`；對外連線探測 `npm run probe`。
