@@ -22,7 +22,7 @@
  *   不動工廠與 KeyringValidator（既有身分地址不變），部署 v2、把 v1 仍有效的證明以同一把 KYC 金鑰簽發到 v2，
  *   並重新部署改讀 v2 的 CafecaPaymaster（取回舊 paymaster 的押金）。完成後重新啟動 npm run dev／start。
  */
-import { readFileSync, writeFileSync, existsSync } from "fs";
+import { readFileSync, readdirSync, writeFileSync, existsSync } from "fs";
 import { CAFECA_ENV, DEPLOYMENT_FILE, ENV_FILE, NETWORK } from "./network.mjs";
 import path from "path";
 import {
@@ -79,8 +79,41 @@ function artifact(name: string): { abi: Abi; bytecode: Hex } {
   return JSON.parse(readFileSync(path.join(ROOT, "scripts", "artifacts", `${name}.json`), "utf8"));
 }
 
+/**
+ * 一律使用有原生幣（nanite）的部署錢包：
+ * 指定的金鑰檔（CAFECA_ENV_FILE 或依 CAFECA_ENV 預設）沒有部署金鑰、或部署錢包餘額為 0 時，
+ * 檢查 app/ 下其他 .env* 金鑰檔，改用餘額最多的那一份；全部都沒有餘額時才沿用指定的檔案（會產生新金鑰或提示轉入）。
+ * 不會建立或改寫任何金鑰檔，只決定這次讀哪一份。
+ */
+async function pickFundedKeyFile(preferred: string): Promise<string> {
+  const rpc = process.env.CAFECA_RPC_URL ?? NETWORK.rpc;
+  const pub = createPublicClient({ transport: http(rpc, { timeout: 15_000 }) });
+  const files = [preferred, ...readdirSync(ROOT).filter((f) => f.startsWith(".env") && f !== ".env.example").map((f) => path.join(ROOT, f))];
+  const seen = new Set<string>();
+  const found: { file: string; address: Address; balance: bigint }[] = [];
+  for (const file of files) {
+    if (seen.has(file) || !existsSync(file)) continue;
+    seen.add(file);
+    const key = parseEnv(readFileSync(file, "utf8")).DEPLOYER_PRIVATE_KEY;
+    if (!key || !/^0x[0-9a-fA-F]{64}$/.test(key)) continue;
+    const address = privateKeyToAccount(key as Hex).address;
+    const balance = await pub.getBalance({ address }).catch(() => 0n);
+    found.push({ file, address, balance });
+  }
+  const mine = found.find((f) => f.file === preferred);
+  if (mine && mine.balance > 0n) return preferred;
+  const best = found.filter((f) => f.balance > 0n).sort((a, b) => (b.balance > a.balance ? 1 : -1))[0];
+  if (!best) return preferred;
+  console.log(
+    `${path.relative(ROOT, preferred)} ${mine ? `的部署錢包 ${mine.address} 沒有 ${NETWORK.native.symbol}` : "沒有部署金鑰"}，` +
+      `改用有 ${NETWORK.native.symbol} 的部署錢包 ${best.address}（餘額 ${formatEther(best.balance)}，金鑰檔 ${path.relative(ROOT, best.file)}）`,
+  );
+  return best.file;
+}
+
 async function main() {
-  const envText = existsSync(ENV_FILE) ? readFileSync(ENV_FILE, "utf8") : "";
+  const KEY_FILE = await pickFundedKeyFile(ENV_FILE);
+  const envText = existsSync(KEY_FILE) ? readFileSync(KEY_FILE, "utf8") : "";
   const env = parseEnv(envText);
   // 產生缺少的金鑰（含部署者私鑰）
   const gen: Record<string, () => Promise<string> | string> = {
@@ -113,15 +146,22 @@ async function main() {
     }
   }
   if (appended) {
-    writeFileSync(ENV_FILE, envText + (envText.endsWith("\n") || !envText ? "" : "\n") + "\n# 由 npm run deploy 產生\n" + appended);
+    writeFileSync(KEY_FILE, envText + (envText.endsWith("\n") || !envText ? "" : "\n") + "\n# 由 npm run deploy 產生\n" + appended);
     console.log("已產生服務金鑰並寫入 .env.local");
   }
 
-  const rpc = env.RPC_URL;
+  // RPC：CAFECA_RPC_URL 優先；其次是金鑰檔的 RPC_URL（但只有在它就是目標網路時才用，
+  // 例如伺服器的 .env.local 仍指向 Boltchain 節點時，部署到 BorgChain 會改用 networks.json 的 RPC）
+  async function chainIdOf(url: string) {
+    return createPublicClient({ transport: http(url, { timeout: 15_000 }) }).getChainId().catch(() => null);
+  }
+  let rpc = process.env.CAFECA_RPC_URL ?? "";
+  if (!rpc) rpc = env.RPC_URL && (await chainIdOf(env.RPC_URL)) === NETWORK.chainId ? env.RPC_URL : NETWORK.rpc;
   const deployer = privateKeyToAccount(env.DEPLOYER_PRIVATE_KEY as Hex);
   const pub = createPublicClient({ transport: http(rpc, { timeout: 60_000 }) });
   const chainId = await pub.getChainId();
-  if (chainId !== NETWORK.chainId) throw new Error(`RPC 回傳的 chainId ${chainId} 與網路 ${NETWORK.key}（${NETWORK.chainId}）不符`);
+  if (chainId !== NETWORK.chainId) throw new Error(`RPC ${rpc} 回傳的 chainId ${chainId} 與網路 ${NETWORK.key}（${NETWORK.chainId}）不符`);
+  console.log(`RPC ${rpc}`);
   const chain = {
     id: chainId,
     name: NETWORK.name,
@@ -131,7 +171,7 @@ async function main() {
   const wallet = createWalletClient({ account: deployer, chain, transport: http(rpc, { timeout: 120_000 }) });
 
   const balance = await pub.getBalance({ address: deployer.address });
-  console.log(`環境 ${CAFECA_ENV}（金鑰 ${path.relative(ROOT, ENV_FILE)}），chainId ${chainId}，部署者 ${deployer.address}，餘額 ${formatEther(balance)} ${NETWORK.native.symbol}`);
+  console.log(`環境 ${CAFECA_ENV}（金鑰 ${path.relative(ROOT, KEY_FILE)}），chainId ${chainId}，部署者 ${deployer.address}，餘額 ${formatEther(balance)} ${NETWORK.native.symbol}`);
   const factoryOnly = process.argv.includes("--factory");
   const identityOnly = process.argv.includes("--identity");
   const entityOnly = process.argv.includes("--entity");
