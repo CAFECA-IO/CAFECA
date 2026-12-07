@@ -26,7 +26,7 @@
  *   不動工廠與 KeyringValidator（既有身分地址不變），部署 v2、把 v1 仍有效的證明以同一把 KYC 金鑰簽發到 v2，
  *   並重新部署改讀 v2 的 CafecaPaymaster（取回舊 paymaster 的押金）。完成後重新啟動 npm run dev／start。
  */
-import { readFileSync, readdirSync, writeFileSync, existsSync } from "fs";
+import { readFileSync, readdirSync, writeFileSync, existsSync, statSync } from "fs";
 import { CAFECA_ENV, DEPLOYMENT_FILE, ENV_FILE, NETWORK } from "./network.mjs";
 import path from "path";
 import {
@@ -99,7 +99,8 @@ async function pickFundedKeyFile(preferred: string): Promise<string> {
   const seen = new Set<string>();
   const found: { file: string; address: Address; balance: bigint }[] = [];
   for (const file of files) {
-    if (seen.has(file) || !existsSync(file)) continue;
+    // 只讀一般檔案：scp 可能留下同名資料夾（例如 .env.legacy-deployer/）
+    if (seen.has(file) || !existsSync(file) || !statSync(file).isFile()) continue;
     seen.add(file);
     const key = parseEnv(readFileSync(file, "utf8")).DEPLOYER_PRIVATE_KEY;
     if (!key || !/^0x[0-9a-fA-F]{64}$/.test(key)) continue;
