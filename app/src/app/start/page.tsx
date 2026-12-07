@@ -9,7 +9,7 @@ import { deviceDirectoryAbi, identityAccountFactoryAbi } from "@/lib/contracts/a
 import { api, knownIdentities, loginWithDevicePasskey, passkeySigner, publicClient, saveWallet, submitOp } from "@/lib/client";
 import { ensureDeviceKey } from "@/lib/chat-crypto";
 import { execCall } from "@/lib/userop";
-import { registerPasskey } from "@/lib/webauthn";
+import { registerPasskey, type PasskeyInfo } from "@/lib/webauthn";
 import { CardFront } from "@/components/cafeca-card";
 import { PasskeyIcon } from "@/components/icons";
 import { CafecaMarkGradient } from "@/components/cafeca-logo";
@@ -32,6 +32,8 @@ export default function Onboarding() {
   const [busy, setBusy] = useState<"login" | "create" | null>(null);
   const [progress, setProgress] = useState<string[]>([]);
   const [tx, setTx] = useState<Hex | null>(null);
+  /** 這把 Passkey 在目前網路沒有身分（例如 Boltchain 時期建立的）：可沿用同一把私鑰建立身分 */
+  const [orphan, setOrphan] = useState<PasskeyInfo | null>(null);
 
   useEffect(() => {
     if (hydrated && wallet) router.replace(dest());
@@ -43,13 +45,16 @@ export default function Onboarding() {
   const login = async () => {
     setBusy("login");
     try {
-      const found = await loginWithDevicePasskey();
-      if (!found) {
-        toast("這把 Passkey 沒有對應的 CAFECA 身分。可以建立新身分，或到「恢復」頁找回既有身分。", "danger");
+      const found = await loginWithDevicePasskey(() => toast("請用同一把 Passkey 再確認一次", "neutral"));
+      if (!found) return;
+      if (found.kind === "orphan") {
+        setOrphan(found.passkey);
         return;
       }
+      // 伺服器已以資料庫中的金鑰驗證並建立 session（不需要區塊鏈）
       saveWallet({ address: found.address, passkeys: [found.passkey], createdAt: Date.now() });
-      toast("已找到你的身分，請再用 Passkey 解鎖一次", "ok");
+      await refreshSession();
+      toast("已登入", "ok");
       router.replace(dest());
     } catch (e) {
       toast(errMsg(e), "danger");
@@ -58,13 +63,22 @@ export default function Onboarding() {
     }
   };
 
-  /** 建立新身分：FIDO2 金鑰即身分根，地址由公鑰決定，瀏覽器直接部署身分合約 */
-  const create = async () => {
+  /**
+   * 建立身分：FIDO2 金鑰即身分根，地址由公鑰決定，瀏覽器直接部署身分合約。
+   * existing：沿用裝置上已有的 Passkey（同一把私鑰），例如 Boltchain 時期建立、身分沒有搬到目前網路的 Passkey。
+   */
+  const create = async (existing?: PasskeyInfo) => {
     setBusy("create");
     setProgress([]);
     try {
-      log("在此裝置建立 FIDO2 金鑰…");
-      const pk = await registerPasskey(`CAFECA 數位身分 ${new Date().toLocaleDateString("zh-TW")}`, "此裝置");
+      let pk: PasskeyInfo;
+      if (existing) {
+        log("沿用此裝置原有的 Passkey（同一把私鑰）…");
+        pk = existing;
+      } else {
+        log("在此裝置建立 FIDO2 金鑰…");
+        pk = await registerPasskey(`CAFECA 數位身分 ${new Date().toLocaleDateString("zh-TW")}`, "此裝置");
+      }
       const address = (await publicClient.readContract({
         address: DEPLOYMENT.factory,
         abi: identityAccountFactoryAbi,
@@ -81,11 +95,12 @@ export default function Onboarding() {
         DEPLOYMENT.deviceDirectory,
         encodeFunctionData({ abi: deviceDirectoryAbi, functionName: "registerDevice", args: [dev.deviceId, dev.pub] }),
       );
-      log("請用剛建立的金鑰簽署，部署身分合約（gas 由平台贊助）…");
+      log(`請用${existing ? "這把 Passkey" : "剛建立的金鑰"}簽署，部署身分合約（gas 由平台贊助）…`);
       const res = await submitOp({ sender: address, validator: DEPLOYMENT.keyring, callData, initCode, signer: passkeySigner([pk]) });
       setTx(res.txHash);
       log("身分合約已部署 ✓");
       saveWallet({ address, passkeys: [pk], deviceId: dev.deviceId, createdAt: Date.now() });
+      setOrphan(null);
       log("領取測試用 TWDC…");
       await api("/api/faucet", { address }).catch(() => undefined);
       toast("數位身分已建立，請再用 Passkey 解鎖一次", "ok");
@@ -105,7 +120,7 @@ export default function Onboarding() {
     </Button>
   );
   const createBtn = (
-    <Button key="create" className="w-full" variant={known ? "secondary" : "primary"} onClick={create} busy={busy === "create"} disabled={!!busy}>
+    <Button key="create" className="w-full" variant={known ? "secondary" : "primary"} onClick={() => create()} busy={busy === "create"} disabled={!!busy}>
       建立新的數位身分
     </Button>
   );
@@ -130,6 +145,21 @@ export default function Onboarding() {
       {!DEPLOYMENT.deployed && (
         <div className="mb-4">
           <Notice tone="warn">合約尚未部署到 {NETWORK.name}。請在專案目錄執行 npm run deploy。</Notice>
+        </div>
+      )}
+
+      {orphan && (
+        <div className="mb-4 space-y-3" data-testid="orphan-passkey">
+          <Notice tone="brand">
+            這把 Passkey 是在 {NETWORK.name} 之前建立的，原本的身分沒有搬過來。你可以繼續使用同一把 Passkey（同一把私鑰），在 {NETWORK.name}{" "}
+            建立身分；代稱與實名驗證需要重新設定。
+          </Notice>
+          <Button className="w-full" onClick={() => create(orphan)} busy={busy === "create"} disabled={!!busy}>
+            <PasskeyIcon className="size-5" /> 用這把 Passkey 建立身分
+          </Button>
+          <button type="button" className="block w-full text-center text-xs text-ink-3 hover:text-brand" onClick={() => setOrphan(null)}>
+            改用其他方式
+          </button>
         </div>
       )}
 

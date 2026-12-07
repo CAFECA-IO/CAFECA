@@ -1,0 +1,87 @@
+import { cookies } from "next/headers";
+import { SignJWT, jwtVerify } from "jose";
+import type { Address } from "viem";
+import { env } from "@/server/env";
+import { createSession, handle, HttpError } from "@/server/session";
+import {
+  accountsForKey,
+  expectedOrigin,
+  newChallenge,
+  recoverFromAssertion,
+  type DeviceAssertion,
+  type RecoveredKey,
+} from "@/server/passkey-auth/device-login";
+
+/**
+ * 以此裝置的 Passkey 登入（不讀區塊鏈；計畫 I-1）。
+ *   GET  → 取得挑戰
+ *   POST { assertion } → 找到身分就直接登入；兩個候選公鑰無法分辨時回 { next: "sign-again", challenge }，
+ *                        請使用者用同一把 Passkey 再簽一次，取兩次還原的交集；
+ *                        確認公鑰但資料庫沒有身分時回 { orphan }，可沿用同一把私鑰建立身分。
+ */
+const COOKIE = "cafeca_pk_login";
+const secret = () => new TextEncoder().encode(env.sessionSecret() + ":pk-login");
+type State = { challenge: string; credentialId?: string; keys?: RecoveredKey[] };
+
+async function issue(state: State) {
+  const token = await new SignJWT(state).setProtectedHeader({ alg: "HS256" }).setExpirationTime("5m").sign(secret());
+  (await cookies()).set(COOKIE, token, { httpOnly: true, sameSite: "lax", path: "/", maxAge: 300 });
+}
+
+export const GET = handle(async () => {
+  const challenge = newChallenge();
+  await issue({ challenge });
+  return Response.json({ challenge }, { headers: { "cache-control": "no-store" } });
+});
+
+export const POST = handle(async (req: Request) => {
+  const { assertion } = (await req.json()) as { assertion: DeviceAssertion };
+  const jar = await cookies();
+  const token = jar.get(COOKIE)?.value;
+  if (!token) throw new HttpError(400, "登入挑戰已過期，請再試一次");
+  let st: State;
+  try {
+    st = (await jwtVerify(token, secret())).payload as unknown as State;
+  } catch {
+    throw new HttpError(400, "登入挑戰已過期，請再試一次");
+  }
+  const origin = expectedOrigin(req);
+  if (!origin) throw new HttpError(500, "伺服器未設定 PUBLIC_ORIGIN");
+  if (st.credentialId && st.credentialId !== assertion.credentialId) throw new HttpError(400, "請使用同一把 Passkey");
+
+  let r: ReturnType<typeof recoverFromAssertion>;
+  try {
+    r = recoverFromAssertion(assertion, st.challenge, origin);
+  } catch (e) {
+    throw new HttpError(401, e instanceof Error ? e.message : "Passkey 驗證失敗");
+  }
+  jar.delete(COOKIE);
+
+  // 第二次簽章：與第一次還原的候選取交集
+  const candidates = st.keys ? r.keys.filter((k) => st.keys!.some((p) => p.qx === k.qx && p.qy === k.qy)) : r.keys;
+  const passkeyOf = (k: RecoveredKey) => ({
+    credentialId: assertion.credentialId,
+    qx: k.qx,
+    qy: k.qy,
+    keyId: k.keyId,
+    rpIdHash: r.rpIdHash,
+    backupEligible: r.backupEligible,
+  });
+
+  const matches: { key: RecoveredKey; accounts: Address[] }[] = [];
+  for (const k of candidates) {
+    const accounts = await accountsForKey(k);
+    if (accounts.length) matches.push({ key: k, accounts });
+  }
+  if (matches.length === 1) {
+    const { key: k, accounts } = matches[0];
+    await createSession(accounts[0]);
+    return Response.json({ address: accounts[0], others: accounts.slice(1), passkey: passkeyOf(k) });
+  }
+  if (candidates.length === 1) return Response.json({ orphan: passkeyOf(candidates[0]) });
+  if (st.keys) throw new HttpError(400, "無法確認這把 Passkey 的公鑰，請再試一次");
+
+  const challenge = newChallenge();
+  await issue({ challenge, credentialId: assertion.credentialId, keys: r.keys });
+  return Response.json({ next: "sign-again", challenge });
+});
