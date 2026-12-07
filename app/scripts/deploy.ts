@@ -236,14 +236,20 @@ async function main() {
     } else {
       const nonce = await pub.getTransactionCount({ address: acct.address });
       if (nonce !== 0) throw new Error(`專用金鑰 ${acct.address} 在這條鏈的 nonce 是 ${nonce}，不是 0，無法部署到各鏈相同的地址`);
-      const bal = await pub.getBalance({ address: acct.address });
-      if (bal === 0n) {
-        console.error(`\n請先轉少量 ${NETWORK.native.symbol}（例如 0.01）給專用金鑰 ${acct.address}，只用來付這一筆部署的手續費，再執行一次。`);
-        process.exit(1);
-      }
+      // 只需要部署錢包有餘額：由部署錢包自動轉入剛好夠付這一筆部署的手續費
       const a = artifact("CafecaCreate3Factory");
+      const gas = ((await pub.estimateGas({ account: acct.address, data: a.bytecode })) * 13n) / 10n;
+      const fees = legacy ? { gasPrice: ((await pub.getGasPrice()) * 15n) / 10n } : await pub.estimateFeesPerGas();
+      const unit = "gasPrice" in fees && fees.gasPrice ? fees.gasPrice : (fees as { maxFeePerGas: bigint }).maxFeePerGas;
+      const need = gas * unit;
+      const bal = await pub.getBalance({ address: acct.address });
+      if (bal < need) {
+        const topUp = await wallet.sendTransaction({ to: acct.address, value: need - bal, ...(await feeOpts()) } as never);
+        await pub.waitForTransactionReceipt({ hash: topUp, timeout: 180_000 });
+        console.log(`已由部署錢包轉入 ${formatEther(need - bal)} ${NETWORK.native.symbol} 給專用金鑰 ${acct.address}（只付這一筆部署的手續費）`);
+      }
       const w = createWalletClient({ account: acct, chain, transport: http(rpc, { timeout: 120_000 }) });
-      const hash = await w.deployContract({ abi: a.abi, bytecode: a.bytecode, ...(await feeOpts()) } as never);
+      const hash = await w.deployContract({ abi: a.abi, bytecode: a.bytecode, gas, ...fees } as never);
       const rc = await pub.waitForTransactionReceipt({ hash, timeout: 180_000 });
       if (rc.status !== "success" || !rc.contractAddress || getAddress(rc.contractAddress) !== getAddress(expected)) throw new Error(`CafecaCreate3Factory 部署失敗 ${hash}`);
       console.log(`CafecaCreate3Factory 已部署：${expected}（${NETWORK.explorer}/tx/${hash}）`);
@@ -405,7 +411,14 @@ async function main() {
     const cafecaAnchor = await deploy("CafecaAnchor", [deployer.address, operator]);
     saveDeployment({ ...d, cafecaAnchor });
     console.log(`完成 ✓ CafecaAnchor ${cafecaAnchor}（operator ${operator}）已寫入 ${path.relative(ROOT, OUT_FILE)}`);
-    console.log(`請轉入少量 ${NETWORK.native.symbol} 給 operator 支付上鏈手續費，並重新建置啟動`);
+    // 只需要部署錢包有餘額：operator 沒有餘額時由部署錢包轉入（ANCHOR_INITIAL_FUND，預設 0.05）
+    const opBal = await pub.getBalance({ address: operator });
+    const fund = parseEther(env.ANCHOR_INITIAL_FUND ?? "0.05");
+    if (opBal < fund / 5n) {
+      const h = await wallet.sendTransaction({ to: operator, value: fund - opBal, ...(await feeOpts()) } as never);
+      await pub.waitForTransactionReceipt({ hash: h, timeout: 180_000 });
+      console.log(`已由部署錢包轉入 ${formatEther(fund - opBal)} ${NETWORK.native.symbol} 給 operator ${operator}`);
+    }
     return;
   }
 
