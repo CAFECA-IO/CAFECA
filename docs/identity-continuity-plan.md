@@ -101,4 +101,11 @@ ID 一旦建立就不再改變；之後新增、移除、恢復金鑰都不影�
   - `CafecaPaymaster` 建構子新增 `owner_`（CREATE3 時 msg.sender 是部署代理）。
   - 驗證：合約測試全數通過（含新增 5 項）；兩條本機鏈（31337、31338）各自完整部署，所有合約地址相同，同一把金鑰的錢包地址相同，paymaster 擁有者正確。
   - 專用金鑰 `.env.create3`：每條新鏈只用它送第一筆交易，必須備份。
-- 第 1～4 階段（identityId 資料模型、既有使用者對應、鏈下金鑰管理、錢包延遲部署）：待開始。
+- **第 2 階段（既有使用者回到原地址）：已完成第一版**（`npm run legacy:replay`、`deployments/legacy-identities.json`、`src/server/passkey-auth/legacy.ts`）。
+  - cafeca.io 正式站在 Boltchain 時期的錢包合約由 `0x6594…` 部署：帳戶實作 `0x3114…d08D`（nonce 139）、工廠 `0x9ddc…813D`（nonce 147）。舊部署者在新鏈依序推進 nonce 後部署，得到完全相同的地址；工廠改接本鏈的 KeyringValidator、RecoveryValidator、EntryPoint。（git 共用部署檔的 `0xd30B…` 那組是開發用，正式站沒有使用，曾誤重建，留作紀錄。）
+  - 金鑰目錄綁定目前的 KeyringValidator：換鏈或重新部署後舊目錄自動失效，避免登入被帶到舊部署上的帳戶。
+  - **2026-12-07 已恢復 `0x64fdac51…7418`**：BorgChain 上為 `0x3114…` 的 clone，EntryPoint 與 KeyringValidator 為本鏈新合約，原根金鑰（keyId `0xe985…ae16`）有效。
+  - 同一把根金鑰登入時，伺服器在鏈下算出舊地址，頁面提供「恢復原本的身分」，以舊工廠在本鏈建立帳戶，地址與 Boltchain 時期相同。
+  - 驗證：本機鏈上重建後，舊工廠 `getAddress` 與鏈下公式一致，建立的帳戶使用本鏈的 EntryPoint 與 KeyringValidator，根金鑰有效。
+  - 後來加入的裝置：先用根金鑰裝置恢復，再以既有的新增裝置流程加回。
+- 第 1、3、4 階段（identityId 資料模型、鏈下金鑰管理、錢包延遲部署）：待開始。

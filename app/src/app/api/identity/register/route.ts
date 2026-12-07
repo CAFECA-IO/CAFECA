@@ -1,0 +1,73 @@
+import { cookies } from "next/headers";
+import { SignJWT, jwtVerify } from "jose";
+import { isHex, type Hex } from "viem";
+import { env } from "@/server/env";
+import { createSession, handle, HttpError } from "@/server/session";
+import { expectedOrigin, newChallenge, recoverFromAssertion, type DeviceAssertion } from "@/server/passkey-auth/device-login";
+import { registerIdentity } from "@/server/passkey-auth/identities";
+import { takeVerifiedKey } from "@/server/passkey-auth/verified-key";
+import { writeAudit } from "@/server/audit";
+
+/**
+ * 登記身分（資料庫為準，不需要區塊鏈；docs/identity-continuity-plan.md 第 1 階段）
+ *   GET  → 挑戰
+ *   POST { kind: "v2" | "legacy", passkey: { credentialId, qx, qy, rpIdHash, label? }, assertion? }
+ *        持有金鑰的證明：剛以 /api/auth/passkey 驗證過的金鑰（cookie），或對 GET 挑戰的 WebAuthn 斷言。
+ * 成功後建立 session；錢包合約可以之後再部署（第一次用到資產時）。
+ */
+const COOKIE = "cafeca_id_register";
+const secret = () => new TextEncoder().encode(env.sessionSecret() + ":id-register");
+
+export const GET = handle(async () => {
+  const challenge = newChallenge();
+  const token = await new SignJWT({ challenge }).setProtectedHeader({ alg: "HS256" }).setExpirationTime("5m").sign(secret());
+  (await cookies()).set(COOKIE, token, { httpOnly: true, sameSite: "lax", path: "/", maxAge: 300 });
+  return Response.json({ challenge }, { headers: { "cache-control": "no-store" } });
+});
+
+export const POST = handle(async (req: Request) => {
+  const b = (await req.json()) as {
+    kind?: "v2" | "legacy";
+    passkey: { credentialId: string; qx: Hex; qy: Hex; rpIdHash: Hex; label?: string };
+    assertion?: DeviceAssertion;
+  };
+  const kind = b.kind === "legacy" ? "legacy" : "v2";
+  const pk = b.passkey;
+  if (!pk || !isHex(pk.qx) || !isHex(pk.qy) || !isHex(pk.rpIdHash) || pk.qx.length !== 66 || pk.qy.length !== 66) throw new HttpError(400, "金鑰格式錯誤");
+  const same = (x: string, y: string) => x.toLowerCase() === y.toLowerCase();
+
+  let proven = false;
+  const verified = await takeVerifiedKey();
+  if (verified && same(verified.qx, pk.qx) && same(verified.qy, pk.qy)) proven = true;
+  if (!proven && b.assertion) {
+    const jar = await cookies();
+    const token = jar.get(COOKIE)?.value;
+    if (!token) throw new HttpError(400, "挑戰已過期，請再試一次");
+    let challenge: string;
+    try {
+      challenge = ((await jwtVerify(token, secret())).payload as { challenge: string }).challenge;
+    } catch {
+      throw new HttpError(400, "挑戰已過期，請再試一次");
+    }
+    jar.delete(COOKIE);
+    const origin = expectedOrigin(req);
+    if (!origin) throw new HttpError(500, "伺服器未設定 PUBLIC_ORIGIN");
+    try {
+      const r = recoverFromAssertion(b.assertion, challenge, origin);
+      proven = r.keys.some((k) => same(k.qx, pk.qx) && same(k.qy, pk.qy)) && same(r.rpIdHash, pk.rpIdHash);
+    } catch (e) {
+      throw new HttpError(401, e instanceof Error ? e.message : "Passkey 驗證失敗");
+    }
+  }
+  if (!proven) throw new HttpError(401, "請先用這把 Passkey 簽署以證明持有");
+
+  let id: `0x${string}`;
+  try {
+    id = await registerIdentity({ kind, qx: pk.qx, qy: pk.qy, rpIdHash: pk.rpIdHash, credentialId: pk.credentialId, label: pk.label });
+  } catch (e) {
+    throw new HttpError(409, e instanceof Error ? e.message : "無法登記身分");
+  }
+  await writeAudit({ who: `user:${id}`, action: "identity.register", kind });
+  await createSession(id);
+  return Response.json({ address: id, kind });
+});

@@ -6,7 +6,7 @@ import { useEffect, useState, useSyncExternalStore } from "react";
 import { concat, encodeFunctionData, type Address, type Hex } from "viem";
 import { DEPLOYMENT, NETWORK } from "@/lib/config";
 import { deviceDirectoryAbi, identityAccountFactoryAbi } from "@/lib/contracts/abis";
-import { api, knownIdentities, loginWithDevicePasskey, passkeySigner, publicClient, saveWallet, submitOp } from "@/lib/client";
+import { api, knownIdentities, loginWithDevicePasskey, passkeySigner, registerIdentity, saveWallet, submitOp } from "@/lib/client";
 import { ensureDeviceKey } from "@/lib/chat-crypto";
 import { execCall } from "@/lib/userop";
 import { registerPasskey, type PasskeyInfo } from "@/lib/webauthn";
@@ -67,11 +67,15 @@ export default function Onboarding() {
   };
 
   /**
-   * 建立身分：FIDO2 金鑰即身分根，地址由公鑰決定，瀏覽器直接部署身分合約。
-   * existing：沿用裝置上已有的 Passkey（同一把私鑰），例如 Boltchain 時期建立、身分沒有搬到目前網路的 Passkey。
+   * 建立身分（docs/identity-continuity-plan.md 第 1、4 階段）：
+   * 1. 在資料庫登記身分（Passkey 簽章證明持有金鑰；不需要區塊鏈），立即可以登入使用；
+   * 2. 接著嘗試部署錢包合約；區塊鏈暫時不可用時略過，第一次用到資產時再部署。
+   * existing：沿用裝置上已有的 Passkey（同一把私鑰），例如 Boltchain 時期建立的 Passkey；
+   * legacy：Boltchain 時期的身分，以舊工廠回到原本的地址。
    */
-  const create = async (existing?: PasskeyInfo, opts: { factory?: Address } = {}) => {
-    const factory = opts.factory ?? DEPLOYMENT.factory;
+  const create = async (existing?: PasskeyInfo, opts: { legacy?: boolean } = {}) => {
+    const kind = opts.legacy ? "legacy" : "v2";
+    const factory = (opts.legacy ? DEPLOYMENT.legacyFactory : DEPLOYMENT.factory) as Address;
     setBusy("create");
     setProgress([]);
     try {
@@ -83,33 +87,36 @@ export default function Onboarding() {
         log("在此裝置建立 FIDO2 金鑰…");
         pk = await registerPasskey(`CAFECA 數位身分 ${new Date().toLocaleDateString("zh-TW")}`, "此裝置");
       }
-      const address = (await publicClient.readContract({
-        address: factory,
-        abi: identityAccountFactoryAbi,
-        functionName: "getAddress",
-        args: [pk.qx, pk.qy],
-      })) as Address;
+      log(existing ? "登記身分…" : "請再用剛建立的金鑰確認一次，登記身分…");
+      const address = await registerIdentity(pk, kind, { alreadyVerified: !!existing });
       log(`身分地址 ${address}`);
-      const initCode = concat([
-        factory,
-        encodeFunctionData({ abi: identityAccountFactoryAbi, functionName: "createAccount", args: [pk.qx, pk.qy, pk.rpIdHash] }),
-      ]);
-      const dev = await ensureDeviceKey();
-      const callData = execCall(
-        DEPLOYMENT.deviceDirectory,
-        encodeFunctionData({ abi: deviceDirectoryAbi, functionName: "registerDevice", args: [dev.deviceId, dev.pub] }),
-      );
-      log(`請用${existing ? "這把 Passkey" : "剛建立的金鑰"}簽署，部署身分合約（gas 由平台贊助）…`);
-      const res = await submitOp({ sender: address, validator: DEPLOYMENT.keyring, callData, initCode, signer: passkeySigner([pk]) });
-      setTx(res.txHash);
-      log("身分合約已部署 ✓");
-      saveWallet({ address, passkeys: [pk], deviceId: dev.deviceId, createdAt: Date.now() });
+      saveWallet({ address, passkeys: [pk], createdAt: Date.now() });
       setOrphan(null);
       setLegacy(null);
-      log("領取測試用 TWDC…");
-      await api("/api/faucet", { address }).catch(() => undefined);
-      toast("數位身分已建立，請再用 Passkey 解鎖一次", "ok");
       await refreshSession();
+
+      // 錢包合約：能部署就現在部署；失敗不影響身分與登入
+      try {
+        const initCode = concat([
+          factory,
+          encodeFunctionData({ abi: identityAccountFactoryAbi, functionName: "createAccount", args: [pk.qx, pk.qy, pk.rpIdHash] }),
+        ]);
+        const dev = await ensureDeviceKey();
+        const callData = execCall(
+          DEPLOYMENT.deviceDirectory,
+          encodeFunctionData({ abi: deviceDirectoryAbi, functionName: "registerDevice", args: [dev.deviceId, dev.pub] }),
+        );
+        log(`請用${existing ? "這把 Passkey" : "剛建立的金鑰"}簽署，部署錢包合約（gas 由平台贊助）…`);
+        const res = await submitOp({ sender: address, validator: DEPLOYMENT.keyring, callData, initCode, signer: passkeySigner([pk]) });
+        setTx(res.txHash);
+        log("錢包合約已部署 ✓");
+        saveWallet({ address, passkeys: [pk], deviceId: dev.deviceId, createdAt: Date.now() });
+        log("領取測試用 TWDC…");
+        await api("/api/faucet", { address }).catch(() => undefined);
+      } catch (e) {
+        log(`錢包合約稍後再建立（${errMsg(e)}）；身分已可正常使用`);
+      }
+      toast("數位身分已建立", "ok");
       router.replace(dest());
     } catch (e) {
       toast(errMsg(e), "danger");
@@ -163,7 +170,7 @@ export default function Onboarding() {
                 {legacy.data.length ? `，並沿用原本的${legacy.data.join("、")}` : ""}。
                 如果這把 Passkey 是後來才加入身分的裝置，請改用當初建立身分的那台裝置恢復，再把這台加回去。
               </Notice>
-              <Button className="w-full" onClick={() => create(orphan, { factory: DEPLOYMENT.legacyFactory })} busy={busy === "create"} disabled={!!busy}>
+              <Button className="w-full" onClick={() => create(orphan, { legacy: true })} busy={busy === "create"} disabled={!!busy}>
                 <PasskeyIcon className="size-5" /> 恢復原本的身分 {short(legacy.address, 4)}
               </Button>
             </>

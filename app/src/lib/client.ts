@@ -93,11 +93,13 @@ export async function submitOp(p: {
   initCode?: Hex;
   signer: Signer;
 }): Promise<OpResult> {
+  // 錢包合約還沒部署（身分先在資料庫登記）：第一次送出時一併部署
+  const initCode = p.initCode ?? (await initCodeFor(p.sender));
   const { userOp, userOpHash } = await api<{ userOp: UserOp; userOpHash: Hex }>("/api/bundler/prepare", {
     sender: p.sender,
     validator: p.validator,
     callData: p.callData,
-    initCode: p.initCode,
+    initCode,
   });
   userOp.signature = await p.signer(userOpHash, userOp);
   const res = await api<OpResult>("/api/bundler/send", { userOp });
@@ -236,6 +238,38 @@ export async function loginWithDevicePasskey(onSignAgain?: () => void): Promise<
   if (r.address && r.passkey) return { kind: "found", address: r.address, passkey: { ...r.passkey, label: "此裝置" } };
   if (r.orphan) return { kind: "orphan", passkey: { ...r.orphan, label: "此裝置（沿用原有 Passkey）" }, legacy: r.legacy ?? null };
   return null;
+}
+
+/**
+ * 在資料庫登記身分（不需要區塊鏈）。持有金鑰的證明：
+ * alreadyVerified＝剛以「以此裝置的 Passkey 登入」驗證過這把金鑰；否則請使用者用這把 Passkey 再簽一次。
+ */
+export async function registerIdentity(pk: PasskeyInfo, kind: "v2" | "legacy", opts: { alreadyVerified?: boolean } = {}): Promise<Address> {
+  const passkey = { credentialId: pk.credentialId, qx: pk.qx, qy: pk.qy, rpIdHash: pk.rpIdHash, label: pk.label };
+  if (opts.alreadyVerified) {
+    try {
+      return (await api<{ address: Address }>("/api/identity/register", { kind, passkey })).address;
+    } catch {
+      /* 驗證已過期：改為再簽一次 */
+    }
+  }
+  const { challenge } = await api<{ challenge: string }>("/api/identity/register");
+  const assertion = await devicePasskeyAssertion(challenge, pk.credentialId);
+  if (!assertion) throw new Error("已取消");
+  return (await api<{ address: Address }>("/api/identity/register", { kind, passkey, assertion })).address;
+}
+
+/** 錢包合約尚未部署時的 initCode（由資料庫的身分登記取得工廠與根金鑰；第 4 階段：第一次用到資產時才部署） */
+async function initCodeFor(sender: Address): Promise<Hex | undefined> {
+  const code = await publicClient.getCode({ address: sender }).catch(() => undefined);
+  if (code && code !== "0x") return undefined;
+  const me = await api<{ address: Address; factory: Address | null; root: { qx: Hex; qy: Hex; rpIdHash: Hex } | null }>("/api/identity/me");
+  if (me.address.toLowerCase() !== sender.toLowerCase() || !me.factory || !me.root) {
+    throw new Error("錢包合約尚未建立，請先登入這個身分");
+  }
+  const { encodeFunctionData, concat } = await import("viem");
+  const { identityAccountFactoryAbi } = await import("./contracts/abis");
+  return concat([me.factory, encodeFunctionData({ abi: identityAccountFactoryAbi, functionName: "createAccount", args: [me.root.qx, me.root.qy, me.root.rpIdHash] })]);
 }
 
 /**

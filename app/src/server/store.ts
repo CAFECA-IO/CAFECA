@@ -82,6 +82,14 @@ export type Store = {
    * 從 KeyringValidator 同步而來，登入與 Passkey 簽章驗證只讀這裡，不需要區塊鏈（server/passkey-auth）。
    */
   keyDirectory?: Record<string, Record<string, DirectoryKey>>;
+  /**
+   * 身分（與鏈無關；docs/identity-continuity-plan.md 第 1 階段）：identityId（小寫）→ 身分。
+   * identityId 由根金鑰推導：CREATE2(錢包工廠, keccak256(qx, qy), 帳戶實作)，工廠與實作以確定性部署（新身分）
+   * 或舊部署重建（Boltchain 時期身分）在每條鏈地址相同，所以 identityId 同時也是每條鏈上的錢包地址。
+   */
+  identities?: Record<string, IdentityRecord>;
+  /** 身分的裝置金鑰（資料庫為準；鏈上 Keyring 是錢包的鏡像）：identityId → keyId → 金鑰 */
+  identityKeys?: Record<string, Record<string, IdentityKey>>;
   /** keyDirectory 對應的 KeyringValidator（小寫）；與目前部署不同時整份目錄視為過期 */
   keyDirectoryKeyring?: string;
   /** 金鑰目錄同步進度（處理到哪個區塊的 KeyAdded／KeyRemoved／KeysWiped／RecoveryExecuted） */
@@ -94,6 +102,28 @@ export type Store = {
   staff?: Record<string, Staff>;
   /** 人員邀請碼（只存 SHA-256；72 小時、一次性） */
   staffInvites?: Record<string, { name: string; roles: StaffRole[]; staffId?: string; by: string; exp: number; used: boolean }>;
+};
+
+export type IdentityRecord = {
+  id: string;
+  rootKeyId: string;
+  /** 推導 identityId 用的工廠類型：v2＝確定性部署的工廠；legacy＝Boltchain 時期的舊工廠（在本鏈重建） */
+  factoryKind: "v2" | "legacy";
+  createdAt: number;
+  /** 建立方式：register＝以 Passkey 簽章在資料庫建立；chain＝由鏈上事件同步而來 */
+  source: "register" | "chain";
+};
+
+export type IdentityKey = {
+  qx: string;
+  qy: string;
+  rpIdHash: string;
+  keyClass: number;
+  credentialId?: string;
+  label?: string;
+  addedAt: number;
+  source: "register" | "chain";
+  revokedAt?: number;
 };
 
 export type DirectoryKey = { qx: string; qy: string; rpIdHash: string; keyClass: number; addedAt: number; syncedAt: number };

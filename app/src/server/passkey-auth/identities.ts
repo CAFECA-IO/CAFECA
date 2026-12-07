@@ -1,0 +1,105 @@
+import "server-only";
+import { concat, encodeAbiParameters, getAddress, getContractAddress, keccak256, type Address, type Hex } from "viem";
+import { DEPLOYMENT } from "@/lib/config";
+import { read, update, type IdentityKey, type IdentityRecord } from "../store";
+
+/**
+ * 身分登記（資料庫為準，不需要區塊鏈；docs/identity-continuity-plan.md 第 1 階段）
+ *
+ * identityId＝CREATE2(工廠, keccak256(abi.encode(qx, qy)), 帳戶實作的 EIP-1167 clone)：
+ *   - 新身分用確定性部署的工廠（每條鏈地址相同）；
+ *   - Boltchain 時期的身分用在本鏈重建的舊工廠（npm run legacy:replay）。
+ * 兩者都與鏈無關，所以 identityId 在每條鏈上也正好是這個身分的錢包地址。
+ */
+
+export const rootKeyIdOf = (qx: Hex, qy: Hex): Hex => keccak256(encodeAbiParameters([{ type: "bytes32" }, { type: "bytes32" }], [qx, qy]));
+
+export function predictAccount(factory: Address, accountImpl: Address, qx: Hex, qy: Hex): Address {
+  const bytecode = concat(["0x3d602d80600a3d3981f3363d3d373d3d3d363d73", accountImpl, "0x5af43d82803e903d91602b57fd5bf3"]);
+  return getAddress(getContractAddress({ opcode: "CREATE2", from: factory, salt: rootKeyIdOf(qx, qy), bytecode }));
+}
+
+export function identityIdFor(kind: "v2" | "legacy", qx: Hex, qy: Hex): Address | null {
+  const f = kind === "v2" ? DEPLOYMENT.factory : DEPLOYMENT.legacyFactory;
+  const impl = kind === "v2" ? DEPLOYMENT.accountImpl : DEPLOYMENT.legacyAccountImpl;
+  return f && impl ? predictAccount(f, impl, qx, qy) : null;
+}
+
+export async function getIdentity(id: Address): Promise<IdentityRecord | null> {
+  return (await read()).identities?.[id.toLowerCase()] ?? null;
+}
+
+export async function activeKeysOf(id: Address): Promise<Record<string, IdentityKey>> {
+  const all = (await read()).identityKeys?.[id.toLowerCase()] ?? {};
+  return Object.fromEntries(Object.entries(all).filter(([, k]) => !k.revokedAt));
+}
+
+/** 擁有這把金鑰（有效）的身分 */
+export async function identitiesOfKey(keyId: Hex, qx?: Hex, qy?: Hex): Promise<Address[]> {
+  const s = await read();
+  const out: Address[] = [];
+  for (const [id, keys] of Object.entries(s.identityKeys ?? {})) {
+    const k = keys[keyId.toLowerCase()];
+    if (!k || k.revokedAt) continue;
+    if (qx && qy && (k.qx.toLowerCase() !== qx.toLowerCase() || k.qy.toLowerCase() !== qy.toLowerCase())) continue;
+    out.push(getAddress(id));
+  }
+  return out;
+}
+
+/** 登記身分與根金鑰（冪等）；呼叫端必須已驗證使用者持有這把金鑰 */
+export async function registerIdentity(p: {
+  kind: "v2" | "legacy";
+  qx: Hex;
+  qy: Hex;
+  rpIdHash: Hex;
+  credentialId?: string;
+  label?: string;
+}): Promise<Address> {
+  const id = identityIdFor(p.kind, p.qx, p.qy);
+  if (!id) throw new Error(p.kind === "legacy" ? "這個網路尚未重建 Boltchain 時期的工廠" : "尚未部署錢包工廠");
+  const keyId = rootKeyIdOf(p.qx, p.qy).toLowerCase();
+  await update((s) => {
+    s.identities ??= {};
+    s.identityKeys ??= {};
+    const k = id.toLowerCase();
+    s.identities[k] ??= { id, rootKeyId: keyId, factoryKind: p.kind, createdAt: Date.now(), source: "register" };
+    const keys = (s.identityKeys[k] ??= {});
+    keys[keyId] ??= { qx: p.qx, qy: p.qy, rpIdHash: p.rpIdHash, keyClass: 1, credentialId: p.credentialId, label: p.label, addedAt: Date.now(), source: "register" };
+    if (keys[keyId].revokedAt) throw new Error("這把金鑰已從身分移除");
+  });
+  return id;
+}
+
+/** 由鏈上同步：把錢包 Keyring 的金鑰補進資料庫（既有身分、鏈上先發生的變更） */
+export async function upsertKeyFromChain(account: Address, keyId: Hex, k: { qx: Hex; qy: Hex; rpIdHash: Hex; keyClass: number; addedAt: number }) {
+  await update((s) => {
+    const id = account.toLowerCase();
+    s.identities ??= {};
+    s.identityKeys ??= {};
+    if (!s.identities[id]) {
+      const isRootV2 = identityIdFor("v2", k.qx, k.qy)?.toLowerCase() === id;
+      const isRootLegacy = identityIdFor("legacy", k.qx, k.qy)?.toLowerCase() === id;
+      s.identities[id] = {
+        id: getAddress(account),
+        rootKeyId: isRootV2 || isRootLegacy ? keyId.toLowerCase() : "",
+        factoryKind: isRootLegacy ? "legacy" : "v2",
+        createdAt: Date.now(),
+        source: "chain",
+      };
+    }
+    const keys = (s.identityKeys[id] ??= {});
+    const cur = keys[keyId.toLowerCase()];
+    if (!cur) keys[keyId.toLowerCase()] = { qx: k.qx, qy: k.qy, rpIdHash: k.rpIdHash, keyClass: k.keyClass, addedAt: k.addedAt * 1000, source: "chain" };
+    else if (cur.revokedAt && cur.source === "chain") delete cur.revokedAt;
+  });
+}
+
+/** 由鏈上同步：金鑰在鏈上被移除 */
+export async function revokeKeyFromChain(account: Address, keyId?: Hex) {
+  await update((s) => {
+    const keys = s.identityKeys?.[account.toLowerCase()];
+    if (!keys) return;
+    for (const [kid, k] of Object.entries(keys)) if (!keyId || kid === keyId.toLowerCase()) k.revokedAt ??= Date.now();
+  });
+}

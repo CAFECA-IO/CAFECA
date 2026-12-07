@@ -6,6 +6,7 @@ import { publicClient } from "../chain";
 import { queryEvents, syncIndex } from "../indexer";
 import { read, update } from "../store";
 import { putDirectoryKey, removeDirectoryKey } from "./key-directory";
+import { revokeKeyFromChain, upsertKeyFromChain } from "./identities";
 
 /**
  * 金鑰目錄同步：身分模組中唯一會讀區塊鏈的地方，而且只在背景執行。
@@ -29,9 +30,12 @@ export async function learnKey(account: Address, keyId: Hex): Promise<boolean> {
   );
   if (k.keyClass === 0) {
     await removeDirectoryKey(account, keyId);
+    await revokeKeyFromChain(account, keyId);
     return false;
   }
   await putDirectoryKey(account, keyId, { qx: k.qx, qy: k.qy, rpIdHash: k.rpIdHash, keyClass: k.keyClass, addedAt: Number(k.addedAt) });
+  // 身分登記（資料庫為準）：鏈上已有的金鑰補進身分
+  await upsertKeyFromChain(account, keyId, { qx: k.qx, qy: k.qy, rpIdHash: k.rpIdHash, keyClass: k.keyClass, addedAt: Number(k.addedAt) });
   return true;
 }
 
@@ -39,6 +43,7 @@ export async function learnKey(account: Address, keyId: Hex): Promise<boolean> {
 async function relearnAccount(account: Address) {
   const ids = await withTimeout(publicClient.readContract({ address: DEPLOYMENT.keyring, abi: keyringValidatorAbi, functionName: "keysOf", args: [account] }));
   await removeDirectoryKey(account);
+  await revokeKeyFromChain(account);
   for (const id of ids) await learnKey(account, id);
 }
 
@@ -61,7 +66,10 @@ export function syncKeyDirectory(opts: { force?: boolean } = {}): Promise<void> 
     for (const e of events) {
       const account = getAddress(e.a.account as string);
       if (e.e === "KeyAdded") await learnKey(account, e.a.keyId as Hex);
-      else if (e.e === "KeyRemoved") await removeDirectoryKey(account, e.a.keyId as Hex);
+      else if (e.e === "KeyRemoved") {
+        await removeDirectoryKey(account, e.a.keyId as Hex);
+        await revokeKeyFromChain(account, e.a.keyId as Hex);
+      }
       else await relearnAccount(account);
       last = Math.max(last, e.b);
     }

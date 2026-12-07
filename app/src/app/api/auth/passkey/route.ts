@@ -12,6 +12,7 @@ import {
   type RecoveredKey,
 } from "@/server/passkey-auth/device-login";
 import { legacyAddressOf, legacyEvidence } from "@/server/passkey-auth/legacy";
+import { markVerifiedKey } from "@/server/passkey-auth/verified-key";
 
 /**
  * 以此裝置的 Passkey 登入（不讀區塊鏈；計畫 I-1）。
@@ -83,6 +84,8 @@ export const POST = handle(async (req: Request) => {
     // 資料庫沒有身分：若是 Boltchain 時期的根金鑰，可在本鏈以舊工廠回到原本的身分地址
     const k = candidates[0];
     const legacy = legacyAddressOf(k.qx, k.qy);
+    // 已證明持有這把金鑰：10 分鐘內可直接用它登記身分（/api/identity/register），不必再簽一次
+    await markVerifiedKey({ ...passkeyOf(k) });
     return Response.json({ orphan: passkeyOf(k), legacy: legacy ? { address: legacy, data: await legacyEvidence(legacy) } : null });
   }
   if (st.keys) throw new HttpError(400, "無法確認這把 Passkey 的公鑰，請再試一次");
