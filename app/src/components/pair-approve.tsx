@@ -1,20 +1,17 @@
 "use client";
 
 import { useState } from "react";
-import { encodeFunctionData } from "viem";
-import { DEPLOYMENT } from "@/lib/config";
-import { keyringValidatorAbi } from "@/lib/contracts/abis";
+import { encodeAbiParameters, keccak256 } from "viem";
 import { api } from "@/lib/client";
-import { runOp } from "@/lib/actions";
+import { addDeviceKey } from "@/lib/actions";
 import { pairingCode, type PairLink } from "@/lib/deeplink";
-import { execCall } from "@/lib/userop";
 import { rpIdHash } from "@/lib/webauthn";
 import { useCardConfirm } from "./card-provider";
 import { useWallet } from "./wallet-provider";
 import { Button, Notice, TxLink, errMsg, useToast } from "./ui";
 
 /**
- * 既有裝置確認加入新裝置：顯示新裝置名稱與 6 位確認碼，使用者比對兩邊一致後以本機金鑰送出 addDailyKey，
+ * 既有裝置確認加入新裝置：顯示新裝置名稱與 6 位確認碼，使用者比對兩邊一致後以本機金鑰同意加入（資料庫立即生效，錢包合約接著同步），
  * 再把身分地址回填到配對 session，讓新裝置完成登入。
  */
 export function PairApprove({ link, onDone, onCancel }: { link: PairLink; onDone?: () => void; onCancel?: () => void }) {
@@ -31,13 +28,17 @@ export function PairApprove({ link, onDone, onCancel }: { link: PairLink; onDone
     try {
       // 新裝置與這台裝置在同一個 RP 網域註冊 passkey，rpIdHash 相同
       const rp = await rpIdHash();
-      const call = execCall(
-        DEPLOYMENT.keyring,
-        encodeFunctionData({ abi: keyringValidatorAbi, functionName: "addDailyKey", args: [link.qx, link.qy, rp] }),
-      );
-      const res = await runOp(wallet, call, confirmOnCard);
+      const keyId = keccak256(encodeAbiParameters([{ type: "bytes32" }, { type: "bytes32" }], [link.qx, link.qy]));
+      // 資料庫先生效（不需要區塊鏈），錢包合約接著同步
+      const res = await addDeviceKey(wallet, { keyId, qx: link.qx, qy: link.qy, rpIdHash: rp, label: link.name }, confirmOnCard);
       await api("/api/link/complete", { id: link.session, address: wallet.address });
-      toast(<span>已加入「{link.name}」，新裝置會自動完成登入 <TxLink hash={res.txHash} /></span>, "ok");
+      toast(
+        <span>
+          已加入「{link.name}」，新裝置會自動完成登入
+          {res.txHash ? <> <TxLink hash={res.txHash} /></> : res.chainError ? "（錢包合約稍後在「安全」頁同步）" : ""}
+        </span>,
+        "ok",
+      );
       setDone(true);
       await refresh();
       onDone?.();

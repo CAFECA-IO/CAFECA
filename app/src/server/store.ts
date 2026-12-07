@@ -90,6 +90,8 @@ export type Store = {
   identities?: Record<string, IdentityRecord>;
   /** 身分的裝置金鑰（資料庫為準；鏈上 Keyring 是錢包的鏡像）：identityId → keyId → 金鑰 */
   identityKeys?: Record<string, Record<string, IdentityKey>>;
+  /** 已使用的裝置變更同意（雜湊 → 到期時間），防止重放 */
+  usedKeyChanges?: Record<string, number>;
   /** keyDirectory 對應的 KeyringValidator（小寫）；與目前部署不同時整份目錄視為過期 */
   keyDirectoryKeyring?: string;
   /** 金鑰目錄同步進度（處理到哪個區塊的 KeyAdded／KeyRemoved／KeysWiped／RecoveryExecuted） */
@@ -122,8 +124,12 @@ export type IdentityKey = {
   credentialId?: string;
   label?: string;
   addedAt: number;
-  source: "register" | "chain";
+  source: "register" | "chain" | "device";
+  /** 由哪一把金鑰同意加入（裝置變更時） */
+  addedBy?: string;
   revokedAt?: number;
+  /** 移除來源：chain＝鏈上已移除；user＝使用者在資料庫移除（鏈上同步前也立即生效） */
+  revokedBy?: "chain" | "user";
 };
 
 export type DirectoryKey = { qx: string; qy: string; rpIdHash: string; keyClass: number; addedAt: number; syncedAt: number };

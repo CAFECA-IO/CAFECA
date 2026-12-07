@@ -6,8 +6,8 @@ import { useCallback, useEffect, useState } from "react";
 import { encodeFunctionData, hexToBytes, type Hex } from "viem";
 import { Action, DEPLOYMENT, KeyClass } from "@/lib/config";
 import { keyringValidatorAbi, recoveryValidatorAbi } from "@/lib/contracts/abis";
-import { publicClient, saveWallet } from "@/lib/client";
-import { loadSchedules, removeSchedule, runOp, scheduledReadyAt, type LocalSchedule } from "@/lib/actions";
+import { identityMe, publicClient, saveWallet } from "@/lib/client";
+import { addDeviceKey, loadSchedules, removeDeviceKey, removeSchedule, runOp, scheduledReadyAt, syncAddKey, syncRemoveKey, type LocalSchedule } from "@/lib/actions";
 import { getCard } from "@/lib/card-sim";
 import { execCall } from "@/lib/userop";
 import { registerPasskey } from "@/lib/webauthn";
@@ -23,7 +23,8 @@ import { useCardConfirm } from "@/components/card-provider";
 import { useWallet } from "@/components/wallet-provider";
 import { Badge, Button, inputCls, Notice, Panel, TxLink, errMsg, fmtTwdc, short, useToast } from "@/components/ui";
 
-type KeyRow = { keyId: Hex; keyClass: number; addedAt: number; label: string };
+/** addedAt：毫秒。onChain＝錢包合約上已有；inDb＝資料庫的身分金鑰（為準） */
+type KeyRow = { keyId: Hex; keyClass: number; addedAt: number; label: string; qx?: Hex; qy?: Hex; rpIdHash?: Hex; onChain: boolean; inDb: boolean };
 
 export default function SecurityPage() {
   return (
@@ -40,6 +41,8 @@ function SecurityBody() {
   const router = useRouter();
   const w = wallet!;
   const [keys, setKeys] = useState<KeyRow[]>([]);
+  const [pendingRemoval, setPendingRemoval] = useState<{ keyId: Hex; label: string }[]>([]);
+  const [chainDown, setChainDown] = useState(false);
   const [schedules, setSchedules] = useState<(LocalSchedule & { live: number })[]>([]);
   const [current, setCurrent] = useState<{ perTx: bigint; daily: bigint } | null>(null);
   const [recovery, setRecovery] = useState<{ readyAt: number; escalated: boolean } | null>(null);
@@ -53,20 +56,43 @@ function SecurityBody() {
   const load = useCallback(async () => {
     setNow(Math.floor(Date.now() / 1000));
     const card = await getCard();
-    const ids = await publicClient.readContract({ address: DEPLOYMENT.keyring, abi: keyringValidatorAbi, functionName: "keysOf", args: [w.address] });
+    const labelOf = (keyId: Hex, keyClass: number, saved?: string | null) => {
+      const local = w.passkeys.find((p) => p.keyId.toLowerCase() === keyId.toLowerCase());
+      if (local) return `${local.label}（此裝置）`;
+      if (card?.info.keyId === keyId) return "CAFECA 實體卡（此瀏覽器的模擬器）";
+      return saved || (keyClass === KeyClass.MASTER ? "CAFECA 實體卡" : "其他裝置");
+    };
+    // 資料庫為準（區塊鏈異常時仍可顯示與管理裝置）
+    const me = await identityMe().catch(() => null);
     const rows: KeyRow[] = [];
-    for (const id of ids) {
-      const k = await publicClient.readContract({ address: DEPLOYMENT.keyring, abi: keyringValidatorAbi, functionName: "getKey", args: [w.address, id] });
-      if (k.keyClass === KeyClass.NONE) continue;
-      const local = w.passkeys.find((p) => p.keyId === id);
-      rows.push({
-        keyId: id,
-        keyClass: k.keyClass,
-        addedAt: Number(k.addedAt),
-        label: local ? `${local.label}（此裝置）` : card?.info.keyId === id ? "CAFECA 實體卡（此瀏覽器的模擬器）" : k.keyClass === KeyClass.MASTER ? "CAFECA 實體卡" : "其他裝置",
-      });
+    if (me?.registered) {
+      for (const k of me.keys) {
+        rows.push({ keyId: k.keyId, keyClass: k.keyClass, addedAt: k.addedAt, label: labelOf(k.keyId, k.keyClass, k.label), qx: k.qx, qy: k.qy, rpIdHash: k.rpIdHash, onChain: k.onChain, inDb: true });
+      }
+      setPendingRemoval(me.pendingRemoval.map((k) => ({ keyId: k.keyId, label: labelOf(k.keyId, k.keyClass, k.label) })));
+    }
+    let down = false;
+    try {
+      // 鏈上補充：資料庫尚未登記的身分、或還沒同步進資料庫的金鑰
+      const ids = await publicClient.readContract({ address: DEPLOYMENT.keyring, abi: keyringValidatorAbi, functionName: "keysOf", args: [w.address] });
+      for (const id of ids) {
+        const cur = rows.find((r) => r.keyId.toLowerCase() === id.toLowerCase());
+        if (cur) {
+          cur.onChain = true;
+          continue;
+        }
+        if (me?.registered && me.pendingRemoval.some((p) => p.keyId.toLowerCase() === id.toLowerCase())) continue;
+        const k = await publicClient.readContract({ address: DEPLOYMENT.keyring, abi: keyringValidatorAbi, functionName: "getKey", args: [w.address, id] });
+        if (k.keyClass === KeyClass.NONE) continue;
+        rows.push({ keyId: id, keyClass: k.keyClass, addedAt: Number(k.addedAt) * 1000, label: labelOf(id, k.keyClass), onChain: true, inDb: false });
+      }
+    } catch (e) {
+      down = true;
+      console.warn("讀取錢包合約失敗", e);
     }
     setKeys(rows);
+    setChainDown(down);
+    if (down) return;
 
     const [perTx, daily] = await publicClient.readContract({ address: DEPLOYMENT.keyring, abi: keyringValidatorAbi, functionName: "limits", args: [DEPLOYMENT.twdc, w.address] });
     setCurrent({ perTx, daily });
@@ -103,10 +129,9 @@ function SecurityBody() {
     wrap("add", async () => {
       // userHandle 存身分地址：這把金鑰在任何裝置上都能直接登入此身分
       const pk = await registerPasskey(`CAFECA ${short(w.address)}`, label || "新裝置", hexToBytes(w.address));
-      const call = execCall(DEPLOYMENT.keyring, encodeFunctionData({ abi: keyringValidatorAbi, functionName: "addDailyKey", args: [pk.qx, pk.qy, pk.rpIdHash] }));
-      const res = await runOp(w, call, confirmOnCard);
+      const res = await addDeviceKey(w, pk, confirmOnCard);
       saveWallet({ ...w, passkeys: [...w.passkeys, pk] });
-      toast(<span>已新增 Passkey <TxLink hash={res.txHash} /></span>, "ok");
+      toast(<span>已新增 Passkey{res.txHash ? <> <TxLink hash={res.txHash} /></> : res.chainError ? "（錢包合約稍後同步）" : ""}</span>, "ok");
     });
 
   /** 共管：掃描新裝置的配對 QR（或貼上配對連結）→ 比對確認碼 → 加入（所有裝置金鑰同級） */
@@ -125,9 +150,21 @@ function SecurityBody() {
 
   const removeKey = (k: KeyRow) =>
     wrap("rm" + k.keyId, async () => {
-      const call = execCall(DEPLOYMENT.keyring, encodeFunctionData({ abi: keyringValidatorAbi, functionName: "removeKey", args: [k.keyId] }));
-      const res = await runOp(w, call, confirmOnCard);
-      toast(<span>已移除 {k.label} <TxLink hash={res.txHash} /></span>, "ok");
+      const res = await removeDeviceKey(w, k, confirmOnCard);
+      toast(<span>已移除 {k.label}{res.txHash ? <> <TxLink hash={res.txHash} /></> : res.chainError ? "（錢包合約稍後同步）" : ""}</span>, "ok");
+    });
+
+  /** 資料庫已生效、錢包合約尚未同步的變更：由使用者簽署補送 */
+  const syncAdd = (k: KeyRow) =>
+    wrap("sa" + k.keyId, async () => {
+      if (!k.qx || !k.qy || !k.rpIdHash) throw new Error("缺少公鑰資料");
+      const tx = await syncAddKey(w, { keyId: k.keyId, qx: k.qx, qy: k.qy, rpIdHash: k.rpIdHash }, confirmOnCard);
+      toast(<span>已同步到錢包合約{tx && <> <TxLink hash={tx} /></>}</span>, "ok");
+    });
+  const syncRemove = (keyId: Hex) =>
+    wrap("sr" + keyId, async () => {
+      const tx = await syncRemoveKey(w, keyId, confirmOnCard);
+      toast(<span>已從錢包合約移除{tx && <> <TxLink hash={tx} /></>}</span>, "ok");
     });
 
   const execSchedule = (s: LocalSchedule) =>
@@ -189,15 +226,41 @@ function SecurityBody() {
           {keys.filter((k) => k.keyClass === KeyClass.DAILY).map((k) => (
             <li key={k.keyId} className="flex items-center justify-between py-2.5">
               <div>
-                <div className="flex items-center gap-2 text-sm font-medium">{k.label}<Badge>裝置</Badge></div>
-                <div className="font-mono text-xs text-ink-3">{k.keyId.slice(0, 18)}… · {new Date(k.addedAt * 1000).toLocaleDateString("zh-TW")}</div>
+                <div className="flex items-center gap-2 text-sm font-medium">
+                  {k.label}<Badge>裝置</Badge>
+                  {!k.onChain && !chainDown && <Badge tone="warn">錢包合約待同步</Badge>}
+                </div>
+                <div className="font-mono text-xs text-ink-3">{k.keyId.slice(0, 18)}… · {new Date(k.addedAt).toLocaleDateString("zh-TW")}</div>
               </div>
-              {keys.length > 1 && (
-                <Button size="sm" variant="ghost" onClick={() => removeKey(k)} busy={busy === "rm" + k.keyId}>移除</Button>
-              )}
+              <div className="flex gap-1">
+                {!k.onChain && !chainDown && k.inDb && (
+                  <Button size="sm" variant="secondary" onClick={() => syncAdd(k)} busy={busy === "sa" + k.keyId}>同步到錢包</Button>
+                )}
+                {keys.filter((x) => x.keyClass === KeyClass.DAILY).length > 1 && (
+                  <Button size="sm" variant="ghost" onClick={() => removeKey(k)} busy={busy === "rm" + k.keyId}>移除</Button>
+                )}
+              </div>
             </li>
           ))}
         </ul>
+
+        {chainDown && <Notice tone="warn">暫時無法讀取錢包合約；登入與裝置管理照常，鏈上同步會在恢復後補上。</Notice>}
+        {pendingRemoval.length > 0 && !chainDown && (
+          <div className="mt-3 rounded-xl border border-line p-3">
+            <div className="text-xs font-medium text-ink-3">已移除、錢包合約待同步（這些裝置已無法登入）</div>
+            <ul className="mt-1 divide-y divide-line">
+              {pendingRemoval.map((k) => (
+                <li key={k.keyId} className="flex items-center justify-between py-2">
+                  <div>
+                    <div className="text-sm">{k.label}</div>
+                    <div className="font-mono text-xs text-ink-3">{k.keyId.slice(0, 18)}…</div>
+                  </div>
+                  <Button size="sm" variant="secondary" onClick={() => syncRemove(k.keyId)} busy={busy === "sr" + k.keyId}>從錢包移除</Button>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
 
         <div className="mb-1 mt-4 text-xs font-medium text-ink-3">高等級金鑰（裝置金鑰無法移除）</div>
         <ul className="divide-y divide-line">

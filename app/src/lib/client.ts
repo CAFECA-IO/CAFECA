@@ -1,10 +1,11 @@
 "use client";
 
 import { logsInRange } from "./logs";
-import { createPublicClient, http, parseAbiItem, sha256 as viemSha256, type Address, type Hex } from "viem";
+import { createPublicClient, getAddress, http, parseAbiItem, sha256 as viemSha256, type Address, type Hex } from "viem";
 import { cafecaChain, DEPLOYMENT, Req } from "./config";
 import { keyringValidatorAbi } from "./contracts/abis";
-import { encodeKeyringSignature, encodeSummaries, type TxSummary, type UserOp, type WebAuthnSig } from "./userop";
+import { encode1271, encodeKeyringSignature, encodeSummaries, type TxSummary, type UserOp, type WebAuthnSig } from "./userop";
+import { keyChangeHash } from "./key-change";
 import { signWithPasskey, type PasskeyInfo } from "./webauthn";
 
 export const publicClient = createPublicClient({ chain: cafecaChain, transport: http("/api/rpc") });
@@ -290,4 +291,46 @@ export async function accountsOfKey(keyId: Hex): Promise<Address[]> {
     head,
   ).catch(() => []);
   return [...new Set(logs.map((l) => l.args.account!))];
+}
+
+// ───────────────────────── 身分與裝置金鑰（資料庫為準） ─────────────────────────
+
+export type IdentityKeyRow = {
+  keyId: Hex;
+  qx: Hex;
+  qy: Hex;
+  rpIdHash: Hex;
+  label: string | null;
+  keyClass: number;
+  addedAt: number;
+  source: string;
+  /** 錢包合約（鏈上 Keyring）上已有這把金鑰 */
+  onChain: boolean;
+};
+export type IdentityMe = {
+  address: Address;
+  registered: boolean;
+  factoryKind: "v2" | "legacy" | null;
+  keys: IdentityKeyRow[];
+  pendingRemoval: { keyId: Hex; label: string | null; keyClass: number }[];
+};
+
+export const identityMe = () => api<IdentityMe>("/api/identity/me");
+
+/**
+ * 以此裝置的 Passkey 同意新增或移除裝置（docs/identity-continuity-plan.md 第 3 階段）。
+ * 伺服器鏈下驗證後立即更新資料庫：新裝置立刻能登入、被移除的裝置立刻失效；錢包合約之後再同步。
+ */
+export async function approveKeyChange(
+  w: LocalWallet,
+  action: "add" | "remove",
+  keyId: Hex,
+  key?: { qx: Hex; qy: Hex; rpIdHash: Hex; label?: string; credentialId?: string },
+) {
+  const signers = action === "remove" ? w.passkeys.filter((p) => p.keyId.toLowerCase() !== keyId.toLowerCase()) : w.passkeys;
+  if (!signers.length) throw new Error("請用另一個裝置移除這個裝置");
+  const expires = Math.floor(Date.now() / 1000) + 300;
+  const hash = keyChangeHash({ identity: getAddress(w.address), action, keyId, expires });
+  const { keyId: by, sig } = await signWithPasskey(hash, signers);
+  await api("/api/identity/keys", { action, keyId, expires, signature: encode1271(DEPLOYMENT.keyring, by, sig), key });
 }

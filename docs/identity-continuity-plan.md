@@ -108,4 +108,17 @@ ID 一旦建立就不再改變；之後新增、移除、恢復金鑰都不影�
   - 同一把根金鑰登入時，伺服器在鏈下算出舊地址，頁面提供「恢復原本的身分」，以舊工廠在本鏈建立帳戶，地址與 Boltchain 時期相同。
   - 驗證：本機鏈上重建後，舊工廠 `getAddress` 與鏈下公式一致，建立的帳戶使用本鏈的 EntryPoint 與 KeyringValidator，根金鑰有效。
   - 後來加入的裝置：先用根金鑰裝置恢復，再以既有的新增裝置流程加回。
-- 第 1、3、4 階段（identityId 資料模型、鏈下金鑰管理、錢包延遲部署）：待開始。
+- **第 1 階段（身分登記，資料庫為準）：已完成並上線**（`src/server/passkey-auth/identities.ts`、`/api/identity/register`、`/api/identity/me`；2026-12-07 正式站確認運作正常）。
+  - identityId＝由根金鑰推導的錢包地址（確定性工廠或重建的舊工廠），所以不需要另一套 ID 與錢包地址的對照；既有身分（含 `0x64fd…`）由鏈上事件自動補登。
+  - 建立身分改為先在資料庫登記（Passkey 簽章證明持有金鑰），立即建立 session；登入與簽章驗證先查身分登記，再查鏈上同步的目錄。
+- **第 4 階段（錢包延遲部署）：已完成並上線**：建立身分時能部署就部署，失敗不影響身分；之後第一次送出鏈上操作時，`submitOp` 發現錢包未部署會自動附上 initCode（工廠與根金鑰由 `/api/identity/me` 取得）。限制：第一次部署須由根金鑰裝置簽署。
+- **第 3 階段（裝置新增／移除以資料庫為準）：已完成第一版**。
+  - 同意訊息 `src/lib/key-change.ts`：身分、動作、裝置 keyId、有效期限（5 分鐘），由現有裝置 Passkey 以 EIP-191 簽署（與條款同意相同簽法）。
+  - `POST /api/identity/keys`：鏈下驗證簽章（`verifyAccountSignature`）→ 防重放（`usedKeyChanges`）→ 更新 `identityKeys` → 稽核 `identity.key.add|remove`。
+  - 權限與鏈上一致或更嚴格：只能增刪裝置金鑰（DAILY）；身分持有實體卡（MASTER，資料庫或鏈上鏡像任一）時只走鏈上流程；至少保留一把；不能用要被移除的金鑰同意移除自己。
+  - 移除立即生效：`revokedBy: "user"` 的金鑰即使鏈上還在，登入（`accountsForKey`）與簽章驗證（`verifyAccountSignature`）都拒絕；鏈上同步不會把它復原。
+  - 錢包合約同步：同意後前端接著送出 `addDailyKey`／`removeKey`；區塊鏈異常時保留為「錢包合約待同步」，在安全頁按「同步到錢包」／「從錢包移除」補送（由使用者簽署，不由伺服器代簽）。
+  - 安全頁以 `/api/identity/me`（資料庫＋鏈上鏡像的 `onChain`、`pendingRemoval`）顯示裝置；讀不到錢包合約時仍可管理裝置。
+  - 裝置配對（QR）：既有裝置同意後資料庫立即生效，`/api/link/complete` 先查資料庫，新裝置不必等區塊鏈即可完成登入。
+  - 恢復：實體卡恢復與平台備援恢復（時間鎖）維持鏈上流程；完成後由金鑰同步（key-sync）把新金鑰寫入、舊金鑰標記 `revokedBy: "chain"`。
+  - 簡化：原規劃「使用者預簽的同步交易存入上鏈佇列，鏈恢復後自動送出」改為安全頁手動補送（UserOp 需要當下的 nonce 與費用，預簽容易失效）。

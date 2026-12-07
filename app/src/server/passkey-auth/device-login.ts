@@ -6,7 +6,7 @@ import { productionMode } from "../mode";
 import { read } from "../store";
 import { accountsOfKey } from "../indexer";
 import { directoryOf } from "./key-directory";
-import { identitiesOfKey } from "./identities";
+import { identitiesOfKey, isKeyRevoked } from "./identities";
 
 /**
  * 以此裝置的 Passkey 登入（不讀區塊鏈）：
@@ -82,5 +82,8 @@ export async function accountsForKey(k: RecoveredKey): Promise<Address[]> {
     if (e && e.qx.toLowerCase() === k.qx.toLowerCase() && e.qy.toLowerCase() === k.qy.toLowerCase()) out.add(getAddress(account));
   }
   for (const a of await accountsOfKey(k.keyId).catch(() => [] as Address[])) out.add(getAddress(a));
-  return [...out] as Address[];
+  // 使用者已在資料庫移除的金鑰（鏈上尚未同步）不能再登入
+  const ok: Address[] = [];
+  for (const a of out) if (!(await isKeyRevoked(a as Address, k.keyId))) ok.push(a as Address);
+  return ok;
 }

@@ -3,7 +3,7 @@ import { getAddress, type Address, type Hex } from "viem";
 import { DEPLOYMENT } from "@/lib/config";
 import { decode1271, verifyWebAuthn } from "./webauthn-verify";
 import { getDirectoryKey } from "./key-directory";
-import { activeKeysOf } from "./identities";
+import { activeKeysOf, isKeyRevoked } from "./identities";
 import { learnKey, syncKeyDirectory } from "./key-sync";
 
 /**
@@ -24,6 +24,8 @@ export async function verifyAccountSignature(account: Address, hash: Hex, signat
   if (!d) return { ok: false, reason: "malformed" };
   if (!DEPLOYMENT.keyring || getAddress(d.validator) !== getAddress(DEPLOYMENT.keyring)) return { ok: false, reason: "unsupported-validator" };
 
+  // 資料庫已移除的金鑰：即使鏈上還沒同步也拒絕
+  if (await isKeyRevoked(account, d.keyId)) return { ok: false, reason: "unknown-key" };
   // 身分登記（資料庫為準）優先，其次是由鏈上同步的金鑰目錄，最後才向鏈補讀
   let key: { qx: string; qy: string; rpIdHash: string } | null = (await activeKeysOf(account))[d.keyId.toLowerCase()] ?? null;
   if (!key) key = await getDirectoryKey(account, d.keyId);
