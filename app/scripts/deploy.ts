@@ -404,7 +404,11 @@ async function main() {
   const { memberValidator, entityFactory } = await deployEntity(accountImpl, identityRegistry, twdc);
   const auditAnchor = await deploy("AuditAnchor", [deployer.address]);
 
+  // 完整部署不覆蓋已獨立部署的通用存證合約（CafecaAnchor）與多簽
+  const prev = existsSync(IN_FILE) ? (JSON.parse(readFileSync(IN_FILE, "utf8")) as Record<string, unknown>) : {};
+  const keep = prev.chainId === chainId ? { cafecaAnchor: prev.cafecaAnchor, multisig: prev.multisig } : {};
   const out = {
+    ...Object.fromEntries(Object.entries(keep).filter(([, v]) => v)),
     chainId,
     deployed: true,
     entryPoint,
@@ -426,7 +430,7 @@ async function main() {
   };
   saveDeployment(out);
   console.log(`完成 ✓ 已寫入 ${path.relative(ROOT, OUT_FILE)}`);
-  console.log(`剩餘 ${formatEther(await pub.getBalance({ address: deployer.address }))} BOLT`);
+  console.log(`剩餘 ${formatEther(await pub.getBalance({ address: deployer.address }))} ${NETWORK.native.symbol}`);
 }
 
 function hexBytes(v: bigint): number[] {
