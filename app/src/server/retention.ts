@@ -14,7 +14,7 @@ import { read, update, type KycCase } from "./store";
  * 目前依據的核准案件、審核中的案件一律不動。
  */
 
-type Target = { account: string; caseId: string; why: "rejected" | "superseded"; age: number };
+type Target = { account: string; caseId: string; why: "rejected" | "superseded" | "closed"; age: number };
 
 export async function retentionTargets(now = Date.now()): Promise<Target[]> {
   const p = policy().retention;
@@ -24,6 +24,12 @@ export async function retentionTargets(now = Date.now()): Promise<Target[]> {
     const cases = rec.cases ?? [];
     const approved = cases.filter((c) => c.status === "approved").sort((a, b) => b.createdAt - a.createdAt);
     const current = approved[0];
+    // 帳號已終止且超過保存年限：清除所有案件的影像與人臉特徵
+    const closedAt = s.identities?.[account.toLowerCase()]?.closedAt;
+    if (closedAt && now - closedAt > p.closedAccountYears * 365 * 86400_000) {
+      for (const c of cases) if (!c.purgedAt) out.push({ account, caseId: c.id, why: "closed", age: now - closedAt });
+      continue;
+    }
     for (const c of cases) {
       if (c.purgedAt) continue;
       const decided = c.processedAt ?? c.createdAt;

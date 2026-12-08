@@ -88,10 +88,40 @@ export type Store = {
   anchorOutbox?: AnchorJob[];
   /** 已上鏈紀錄：同一筆可有多條鏈（換鏈時重新上傳） */
   anchorRecords?: AnchorRecord[];
+  /** 最後使用時間（帳號生命週期，server/accounts.ts）：帳戶（小寫）→ 毫秒 */
+  accountActivity?: Record<string, number>;
+  /** 久未使用帳號的刪除流程：帳戶（小寫）→ 目前狀態 */
+  accountDeletions?: Record<string, AccountDeletion>;
+  /** 聯絡 Email（已驗證）：帳戶（小寫）→ Email；用於重要通知 */
+  emails?: Record<string, { email: string; verifiedAt: number }>;
+  /** Email 驗證碼（只存雜湊，10 分鐘有效） */
+  emailCodes?: Record<string, { email: string; hash: string; exp: number; tries: number; sentAt: number[] }>;
+  /** 平台保留的代稱（管理者保留、或被管理者變更／移除的舊代稱）：代稱 → 保留者、時間、原因 */
+  reservedHandles?: Record<string, { by: string; at: number; reason: string }>;
+  /** 刪除流程的操作紀錄（預定、取消、刪除） */
+  accountDeletionLog?: Record<string, { account: string; action: string; by: string; at: number; note?: string }>;
   /** 管理後台人員（P3-A3）：每人一個帳號、以 Passkey 登入 */
   staff?: Record<string, Staff>;
   /** 人員邀請碼（只存 SHA-256；72 小時、一次性） */
   staffInvites?: Record<string, { name: string; roles: StaffRole[]; staffId?: string; by: string; exp: number; used: boolean }>;
+};
+
+export type AccountDeletion = {
+  status: "scheduled" | "cancelled" | "deleted";
+  scheduledAt: number;
+  scheduledBy: string;
+  /** 寬限期結束時間；之前使用者再次使用即自動取消 */
+  dueAt: number;
+  reason: string;
+  /** 預定刪除時的最後使用時間 */
+  lastActiveAt: number;
+  cancelledAt?: number;
+  cancelledBy?: string;
+  deletedAt?: number;
+  deletedBy?: string;
+  removed?: Record<string, number>;
+  /** 預定刪除時的 Email 通知結果（沒有登記 Email 時 sent＝false、reason＝no-email） */
+  notice?: { sent: boolean; reason?: string; at: number };
 };
 
 export type IdentityRecord = {
@@ -102,6 +132,10 @@ export type IdentityRecord = {
   createdAt: number;
   /** 建立方式：register＝以 Passkey 簽章在資料庫建立；chain＝由鏈上事件同步而來 */
   source: "register" | "chain";
+  /** 帳號已刪除（久未使用）：不能再登入；依法需保存的紀錄另行保留 */
+  closedAt?: number;
+  closedBy?: string;
+  closedReason?: string;
 };
 
 export type IdentityKey = {

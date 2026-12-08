@@ -64,6 +64,7 @@ export async function registerIdentity(p: {
     s.identities ??= {};
     s.identityKeys ??= {};
     const k = id.toLowerCase();
+    if (s.identities[k]?.closedAt) throw new Error("這把 Passkey 的身分已因長期未使用而刪除，請建立新的 Passkey");
     s.identities[k] ??= { id, rootKeyId: keyId, factoryKind: p.kind, createdAt: Date.now(), source: "register" };
     const keys = (s.identityKeys[k] ??= {});
     keys[keyId] ??= { qx: p.qx, qy: p.qy, rpIdHash: p.rpIdHash, keyClass: 1, credentialId: p.credentialId, label: p.label, addedAt: Date.now(), source: "register" };
@@ -78,6 +79,8 @@ export async function upsertKeyFromChain(account: Address, keyId: Hex, k: { qx: 
     const id = account.toLowerCase();
     s.identities ??= {};
     s.identityKeys ??= {};
+    // 已刪除的帳號：不再從鏈上補回金鑰（鏈上的錢包合約無法刪除）
+    if (s.identities[id]?.closedAt) return;
     if (!s.identities[id]) {
       const isRootV2 = identityIdFor("v2", k.qx, k.qy)?.toLowerCase() === id;
       const isRootLegacy = identityIdFor("legacy", k.qx, k.qy)?.toLowerCase() === id;

@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import { b64urlDecode, b64urlEncode, registerPasskey } from "@/lib/webauthn";
 import { Button, Notice, Panel, Spinner, errMsg, inputCls } from "./ui";
+import { ADMIN_SESSION_EVENT } from "./admin-nav";
 
 export async function adminCall<T>(url: string, body?: unknown): Promise<T> {
   const r = await fetch(url, body ? { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) } : undefined);
@@ -57,6 +58,8 @@ export function AdminLogin({ title, onDone }: { title: string; onDone: () => voi
     setErr(null);
     try {
       await fn();
+      // 通知管理後台外框（側邊選單）重新讀取登入的人員
+      window.dispatchEvent(new Event(ADMIN_SESSION_EVENT));
       onDone();
     } catch (e) {
       setErr(errMsg(e));

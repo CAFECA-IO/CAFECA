@@ -1,6 +1,6 @@
 import "server-only";
 import { createHash } from "crypto";
-import { promises as fs } from "fs";
+import { existsSync, promises as fs } from "fs";
 import path from "path";
 import { hashMessage, type Address, type Hex } from "viem";
 import { writeAudit } from "./audit";
@@ -16,8 +16,17 @@ import { SIGNATURE_ERROR, verifyAccountSignature } from "./passkey-auth";
  * 版本變更後，所有人都要重新同意才能繼續使用；實名驗證送件也要求已同意目前版本。
  */
 
-export const termsVersion = () => process.env.TERMS_VERSION ?? "draft-2026-09";
+const DEFAULT_VERSION = "2026-12";
 const dir = (v: string) => path.join(/*turbopackIgnore: true*/ process.cwd(), "content", "terms", v);
+
+/** 目前版本：TERMS_VERSION 指定的版本資料夾不存在時（例如已移除的草案），改用預設正式版 */
+export const termsVersion = () => {
+  const v = process.env.TERMS_VERSION?.trim();
+  if (!v || v === DEFAULT_VERSION) return DEFAULT_VERSION;
+  if (/^[A-Za-z0-9._-]+$/.test(v) && existsSync(path.join(dir(v), "terms.md"))) return v;
+  console.warn(`[terms] TERMS_VERSION=${v} 的條款不存在，改用 ${DEFAULT_VERSION}`);
+  return DEFAULT_VERSION;
+};
 
 export async function termsDocs(v = termsVersion()) {
   if (!/^[A-Za-z0-9._-]+$/.test(v)) throw new Error("TERMS_VERSION 格式錯誤");

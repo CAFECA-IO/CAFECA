@@ -9,7 +9,8 @@ type Res = {
     version: string;
     approved: boolean;
     disclosure: { amlBusinessDays: number; authorityBusinessDays: number; consentDays: number; packageDays: number };
-    retention: { supersededCaseDays: number; rejectedCaseDays: number; activeEvidence: string };
+    retention: { supersededCaseDays: number; rejectedCaseDays: number; closedAccountYears: number; activeEvidence: string };
+    account: { inactiveDays: number; graceDays: number };
   };
   terms: { version: string; hash: string; draft: boolean; accepted: number; everAccepted: number };
   pending: { account: string; caseId: string; why: string; days: number }[];
@@ -73,10 +74,20 @@ export default function PolicyPage() {
               <tbody className="[&_td]:py-1 [&_th]:w-72 [&_th]:py-1 [&_th]:font-normal [&_th]:text-ink-3">
                 <tr><th>未通過的案件（影像、影片、人臉特徵）</th><td>{p.retention.rejectedCaseDays} 天後清除</td></tr>
                 <tr><th>被新案件取代的舊案件</th><td>新案件核准 {p.retention.supersededCaseDays} 天後清除</td></tr>
-                <tr><th>目前有效的實名證據、調閱與稽核紀錄</th><td>{p.retention.activeEvidence}</td></tr>
+                <tr><th>目前有效的實名證據、調閱與稽核紀錄</th><td>使用服務期間保存</td></tr>
+                <tr><th>帳號終止後的實名證據（影像、影片、人臉特徵）</th><td>終止 {p.retention.closedAccountYears} 年後清除</td></tr>
               </tbody>
             </table>
             <p className="mt-2 text-xs text-ink-3">清除只刪影像、影片與人臉特徵，保留案件紀錄與檔案雜湊；每次清除都寫入稽核紀錄。排程每天執行一次。</p>
+          </Panel>
+          <Panel title="久未使用的帳號">
+            <table className="w-full text-left text-sm">
+              <tbody className="[&_td]:py-1 [&_th]:w-72 [&_th]:py-1 [&_th]:font-normal [&_th]:text-ink-3">
+                <tr><th>視為久未使用（ACCOUNT_INACTIVE_DAYS）</th><td>連續 {p.account.inactiveDays} 天未登入或使用</td></tr>
+                <tr><th>預定刪除後的寬限期（ACCOUNT_DELETION_GRACE_DAYS）</th><td>{p.account.graceDays} 天；期間內再次使用即自動取消</td></tr>
+              </tbody>
+            </table>
+            <p className="mt-2 text-xs text-ink-3">由管理者在「帳號管理」預定刪除並於寬限期滿後確認刪除，不會自動刪除；每一步都寫入稽核紀錄。</p>
           </Panel>
           <Panel title={`即將清除（${data!.pending.length}）`} action={<Button size="sm" variant="secondary" busy={busy} testId="policy-run" onClick={async () => { setBusy(true); setErr(null); try { const r = await adminCall<{ consentExpired: number; casesPurged: number }>("/api/admin/maintenance", {}); setMsg(`已執行：同意請求逾期 ${r.consentExpired} 件、清除案件 ${r.casesPurged} 件`); await load(); } catch (e) { setErr(errMsg(e)); } finally { setBusy(false); } }}>立即執行</Button>}>
             {data!.pending.length === 0 ? (
@@ -84,7 +95,7 @@ export default function PolicyPage() {
             ) : (
               <ul className="divide-y divide-line text-sm" data-testid="policy-pending">
                 {data!.pending.map((x) => (
-                  <li key={x.caseId} className="py-1.5">{short(x.account, 6)} · 案件 {x.caseId} · {x.why === "rejected" ? "未通過" : "已被取代"} · {x.days} 天</li>
+                  <li key={x.caseId} className="py-1.5">{short(x.account, 6)} · 案件 {x.caseId} · {x.why === "rejected" ? "未通過" : x.why === "closed" ? "帳號已終止" : "已被取代"} · {x.days} 天</li>
                 ))}
               </ul>
             )}

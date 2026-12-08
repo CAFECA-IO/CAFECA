@@ -173,6 +173,11 @@ export function InboxProvider({ children }: { children: ReactNode }) {
           patch(id, (r) => ({ ...r, call: e.call as InboxCall }));
         } else if (e.type === "call-ended") {
           patch(id, (r) => ({ ...r, call: r.call ? { ...r.call, active: false, participants: 0, joined: false } : null }));
+        } else if (e.type === "revoked") {
+          // 金鑰已撤銷或帳戶已刪除：不要重連，重新取得摘要（會回到「啟用聊天」）
+          source.close();
+          if (es === source) es = null;
+          retry(1000);
         } else if (e.type === "room-added") {
           refetchFor([(e.room as { room?: string } | undefined)?.room ?? ""]);
         } else if (e.type === "room-removed") {

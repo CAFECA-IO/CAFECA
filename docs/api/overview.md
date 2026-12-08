@@ -108,6 +108,7 @@
 | `/api/terms` | GET、POST | 登入 | [wallet](wallet.md#apiterms) |
 | `/api/limits/native` | GET、POST | 登入 | [wallet](wallet.md#apilimitsnative) |
 | `/api/me/disclosures` | GET、POST | 登入 | [wallet](wallet.md#apimedisclosures) |
+| `/api/me/email` | GET、POST | 登入 | [wallet](wallet.md#apimeemail-聯絡-email) |
 | `/api/drophere/link*`、`/api/rooms*`、`/api/inbox` | GET、POST | 登入 | [wallet](wallet.md#聊天) |
 | `/api/entity*` | GET、POST | 登入 | [wallet](wallet.md#法人帳戶) |
 | `/api/card/order`、`/api/issuer/card` | GET、POST | 登入 | [wallet](wallet.md#實體卡) |

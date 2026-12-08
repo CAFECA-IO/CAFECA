@@ -37,6 +37,15 @@ services:
       TERMS_VERSION: ${TERMS_VERSION:-}
       POLICY_VERSION: ${POLICY_VERSION:-}
       POLICY_APPROVED: ${POLICY_APPROVED:-}
+      # 久未使用的帳號（服務條款第六條）
+      ACCOUNT_INACTIVE_DAYS: ${ACCOUNT_INACTIVE_DAYS:-365}
+      ACCOUNT_DELETION_GRACE_DAYS: ${ACCOUNT_DELETION_GRACE_DAYS:-30}
+      # 聊天（DropHere CAFECA Room）；刪除帳號時以 DROPHERE_WEBHOOK_SECRET 簽章通知（與 DropHere 的 CAFECA_WEBHOOK_SECRET 相同）
+      DROPHERE_URL: ${DROPHERE_URL:-https://drophere.io}
+      DROPHERE_WEBHOOK_SECRET: ${DROPHERE_WEBHOOK_SECRET:-}
+      # 寄信：smtps://user:pass@host:465；未設定時正式環境無法登記 Email 與寄通知
+      SMTP_URL: ${SMTP_URL:-}
+      MAIL_FROM: ${MAIL_FROM:-CAFECA <no-reply@cafeca.io>}
     volumes:
       - app-data:/app/data
 

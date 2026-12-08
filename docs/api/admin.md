@@ -57,6 +57,41 @@
 
 ---
 
+## `/api/admin/overview` 總覽 — 任何角色
+
+`GET` → 依角色回傳：`accounts`（帳號總數、30 天內使用、7 天內新增、久未使用、預定刪除、已到期、已刪除；admin）、`kyc`（待人工複核、自動驗證中、法人待複核；kyc）、`disclosures`（等待當事人同意、待覆核、待放行；disclosure）、`staff`（admin）、`audit`（最近 8 筆；admin 或 audit）。沒有權限的區塊為 `null`。
+
+## `/api/admin/accounts` 帳號管理 — `admin`
+
+久未使用的帳號依服務條款第八條刪除：管理者預定刪除 → 寬限期（`ACCOUNT_DELETION_GRACE_DAYS`，預設 30 天）內使用者登入或使用 App 即自動取消 → 期滿後管理者逐一確認刪除。不會自動刪除。
+
+| 請求 | 說明 |
+| --- | --- |
+| `GET ?status=all\|active\|inactive\|scheduled\|deleted&q=&limit=` | `{ total, rows[], policy }`；`rows[]`：`id`、`handle`、`createdAt`、`lastActiveAt`、`lastActiveSource`（activity／created／device／terms／kyc）、`kyc`、`devices`、`chat`、`status`、`deletion` |
+| `GET ?id=<地址>` | 帳號詳情：裝置金鑰、實名案件、條款同意、聊天室、票券、刪除前需處理的事項（`blockers`）、刪除流程紀錄 |
+| `POST { action: "schedule", ids[], reason? }` | 預定刪除；只接受超過 `ACCOUNT_INACTIVE_DAYS`（預設 365 天）未使用的帳號，其餘列在 `skipped` |
+| `POST { action: "cancel", id, note? }` | 取消預定刪除 |
+| `POST { action: "delete", id, confirm }` | 寬限期滿、期間沒有使用紀錄時刪除；`confirm` 為地址最後 6 碼。法人帳戶的建立者或申請人須先人工處理 |
+| `POST { action: "terminate", id, basis, reason, confirm }` | 服務條款第九條：`basis` 為 `request`（本人申請）或 `violation`（違反條款或法令），不經寬限期，須填寫原因 |
+
+預定刪除時寄 Email 通知給已登記並驗證聯絡 Email 的使用者（`notified` 為寄出數）；沒有登記的使用者無法事先通知（條款第八條第 3 項）。刪除帳號時先以使用者的金鑰呼叫 DropHere `DELETE /api/v1/me`（沒有金鑰時以 `DROPHERE_WEBHOOK_SECRET` 簽章送出 account-deleted 通知），DropHere 失敗時中止並保留金鑰以便重試；最後一封通知寄出後刪除聯絡 Email。帳號終止 `RETENTION_CLOSED_ACCOUNT_YEARS`（預設 5）年後，每日保存期限作業清除實名影像與人臉特徵。
+
+## `/api/admin/handles` 代稱管理 — `admin`
+
+服務條款第三條第 3 項：變更或移除違反規範的代稱、平台保留與釋出。每一步都需要原因（`reason`），寫入稽核紀錄（`handle.admin.*`），並以聯絡 Email 通知當事人。
+
+| 請求 | 說明 |
+| --- | --- |
+| `GET ?q=<@代稱或地址>` | `{ result: { handle, account, info, current }, reserved[] }`；`info.state`：`active`、`retired`（使用者舊代稱或已刪除帳號）、`reserved`（平台保留）、`word`（系統保留字）、`free` |
+| `POST { action: "set", account, handle, reason }` | 變更使用者的代稱；舊代稱改由平台保留；不能直接拿走其他使用者的代稱；不計入使用者的 30 天限制 |
+| `POST { action: "remove", account, reason }` | 移除使用者的代稱，舊代稱改由平台保留 |
+| `POST { action: "reserve", handle, reason }` | 平台保留未被使用的代稱 |
+| `POST { action: "release", handle, reason }` | 釋出平台保留或使用者舊代稱的保留；使用中的代稱與系統保留字不能釋出 |
+
+刪除的效果：所有裝置金鑰失效（不能再登入，鏈上同步也不會恢復）；移除代稱對應（代稱保留不開放註冊）、個人檔案、票券、裝置配對、DropHere 金鑰；刪除自己建立的聊天室（含訊息與檔案），對方建立的聊天室以對方金鑰取消授權。保留：實名驗證、條款同意、資料調閱、稽核紀錄與身分紀錄（標記 `closedAt`）。每一步都寫入稽核紀錄（`account.deletion.schedule`、`account.deletion.cancel`、`account.delete`）。
+
+最後使用時間：登入時記錄，已登入時使用 App 每 6 小時最多記錄一次；沒有紀錄時以建立身分、新增裝置、同意條款、實名送件中最晚的時間推估。
+
 ## KYC 複核 — `kyc`
 
 | 端點 | 說明 |

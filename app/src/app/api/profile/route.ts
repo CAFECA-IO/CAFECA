@@ -1,5 +1,6 @@
 import { getAddress, isAddress } from "viem";
 import { handle, HttpError, requireSession } from "@/server/session";
+import { availableFor } from "@/server/handles";
 import { read, update, type Store } from "@/server/store";
 
 /**
@@ -12,10 +13,6 @@ import { read, update, type Store } from "@/server/store";
 const norm = (h: unknown) => (typeof h === "string" ? h.trim().replace(/^@+/, "").toLowerCase() : "");
 const valid = (h: string) => /^[a-z0-9_]{3,20}$/.test(h);
 export const HANDLE_CHANGE_COOLDOWN_MS = 30 * 86_400_000;
-
-function takenBy(s: Store, h: string): string | undefined {
-  return s.handles[h] ?? s.retiredHandles?.[h];
-}
 
 /** 下一次可以變更代稱的時間（毫秒；0＝現在就可以） */
 function nextChangeAt(s: Store, me: string): number {
@@ -35,8 +32,7 @@ export const POST = handle(async (req: Request) => {
   const result = await update((s) => {
     const cur = s.profiles[me]?.handle;
     if (cur === h) return { handle: h, changed: false };
-    const owner = takenBy(s, h);
-    if (owner && owner !== me) throw new HttpError(409, "此代稱已被使用");
+    if (!availableFor(s, h, me)) throw new HttpError(409, "此代稱已被使用或保留");
     if (cur) {
       const at = nextChangeAt(s, me);
       if (at) throw new HttpError(429, `代稱每 30 天只能變更一次，${new Date(at).toLocaleDateString("zh-TW")} 之後可以再變更`);
@@ -62,11 +58,10 @@ export const GET = handle(async (req: Request) => {
   if (url.searchParams.has("check")) {
     const me = await requireSession();
     const h = norm(url.searchParams.get("check"));
-    const owner = valid(h) ? takenBy(s, h) : undefined;
     return Response.json({
       handle: h,
       valid: valid(h),
-      available: valid(h) && (!owner || owner === me),
+      available: valid(h) && availableFor(s, h, me),
       current: s.profiles[me]?.handle ?? null,
       nextChangeAt: nextChangeAt(s, me),
     });

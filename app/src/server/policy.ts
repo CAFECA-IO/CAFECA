@@ -28,8 +28,16 @@ export function policy() {
       supersededCaseDays: n("RETENTION_SUPERSEDED_CASE_DAYS", 180),
       /** 未通過的案件：證件影像、臉部影片與人臉特徵保存天數 */
       rejectedCaseDays: n("RETENTION_REJECTED_CASE_DAYS", 180),
-      /** 有效的實名證據、調閱紀錄、稽核紀錄：目前不自動刪除（待法遵訂定帳戶關閉後的保存年限） */
-      activeEvidence: "不自動刪除",
+      /** 帳號終止後，實名證據（證件影像、臉部影片、人臉特徵）再保存幾年（隱私權告知第四點） */
+      closedAccountYears: n("RETENTION_CLOSED_ACCOUNT_YEARS", 5),
+      /** 有效的實名證據、調閱紀錄、稽核紀錄 */
+      activeEvidence: "使用服務期間保存；帳號終止後依 closedAccountYears 清除實名影像",
+    },
+    account: {
+      /** 超過幾天未使用視為久未使用（服務條款第八條） */
+      inactiveDays: n("ACCOUNT_INACTIVE_DAYS", 365),
+      /** 預定刪除後的寬限期：期間內使用者再次使用即自動取消 */
+      graceDays: n("ACCOUNT_DELETION_GRACE_DAYS", 30),
     },
   };
 }

@@ -263,6 +263,19 @@ BOLT（原生幣）轉帳額度。新版工廠開戶時就設好平台預設額�
 
 ---
 
+## `/api/me/email` 聯絡 Email
+
+選填；用於重要通知（帳號久未使用即將刪除、代稱被管理者變更）。寄信使用 `SMTP_URL`／`MAIL_FROM`；未設定時正式環境回 503。
+
+| 請求 | 說明 |
+| --- | --- |
+| `GET` | `{ email, verifiedAt, pending, configured }` |
+| `POST { action: "send", email }` | 寄出 6 位數驗證碼（10 分鐘有效；每 60 秒一次、每小時 5 次） |
+| `POST { action: "verify", code }` | 完成登記（最多嘗試 5 次） |
+| `POST { action: "remove" }` | 移除 |
+
+---
+
 ## 聊天
 
 聊天、視訊通話與檔案分享改用 DropHere 的 CAFECA Room（[串接規格](https://github.com/CAFECA-IO/SwarmStorage/blob/main/CAFECA.md)）。兩人一間房，房號為 `sha256("cafeca-chat:" + 排序後的小寫地址)` 前 16 個 hex；由開始聊天的一方建立並授權對方寫入。以下都需登入；未啟用時回 412 `DROPHERE_NOT_LINKED`。

@@ -178,14 +178,14 @@ export async function finishLink(me: Address, response: SignInResponse) {
     body: { name: "CAFECA App" },
   });
 
-  const old = (await read()).dropHere?.[key];
+  const old = await credsOf(key);
   await update((s) => {
     s.dropHere ??= {};
     s.dropHere[key] = { keyId: created.accessKeyId, secret: seal(created.secretAccessKey), linkedAt: Date.now() };
   });
-  // 舊金鑰撤銷（盡力而為；每個帳戶最多 10 把）
+  // 舊金鑰以自己撤銷（盡力而為；每個帳戶最多 10 把）
   if (old && old.keyId !== created.accessKeyId) {
-    await dh(`/api/v1/me/access-keys/${encodeURIComponent(old.keyId)}`, { method: "DELETE", origin: true, cookie }).catch(() => undefined);
+    await dh("/api/v1/me/access-keys/current", { method: "DELETE", bearer: old.token }).catch(() => undefined);
   }
   // DropHere 的 session 只用來建立金鑰，不保留
   await dh("/api/v1/auth/session", { method: "DELETE", origin: true, cookie }).catch(() => undefined);
@@ -474,4 +474,54 @@ export async function markRead(me: Address, roomId: string, seq: number) {
   await membership(me, roomId);
   if (!Number.isInteger(seq) || seq < 0) throw new HttpError(400, "參數錯誤");
   return withCreds(me, async (c) => (await dh<{ lastRead: number; unread: number; latestSeq: number }>(`/api/v1/room/${roomId}/chat/read`, { bearer: c.token, body: { seq } })).payload);
+}
+
+// ───────────────────────── 帳號刪除 ─────────────────────────
+
+export type DropHereDeletion =
+  | { via: "key"; result: Record<string, unknown> | null }
+  | { via: "webhook"; result: Record<string, unknown> | null }
+  | { via: "none"; reason: string };
+
+/**
+ * 刪除帳號時同步刪除 DropHere 帳戶（CAFECA.md「刪除帳戶與撤銷金鑰」）：
+ * 1. 有金鑰：以這個帳戶的金鑰呼叫 DELETE /api/v1/me；200 或 401（金鑰早已失效）才算完成
+ * 2. 沒有金鑰：以 DROPHERE_WEBHOOK_SECRET 簽章送出 account-deleted 通知
+ * 逾時或 5xx 時丟出錯誤，呼叫端不要刪除自己保管的金鑰（先刪掉金鑰就無法再撤銷），稍後重試。
+ * DropHere 會撤銷金鑰與 token、刪除他的 CAFECA Room（含訊息與檔案）、把他從別人的房間授權移除。
+ */
+export async function deleteDropHereAccount(account: Address): Promise<DropHereDeletion> {
+  const confirm = lc(account);
+  const c = await credsOf(account);
+  if (c) {
+    try {
+      const { payload } = await dh<Record<string, unknown>>("/api/v1/me", { method: "DELETE", bearer: c.token, body: { confirm } });
+      return { via: "key", result: payload };
+    } catch (e) {
+      if (e instanceof DropHereError && e.status === 401) {
+        // 金鑰已失效（例如在 DropHere 網站撤銷）：改用平台通知確保帳戶也刪除
+      } else {
+        throw new HttpError(502, `DropHere 帳戶刪除失敗，請稍後重試（${(e as Error).message}）`);
+      }
+    }
+  }
+  const secret = process.env.DROPHERE_WEBHOOK_SECRET?.trim();
+  if (!secret) return { via: "none", reason: c ? "金鑰已失效，且未設定 DROPHERE_WEBHOOK_SECRET" : "沒有啟用聊天，且未設定 DROPHERE_WEBHOOK_SECRET" };
+  const body = JSON.stringify({ account: confirm });
+  const ts = String(Math.floor(Date.now() / 1000));
+  const sig = "sha256=" + createHmac("sha256", secret).update(`${ts}.${body}`).digest("hex");
+  let res: Response;
+  try {
+    res = await fetch(`${DROPHERE}/api/v1/integrations/cafeca/account-deleted`, {
+      method: "POST",
+      headers: { "content-type": "application/json", "x-cafeca-timestamp": ts, "x-cafeca-signature": sig },
+      body,
+      cache: "no-store",
+    });
+  } catch {
+    throw new HttpError(502, "無法連線到 DropHere，請稍後重試");
+  }
+  const j = (await res.json().catch(() => null)) as { success?: boolean; payload?: Record<string, unknown>; message?: string } | null;
+  if (!res.ok || !j?.success) throw new HttpError(502, `DropHere 帳戶刪除通知失敗（${j?.message ?? res.status}），請稍後重試`);
+  return { via: "webhook", result: j.payload ?? null };
 }

@@ -10,7 +10,13 @@ function key() {
   return new TextEncoder().encode(env.sessionSecret());
 }
 
+const CLOSED_MESSAGE = "這個帳號已因長期未使用而刪除。如需繼續使用，請以新的 Passkey 建立數位身分。";
+
 export async function createSession(address: Address) {
+  // 以動態載入避免循環相依（accounts → drophere → session）
+  const accounts = await import("./accounts");
+  if (await accounts.isClosed(address)) throw new HttpError(403, CLOSED_MESSAGE);
+  await accounts.touchActivity(address, true);
   const token = await new SignJWT({ addr: getAddress(address) })
     .setProtectedHeader({ alg: "HS256" })
     .setIssuedAt()
@@ -38,6 +44,9 @@ export async function getSession(): Promise<Address | null> {
 export async function requireSession(): Promise<Address> {
   const a = await getSession();
   if (!a) throw new HttpError(401, "請先登入");
+  const accounts = await import("./accounts");
+  if (await accounts.isClosed(a)) throw new HttpError(401, CLOSED_MESSAGE);
+  await accounts.touchActivity(a);
   return a;
 }
 

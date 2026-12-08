@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import type { ReactNode } from "react";
 import { AppShell } from "@/components/app-shell";
+import { EmailPanel } from "@/components/email-panel";
 import { HandlePanel } from "@/components/handle-panel";
 import { useWallet } from "@/components/wallet-provider";
 import { Badge, Button, short } from "@/components/ui";
@@ -31,6 +32,7 @@ function SettingsBody() {
   return (
     <>
       <HandlePanel />
+      <EmailPanel />
 
       <Group title="身分">
         <Item href="/kyc" title="實名驗證" desc="證件＋臉部影像，啟用平台備援金鑰" right={chain.level >= 2 ? <Badge tone="ok">L2</Badge> : <Badge>未完成</Badge>} />
