@@ -411,3 +411,67 @@ export async function fileUrl(me: Address, roomId: string, key: string, download
   const disposition = `${download ? "attachment" : "inline"}; filename*=UTF-8''${encodeURIComponent(name)}`;
   return withCreds(me, async (c) => presign(c, "GET", `/${roomId}/${key}`, 3600, [["response-content-disposition", disposition]]));
 }
+
+// ───────────────────────── 收件匣（帳戶層級：未讀數、來電、即時推送） ─────────────────────────
+
+type DhCall = {
+  active: boolean;
+  participants: number;
+  startedAt: number | null;
+  startedBy: { identity: string; name: string; me: boolean } | null;
+  joined: boolean;
+} | null;
+
+type DhRoomSummary = {
+  room: string;
+  latestSeq: number;
+  lastRead: number;
+  unread: number;
+  lastMessage: { seq: number; nickname: string; text: string; sentAt: number; location: boolean } | null;
+  call: DhCall;
+};
+
+/**
+ * 我的聊天室摘要：DropHere 帳戶層級的摘要，只保留 CAFECA 的聊天室（同一個帳戶在 DropHere 網站上的其他房間不列出），
+ * 並附上對方的地址與代稱。瀏覽器以 streamUrl（一小時有效的 streamToken）直接連 DropHere 的事件串流。
+ */
+export async function inboxSummary(me: Address) {
+  if (!(await isLinked(me))) return { linked: false as const };
+  const payload = await withCreds(me, async (c) => {
+    const { payload } = await dh<{ rooms: DhRoomSummary[]; streamToken: string; streamTokenExpiresAt: number }>("/api/v1/me/rooms/summary", { bearer: c.token });
+    return payload;
+  });
+  const s = await read();
+  const key = getAddress(me);
+  const rooms = payload.rooms
+    .map((r) => {
+      const rec = s.dropHereRooms?.[r.room];
+      if (!rec || !rec.members.includes(key)) return null;
+      const peer = getAddress(rec.members.find((m) => m !== key) ?? key);
+      return {
+        id: r.room,
+        peer,
+        handle: s.profiles[peer]?.handle ?? null,
+        latestSeq: r.latestSeq,
+        lastRead: r.lastRead,
+        unread: r.unread,
+        lastMessage: r.lastMessage,
+        call: r.call,
+      };
+    })
+    .filter((r): r is NonNullable<typeof r> => !!r);
+  return {
+    linked: true as const,
+    rooms,
+    unread: rooms.reduce((n, r) => n + r.unread, 0),
+    streamUrl: `${DROPHERE}/api/v1/me/rooms/events?token=${encodeURIComponent(payload.streamToken)}`,
+    streamExpiresAt: payload.streamTokenExpiresAt,
+  };
+}
+
+/** 記錄讀到哪一則（只會往後移動；同帳戶的其他裝置會收到 read 事件） */
+export async function markRead(me: Address, roomId: string, seq: number) {
+  await membership(me, roomId);
+  if (!Number.isInteger(seq) || seq < 0) throw new HttpError(400, "參數錯誤");
+  return withCreds(me, async (c) => (await dh<{ lastRead: number; unread: number; latestSeq: number }>(`/api/v1/room/${roomId}/chat/read`, { bearer: c.token, body: { seq } })).payload);
+}

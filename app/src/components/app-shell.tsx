@@ -5,6 +5,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { useEffect, type ReactNode } from "react";
 import { DEPLOYMENT, NETWORK } from "@/lib/config";
 import { useWallet } from "./wallet-provider";
+import { useInbox } from "./inbox-provider";
 import { CafecaTile } from "./cafeca-logo";
 import { TermsGate } from "./terms-gate";
 import { PasskeyIcon, ScanIcon } from "./icons";
@@ -35,6 +36,7 @@ export function AppShell({ children, title, requireSession = true, hideNav = fal
   const router = useRouter();
   const path = usePathname();
   const toast = useToast();
+  const { unread } = useInbox();
   useAppTheme();
 
   useEffect(() => {
@@ -126,7 +128,7 @@ export function AppShell({ children, title, requireSession = true, hideNav = fal
         <div aria-hidden className="pointer-events-none absolute inset-x-0 bottom-full h-8 backdrop-blur-md [mask-image:linear-gradient(to_top,black,transparent)]" />
         <div className="relative grid grid-cols-5 items-end pb-[env(safe-area-inset-bottom)] backdrop-blur-md">
           {LEFT.map((t) => (
-            <NavTab key={t.href} tab={t} active={isActive(t, path)} />
+            <NavTab key={t.href} tab={t} active={isActive(t, path)} badge={t.href === "/chat" ? unread : 0} />
           ))}
           <div className="flex justify-center">
             <Link
@@ -141,7 +143,7 @@ export function AppShell({ children, title, requireSession = true, hideNav = fal
             </Link>
           </div>
           {RIGHT.map((t) => (
-            <NavTab key={t.href} tab={t} active={isActive(t, path)} />
+            <NavTab key={t.href} tab={t} active={isActive(t, path)} badge={t.href === "/chat" ? unread : 0} />
           ))}
         </div>
       </nav>
@@ -151,12 +153,23 @@ export function AppShell({ children, title, requireSession = true, hideNav = fal
   );
 }
 
-function NavTab({ tab, active }: { tab: Tab; active: boolean }) {
+function NavTab({ tab, active, badge = 0 }: { tab: Tab; active: boolean; badge?: number }) {
   return (
-    <Link href={tab.href} className={cx("flex flex-col items-center gap-0.5 py-3 text-[11px]", active ? "text-brand" : "text-ink-3 hover:text-ink-2")}>
-      <svg viewBox="0 0 24 24" className="size-6" fill="none" stroke="currentColor" strokeWidth={active ? 2 : 1.6} strokeLinejoin="round" strokeLinecap="round" aria-hidden>
-        <path d={tab.icon} />
-      </svg>
+    <Link
+      href={tab.href}
+      aria-label={badge ? `${tab.label}（${badge} 則未讀）` : undefined}
+      className={cx("flex flex-col items-center gap-0.5 py-3 text-[11px]", active ? "text-brand" : "text-ink-3 hover:text-ink-2")}
+    >
+      <span className="relative">
+        <svg viewBox="0 0 24 24" className="size-6" fill="none" stroke="currentColor" strokeWidth={active ? 2 : 1.6} strokeLinejoin="round" strokeLinecap="round" aria-hidden>
+          <path d={tab.icon} />
+        </svg>
+        {badge > 0 && (
+          <span className="absolute -right-2.5 -top-1.5 grid h-[18px] min-w-[18px] place-items-center rounded-full bg-danger px-1 text-[10px] font-semibold leading-none text-white" data-testid="nav-unread">
+            {badge > 99 ? "99+" : badge}
+          </span>
+        )}
+      </span>
       {tab.label}
     </Link>
   );

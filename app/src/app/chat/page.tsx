@@ -1,13 +1,14 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import { getAddress, isAddress, type Address } from "viem";
 import { api } from "@/lib/client";
 import { linkDropHere } from "@/lib/drophere-link";
 import { AppShell } from "@/components/app-shell";
-import { CallView, IncomingCall, PhoneIcon } from "@/components/call-view";
+import { CallView, PhoneIcon } from "@/components/call-view";
+import { preview, useInbox } from "@/components/inbox-provider";
 import { useWallet } from "@/components/wallet-provider";
-import { Button, cx, inputCls, Notice, Panel, Spinner, errMsg, short, useToast } from "@/components/ui";
+import { Button, cx, Notice, Panel, Spinner, errMsg, short, useToast } from "@/components/ui";
 import { AddressInput } from "@/components/address-input";
 
 /**
@@ -79,6 +80,14 @@ function ChatBody({ room, setRoom }: { room: RoomItem | null; setRoom: (r: RoomI
   const [rooms, setRooms] = useState<RoomItem[] | null>(null);
   const [newPeer, setNewPeer] = useState("");
   const [busy, setBusy] = useState(false);
+  const inbox = useInbox();
+  /** 從來電畫面接聽：開啟該聊天室並加入通話 */
+  const [pendingCall, setPendingCall] = useState<{ roomId: string; at: number } | null>(null);
+  const [notifyPerm, setNotifyPerm] = useState<NotificationPermission | "unsupported">("unsupported");
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setNotifyPerm(typeof Notification === "undefined" ? "unsupported" : Notification.permission);
+  }, []);
 
   const loadRooms = useCallback(async () => {
     try {
@@ -104,6 +113,14 @@ function ChatBody({ room, setRoom }: { room: RoomItem | null; setRoom: (r: RoomI
     if (linked) loadRooms();
   }, [linked, loadRooms]);
 
+  // 對方剛建立的聊天室（收件匣先收到）：重新讀取清單
+  const known = useMemo(() => new Set((rooms ?? []).map((r) => r.id)), [rooms]);
+  const hasNew = !!rooms && inbox.rooms.some((r) => !known.has(r.id));
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    if (hasNew) loadRooms();
+  }, [hasNew, loadRooms]);
+
   // 進入聊天室時加一筆瀏覽紀錄，讓返回鍵回到清單
   const open = useCallback(
     (r: RoomItem) => {
@@ -117,6 +134,21 @@ function ChatBody({ room, setRoom }: { room: RoomItem | null; setRoom: (r: RoomI
     window.addEventListener("popstate", onPop);
     return () => window.removeEventListener("popstate", onPop);
   }, [setRoom]);
+  // 接聽來電：開啟那間聊天室（已開著時直接加入通話）
+  const { answer, clearAnswer } = inbox;
+  useEffect(() => {
+    if (!answer) return;
+    const r = rooms?.find((x) => x.id === answer.roomId) ?? (() => {
+      const x = inbox.rooms.find((y) => y.id === answer.roomId);
+      return x ? { id: x.id, peer: x.peer, handle: x.handle, peerLinked: true, lastAt: Date.now() } : null;
+    })();
+    if (!r) return;
+    clearAnswer();
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setPendingCall(answer);
+    if (room?.id !== r.id) open(r);
+  }, [answer, clearAnswer, rooms, inbox.rooms, room?.id, open]);
+
   const back = () => {
     if (window.history.state?.chatRoom) window.history.back();
     else setRoom(null);
@@ -128,6 +160,7 @@ function ChatBody({ room, setRoom }: { room: RoomItem | null; setRoom: (r: RoomI
     try {
       await linkDropHere(wallet!, handle ?? null);
       setLinked(true);
+      inbox.refresh();
       toast("聊天已啟用", "ok");
     } catch (e) {
       toast(errMsg(e), "danger");
@@ -166,7 +199,26 @@ function ChatBody({ room, setRoom }: { room: RoomItem | null; setRoom: (r: RoomI
     );
   }
 
-  if (room) return <RoomView room={room} onBack={back} onUnlinked={() => { setRoom(null); setLinked(false); }} />;
+  if (room)
+    return (
+      <RoomView
+        room={room}
+        autoAnswer={pendingCall?.roomId === room.id ? pendingCall.at : null}
+        onBack={back}
+        onUnlinked={() => { setRoom(null); setLinked(false); }}
+      />
+    );
+
+  const info = new Map(inbox.rooms.map((r) => [r.id, r]));
+  const sorted = [...(rooms ?? [])].sort((a, b) => {
+    const x = info.get(a.id);
+    const y = info.get(b.id);
+    return Number(!!y?.call?.active) - Number(!!x?.call?.active) || Math.max(y?.lastMessage?.sentAt ?? 0, b.lastAt) - Math.max(x?.lastMessage?.sentAt ?? 0, a.lastAt);
+  });
+  const fmtTime = (t: number) =>
+    new Date(t).toDateString() === new Date().toDateString()
+      ? new Date(t).toLocaleTimeString("zh-TW", { hour: "2-digit", minute: "2-digit" })
+      : new Date(t).toLocaleDateString("zh-TW", { month: "numeric", day: "numeric" });
 
   return (
     <>
@@ -175,6 +227,15 @@ function ChatBody({ room, setRoom }: { room: RoomItem | null; setRoom: (r: RoomI
         <Button variant="secondary" onClick={start} disabled={!newPeer} busy={busy}>開始</Button>
       </div>
 
+      {notifyPerm === "default" && (
+        <button
+          className="w-full rounded-xl border border-line px-3 py-2 text-left text-sm text-ink-2 hover:bg-surface-2"
+          onClick={async () => setNotifyPerm(await Notification.requestPermission())}
+        >
+          🔔 開啟通知：網頁在背景時也能收到來電與新訊息提醒
+        </button>
+      )}
+
       <Panel>
         {rooms === null ? (
           <div className="flex justify-center py-4"><Spinner className="size-5 text-brand" /></div>
@@ -182,19 +243,35 @@ function ChatBody({ room, setRoom }: { room: RoomItem | null; setRoom: (r: RoomI
           <p className="text-sm text-ink-3">還沒有對話</p>
         ) : (
           <ul className="divide-y divide-line">
-            {rooms.map((r) => (
-              <li key={r.id}>
-                <button className="flex w-full items-center gap-3 py-3 text-left" onClick={() => open(r)} data-testid="chat-room">
-                  <Avatar address={r.peer} handle={r.handle} />
-                  <div className="min-w-0 flex-1">
-                    <div className="font-medium">{displayName({ address: r.peer, handle: r.handle })}</div>
-                    <div className="truncate text-sm text-ink-3">
-                      {r.peerLinked ? new Date(r.lastAt).toLocaleString("zh-TW", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" }) : "對方尚未啟用聊天"}
+            {sorted.map((r) => {
+              const x = info.get(r.id);
+              const unread = x?.unread ?? 0;
+              const calling = !!x?.call?.active;
+              const last = x?.lastMessage;
+              return (
+                <li key={r.id}>
+                  <button className="flex w-full min-w-0 items-center gap-3 py-3 text-left" onClick={() => open(r)} data-testid="chat-room">
+                    <Avatar address={r.peer} handle={r.handle} />
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-baseline gap-2">
+                        <span className={cx("min-w-0 flex-1 truncate", unread ? "font-semibold" : "font-medium")}>{displayName({ address: r.peer, handle: r.handle })}</span>
+                        {last && <span className="shrink-0 text-[11px] text-ink-3">{fmtTime(last.sentAt)}</span>}
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <span className={cx("min-w-0 flex-1 truncate text-sm", calling ? "text-ok" : unread ? "text-ink" : "text-ink-3")}>
+                          {calling ? "📞 通話中" : last ? preview(last.text, last.location) : r.peerLinked ? "還沒有訊息" : "對方尚未啟用聊天"}
+                        </span>
+                        {unread > 0 && (
+                          <span className="grid h-5 min-w-5 shrink-0 place-items-center rounded-full bg-brand px-1.5 text-[11px] font-semibold text-white" data-testid="room-unread">
+                            {unread > 99 ? "99+" : unread}
+                          </span>
+                        )}
+                      </div>
                     </div>
-                  </div>
-                </button>
-              </li>
-            ))}
+                  </button>
+                </li>
+              );
+            })}
           </ul>
         )}
       </Panel>
@@ -229,8 +306,9 @@ const ICON = {
 
 // ───────────────────────── 聊天室 ─────────────────────────
 
-function RoomView({ room, onBack, onUnlinked }: { room: RoomItem; onBack: () => void; onUnlinked: () => void }) {
+function RoomView({ room, autoAnswer, onBack, onUnlinked }: { room: RoomItem; autoAnswer: number | null; onBack: () => void; onUnlinked: () => void }) {
   const toast = useToast();
+  const inbox = useInbox();
   const [joined, setJoined] = useState<Joined | null>(null);
   const [msgs, setMsgs] = useState<Msg[]>([]);
   const [hasMore, setHasMore] = useState(false);
@@ -239,10 +317,9 @@ function RoomView({ room, onBack, onUnlinked }: { room: RoomItem; onBack: () => 
   const [callCount, setCallCount] = useState(0);
   /** 通話：outgoing＝我撥出（等待接聽）；incoming＝我接聽來電 */
   const [call, setCall] = useState<"outgoing" | "incoming" | null>(null);
-  /** 拒絕來電後不再提示，直到這通通話結束（人數回到 0） */
-  const [declined, setDeclined] = useState(false);
   const [viewing, setViewing] = useState<{ key: string; name: string } | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [composerH, setComposerH] = useState(64);
   const lastSeq = useRef<number | null>(null);
   const tokenRef = useRef<string>("");
   const bottom = useRef<HTMLDivElement>(null);
@@ -301,7 +378,6 @@ function RoomView({ room, onBack, onUnlinked }: { room: RoomItem; onBack: () => 
           } else if (e.type === "call") {
             const n = Number(e.participants) || 0;
             setCallCount(n);
-            if (n === 0) setDeclined(false);
           } else if (e.type === "resync") {
             loadFiles();
           } else if (e.type === "expired" || e.type === "error") {
@@ -337,8 +413,31 @@ function RoomView({ room, onBack, onUnlinked }: { room: RoomItem; onBack: () => 
   }, [loadFiles]);
 
   useEffect(() => {
-    if (tab === "chat" && stick.current) bottom.current?.scrollIntoView({ behavior: "smooth" });
-  }, [msgs.length, tab]);
+    if (tab === "chat" && stick.current) bottom.current?.scrollIntoView({ behavior: "smooth", block: "end" });
+  }, [msgs.length, tab, composerH]);
+
+  // 收件匣：這間房開著（通話中時不再顯示來電）
+  const { setActive, markRead } = inbox;
+  useEffect(() => {
+    setActive(room.id, !!call);
+    return () => setActive(null, false);
+  }, [room.id, call, setActive]);
+
+  // 從來電畫面接聽
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    if (autoAnswer) setCall("incoming");
+  }, [autoAnswer]);
+
+  // 已讀：聊天分頁在前景時，讀到最新一則
+  const latest = msgs.length ? msgs[msgs.length - 1].seq : 0;
+  useEffect(() => {
+    if (!latest || tab !== "chat") return;
+    const mark = () => document.visibilityState === "visible" && markRead(room.id, latest);
+    mark();
+    document.addEventListener("visibilitychange", mark);
+    return () => document.removeEventListener("visibilitychange", mark);
+  }, [latest, tab, room.id, markRead]);
 
   const loadOlder = async () => {
     if (!msgs.length) return;
@@ -458,12 +557,15 @@ function RoomView({ room, onBack, onUnlinked }: { room: RoomItem; onBack: () => 
         <FilesTab files={files} nameOf={nameOfAddress} onOpen={(f) => setViewing({ key: f.key, name: f.name })} roomId={room.id} onError={fail} />
       )}
 
-      {!notice && <Composer roomId={room.id} ready={!!joined} post={post} onUploaded={loadFiles} onError={fail} />}
+      {!notice && (
+        <>
+          {/* 輸入列固定在畫面底部，這裡保留同樣高度，最後一則訊息不會被擋住 */}
+          <div aria-hidden className="shrink-0" style={{ height: composerH }} />
+          <Composer roomId={room.id} ready={!!joined} post={post} onUploaded={loadFiles} onError={fail} onHeight={setComposerH} />
+        </>
+      )}
 
       {viewing && <FileViewer roomId={room.id} file={viewing} onClose={() => setViewing(null)} onError={fail} />}
-      {joined && !call && callCount > 0 && !declined && (
-        <IncomingCall peer={callPeer} onAccept={() => setCall("incoming")} onDecline={() => setDeclined(true)} />
-      )}
       {call && joined && (
         <CallView
           outgoing={call === "outgoing"}
@@ -474,10 +576,7 @@ function RoomView({ room, onBack, onUnlinked }: { room: RoomItem; onBack: () => 
             if (!r.ok || !j.url || !j.token) throw new Error(j.error ?? "無法加入通話");
             return { url: j.url, token: j.token };
           }}
-          onClose={() => {
-            setCall(null);
-            setDeclined(true);
-          }}
+          onClose={() => setCall(null)}
         />
       )}
     </div>
@@ -500,15 +599,46 @@ function Composer({
   post,
   onUploaded,
   onError,
+  onHeight,
 }: {
   roomId: string;
   ready: boolean;
   post: (body: Record<string, unknown>) => Promise<void>;
   onUploaded: () => void;
   onError: (e: unknown) => void;
+  /** 輸入列高度改變時回報（輸入多行文字、開啟選單） */
+  onHeight: (h: number) => void;
 }) {
   const toast = useToast();
   const [text, setText] = useState("");
+  const bar = useRef<HTMLDivElement>(null);
+  const area = useRef<HTMLTextAreaElement>(null);
+  const keyboard = useKeyboardInset();
+
+  // 回報高度給聊天室保留空間
+  useEffect(() => {
+    const el = bar.current;
+    if (!el) return;
+    const ro = new ResizeObserver(() => onHeight(el.offsetHeight));
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [onHeight]);
+
+  // 輸入框隨內容自動長高（上限由 CSS max-height 決定，超過時在框內捲動）
+  useEffect(() => {
+    const el = area.current;
+    if (!el) return;
+    el.style.height = "auto";
+    el.style.height = `${el.scrollHeight}px`;
+  }, [text]);
+
+  const onKey = (e: ReactKeyboardEvent<HTMLTextAreaElement>) => {
+    if (e.key !== "Enter" || e.shiftKey || e.nativeEvent.isComposing) return;
+    // 觸控裝置的 Enter 是換行，以紙飛機按鈕送出；有實體鍵盤時 Enter 送出、Shift+Enter 換行
+    if (window.matchMedia("(pointer: coarse)").matches) return;
+    e.preventDefault();
+    send();
+  };
   const [menu, setMenu] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
   const [loc, setLoc] = useState<Loc | null>(null);
@@ -587,8 +717,15 @@ function Composer({
     else pickLocation();
   };
 
+  const canSend = ready && busy !== "file" && (loc ? true : !!text.trim());
+
   return (
-    <div className="sticky bottom-[max(env(safe-area-inset-bottom),12px)] mt-3 space-y-2 rounded-2xl border border-line bg-surface p-2">
+    <div
+      ref={bar}
+      className="fixed inset-x-0 z-40 mx-auto max-w-md space-y-2 border-t border-line bg-surface/85 px-3 pt-2 backdrop-blur-xl"
+      style={{ bottom: keyboard, paddingBottom: keyboard ? 8 : "max(env(safe-area-inset-bottom), 8px)" }}
+      data-testid="chat-composer"
+    >
       {menu && (
         <div className="grid grid-cols-3 gap-1 pb-1" data-testid="chat-menu" role="menu">
           {(
@@ -623,9 +760,9 @@ function Composer({
           <button className="text-xs text-ink-3 underline" onClick={() => setLoc(null)}>取消</button>
         </div>
       )}
-      <div className="flex gap-2">
+      <div className="flex items-end gap-2">
         <button
-          className={cx("grid size-11 shrink-0 place-items-center rounded-xl border transition-transform", menu ? "rotate-45 border-brand bg-brand-bg text-brand" : "border-line text-ink-2")}
+          className={cx("grid size-11 shrink-0 place-items-center rounded-full border transition-transform", menu ? "rotate-45 border-brand bg-brand-bg text-brand" : "border-line text-ink-2")}
           onClick={() => setMenu(!menu)}
           aria-label="更多功能"
           aria-expanded={menu}
@@ -634,20 +771,56 @@ function Composer({
         >
           <Icon d="M12 5v14M5 12h14" />
         </button>
-        <input
-          className={inputCls}
+        <textarea
+          ref={area}
+          rows={1}
+          className="block max-h-[45dvh] min-h-11 w-full resize-none overflow-y-auto rounded-[22px] border border-line bg-surface-2 px-4 py-[10px] text-[15px] leading-6 outline-none placeholder:text-ink-3 focus:border-brand"
           value={text}
           maxLength={1000}
           onChange={(e) => setText(e.target.value)}
-          onKeyDown={(e) => e.key === "Enter" && !e.nativeEvent.isComposing && send()}
+          onKeyDown={onKey}
           placeholder={loc ? "附註（選填）" : "輸入訊息"}
+          enterKeyHint="enter"
+          data-testid="chat-input"
         />
-        <Button onClick={send} busy={busy === "send"} disabled={!ready || busy === "file" || (loc ? false : !text.trim())} testId="chat-send">
-          送出
-        </Button>
+        <button
+          className={cx("grid size-11 shrink-0 place-items-center rounded-full text-white transition active:scale-95", canSend ? "brand-gradient" : "bg-surface-2 text-ink-3")}
+          onClick={send}
+          disabled={!canSend || busy === "send"}
+          aria-label="送出"
+          title="送出"
+          data-testid="chat-send"
+        >
+          {busy === "send" ? (
+            <Spinner className="size-5" />
+          ) : (
+            <svg viewBox="0 0 24 24" className="size-5 -translate-x-px translate-y-px" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+              <path d="M21.5 2.5L10.5 13.5M21.5 2.5l-7 19-4-8-8-4z" />
+            </svg>
+          )}
+        </button>
       </div>
+      {text.length > 900 && <div className="px-1 text-right text-[11px] text-ink-3">{text.length} / 1000</div>}
     </div>
   );
+}
+
+/** 螢幕鍵盤遮住的高度（iOS Safari 的 fixed 元素不會隨鍵盤上移，以 visualViewport 計算） */
+function useKeyboardInset() {
+  const [inset, setInset] = useState(0);
+  useEffect(() => {
+    const vv = window.visualViewport;
+    if (!vv) return;
+    const update = () => setInset(Math.max(0, Math.round(window.innerHeight - vv.height - vv.offsetTop)));
+    vv.addEventListener("resize", update);
+    vv.addEventListener("scroll", update);
+    update();
+    return () => {
+      vv.removeEventListener("resize", update);
+      vv.removeEventListener("scroll", update);
+    };
+  }, []);
+  return inset;
 }
 
 // ───────────────────────── 檔案 ─────────────────────────

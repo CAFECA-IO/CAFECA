@@ -272,6 +272,8 @@ BOLT（原生幣）轉帳額度。新版工廠開戶時就設好平台預設額�
 | `GET /api/drophere/link` | `{ linked }`：是否已啟用聊天 |
 | `POST /api/drophere/link` | 向 DropHere 取得 nonce，回傳要簽署的 SignIn 訊息內容 `{ domain, uri, nonce, issuedAt, expiresAt }` |
 | `POST /api/drophere/link/complete` | 主體為錢包簽好的 `SignInResponse`；伺服器代為登入 DropHere、建立存取金鑰並加密保存（`DROPHERE_URL`，預設 `https://drophere.io`） |
+| `GET /api/inbox` | 收件匣摘要（DropHere 帳戶層級 API，只列 CAFECA 聊天室）：`{ linked, rooms[], unread, streamUrl, streamExpiresAt }`；`rooms[]` 含 `peer`、`handle`、`latestSeq`、`lastRead`、`unread`、`lastMessage`、`call`。瀏覽器以 `streamUrl`（一小時有效）直接連 DropHere 的事件串流 |
+| `POST /api/rooms/:id/read` | `{ seq }`：記錄讀到哪一則（存在 DropHere，換裝置同步） |
 | `GET /api/rooms` | `{ rooms[] }`：`id`、`peer`、`handle`、`peerLinked`、`lastAt` |
 | `POST /api/rooms` | `{ peer }` → `{ id }`：開啟或建立與對方的聊天室 |
 | `POST /api/rooms/:id/join` | 以自己的金鑰加入聊天：`{ token, expiresAt, me, peer, people, call }`；`people` 為房內代號 → `{ address, handle }` |
