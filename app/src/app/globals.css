@@ -200,3 +200,31 @@ html.app-dark .btn-primary {
     font-size: 16px;
   }
 }
+
+/* ───────── 聊天室插畫（components/room-art.tsx）：座頭鯨與海洋 ───────── */
+.whale-swim { animation: whale-swim 4s ease-in-out infinite; }
+.whale-tail { animation: whale-tail 2s ease-in-out infinite; transform-box: fill-box; transform-origin: 0% 50%; }
+.whale-bob { animation: whale-bob 4s ease-in-out infinite; }
+.whale-fin { animation: whale-wave 2.2s ease-in-out infinite; transform-origin: 196px 160px; }
+.whale-blink { animation: whale-blink 5s infinite; transform-box: fill-box; transform-origin: center; }
+.whale-bubble { animation: whale-rise 3s ease-in infinite; opacity: 0; }
+.whale-say { animation: whale-say 3s ease-out infinite; transform-box: fill-box; transform-origin: 20% 100%; }
+.whale-dot { animation: whale-dot 1.2s ease-in-out infinite; }
+.whale-ray { animation: whale-ray 6s ease-in-out infinite; }
+.whale-weed { animation: whale-weed 3.5s ease-in-out infinite; transform-box: fill-box; transform-origin: 50% 100%; }
+.whale-fish { animation: whale-fish 8s linear infinite; }
+@keyframes whale-swim { 0%, 100% { transform: translate(0, 0) rotate(0); } 50% { transform: translate(-6px, -6px) rotate(-2deg); } }
+@keyframes whale-tail { 0%, 100% { transform: rotate(0); } 50% { transform: rotate(-10deg); } }
+@keyframes whale-bob { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-5px); } }
+@keyframes whale-wave { 0%, 55%, 100% { transform: rotate(0); } 10%, 30% { transform: rotate(-18deg); } 20%, 40% { transform: rotate(8deg); } }
+@keyframes whale-blink { 0%, 92%, 100% { transform: scaleY(1); } 95% { transform: scaleY(0.1); } }
+@keyframes whale-rise { 0% { opacity: 0; transform: translateY(0); } 15% { opacity: 0.8; } 100% { opacity: 0; transform: translateY(-65px); } }
+@keyframes whale-say { 0%, 20% { opacity: 0; transform: scale(0.6) translateY(8px); } 35%, 85% { opacity: 1; transform: scale(1) translateY(0); } 100% { opacity: 0; transform: scale(1) translateY(-6px); } }
+@keyframes whale-dot { 0%, 100% { opacity: 0.35; } 40% { opacity: 1; } }
+@keyframes whale-ray { 0%, 100% { opacity: 0.5; } 50% { opacity: 1; } }
+@keyframes whale-weed { 0%, 100% { transform: skewX(0); } 50% { transform: skewX(8deg); } }
+@keyframes whale-fish { 0% { transform: translateX(0); } 100% { transform: translateX(-300px); } }
+@media (prefers-reduced-motion: reduce) {
+  .whale-swim, .whale-tail, .whale-bob, .whale-fin, .whale-blink, .whale-bubble, .whale-say, .whale-dot, .whale-ray, .whale-weed, .whale-fish { animation: none; }
+  .whale-bubble, .whale-say { opacity: 1; }
+}

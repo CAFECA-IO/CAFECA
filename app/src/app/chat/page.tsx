@@ -7,6 +7,7 @@ import { linkDropHere } from "@/lib/drophere-link";
 import { AppShell } from "@/components/app-shell";
 import { CallView, PhoneIcon } from "@/components/call-view";
 import { preview, useInbox } from "@/components/inbox-provider";
+import { WhaleHello, WhaleLoading } from "@/components/room-art";
 import { useWallet } from "@/components/wallet-provider";
 import { Button, cx, Notice, Panel, Spinner, errMsg, short, useToast } from "@/components/ui";
 import { AddressInput } from "@/components/address-input";
@@ -311,6 +312,8 @@ function RoomView({ room, autoAnswer, onBack, onUnlinked }: { room: RoomItem; au
   const inbox = useInbox();
   const [joined, setJoined] = useState<Joined | null>(null);
   const [msgs, setMsgs] = useState<Msg[]>([]);
+  /** 已收到聊天記錄（事件串流的 ready）；之前一律顯示載入動畫，不能顯示「沒有訊息」 */
+  const [loaded, setLoaded] = useState(false);
   const [hasMore, setHasMore] = useState(false);
   const [tab, setTab] = useState<"chat" | "files">("chat");
   const [files, setFiles] = useState<RoomFile[] | null>(null);
@@ -365,6 +368,7 @@ function RoomView({ room, autoAnswer, onBack, onUnlinked }: { room: RoomItem; au
             return;
           }
           if (e.type === "ready") {
+            setLoaded(true);
             const history = e.history as Msg[];
             setMsgs((cur) => merge(e.resumed ? cur : [], history));
             if (!e.resumed) setHasMore(!!e.hasMore);
@@ -517,8 +521,10 @@ function RoomView({ room, autoAnswer, onBack, onUnlinked }: { room: RoomItem; au
 
       {tab === "chat" ? (
         <div className="flex-1 space-y-2">
-          {!joined && msgs.length === 0 && (
-            <div className="flex justify-center py-6"><Spinner className="size-5 text-brand" /></div>
+          {!loaded && msgs.length === 0 && (
+            <div className="flex justify-center py-6">
+              <WhaleLoading className="size-48" />
+            </div>
           )}
           {hasMore && (
             <button className="mx-auto block text-xs text-ink-3 underline" onClick={loadOlder}>載入更早的訊息</button>
@@ -550,7 +556,11 @@ function RoomView({ room, autoAnswer, onBack, onUnlinked }: { room: RoomItem; au
               </div>
             );
           })}
-          {joined && msgs.length === 0 && <p className="py-6 text-center text-sm text-ink-3">還沒有訊息，打聲招呼吧</p>}
+          {loaded && msgs.length === 0 && (
+            <div className="flex justify-center py-6">
+              <WhaleHello className="size-48" />
+            </div>
+          )}
           <div ref={bottom} />
         </div>
       ) : (
