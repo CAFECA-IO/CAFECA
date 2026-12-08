@@ -5,7 +5,7 @@ import { getAddress, isAddress, type Address } from "viem";
 import { api } from "@/lib/client";
 import { linkDropHere } from "@/lib/drophere-link";
 import { AppShell } from "@/components/app-shell";
-import { CallView } from "@/components/call-view";
+import { CallView, IncomingCall, PhoneIcon } from "@/components/call-view";
 import { useWallet } from "@/components/wallet-provider";
 import { Button, cx, inputCls, Notice, Panel, Spinner, errMsg, short, useToast } from "@/components/ui";
 import { AddressInput } from "@/components/address-input";
@@ -220,7 +220,6 @@ function Icon({ d, className = "size-5" }: { d: string; className?: string }) {
 }
 
 const ICON = {
-  video: "M3 7h12v10H3zM15 10l6-3v10l-6-3",
   camera: "M4 8h3l2-3h6l2 3h3v11H4zM12 16.5a3.5 3.5 0 100-7 3.5 3.5 0 000 7z",
   file: "M14 3H6v18h12V7zM14 3v4h4",
   location: "M12 21s-6-5.5-6-11a6 6 0 0112 0c0 5.5-6 11-6 11zM12 12.2a2.2 2.2 0 100-4.4 2.2 2.2 0 000 4.4z",
@@ -238,7 +237,10 @@ function RoomView({ room, onBack, onUnlinked }: { room: RoomItem; onBack: () => 
   const [tab, setTab] = useState<"chat" | "files">("chat");
   const [files, setFiles] = useState<RoomFile[] | null>(null);
   const [callCount, setCallCount] = useState(0);
-  const [inCall, setInCall] = useState(false);
+  /** 通話：outgoing＝我撥出（等待接聽）；incoming＝我接聽來電 */
+  const [call, setCall] = useState<"outgoing" | "incoming" | null>(null);
+  /** 拒絕來電後不再提示，直到這通通話結束（人數回到 0） */
+  const [declined, setDeclined] = useState(false);
   const [viewing, setViewing] = useState<{ key: string; name: string } | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const lastSeq = useRef<number | null>(null);
@@ -297,7 +299,9 @@ function RoomView({ room, onBack, onUnlinked }: { room: RoomItem; onBack: () => 
           } else if (e.type === "file" || e.type === "file-removed") {
             loadFiles();
           } else if (e.type === "call") {
-            setCallCount(Number(e.participants) || 0);
+            const n = Number(e.participants) || 0;
+            setCallCount(n);
+            if (n === 0) setDeclined(false);
           } else if (e.type === "resync") {
             loadFiles();
           } else if (e.type === "expired" || e.type === "error") {
@@ -367,6 +371,7 @@ function RoomView({ room, onBack, onUnlinked }: { room: RoomItem; onBack: () => 
   const people = joined?.people ?? {};
   const peer = joined?.peer ?? { address: room.peer, handle: room.handle, linked: room.peerLinked };
   const peerName = displayName(peer);
+  const callPeer = { name: peerName, address: peer.address };
   const nameOfAuthor = (m: Msg) => (m.authorId && people[m.authorId] ? displayName(people[m.authorId]) : m.nickname);
   const nameOfAddress = (a: Address | null) => {
     if (!a) return "";
@@ -381,17 +386,17 @@ function RoomView({ room, onBack, onUnlinked }: { room: RoomItem; onBack: () => 
         <Avatar address={peer.address} handle={peer.handle} />
         <div className="min-w-0 flex-1">
           <div className="truncate font-semibold" data-testid="room-peer">{peerName}</div>
-          {callCount > 0 && <div className="text-xs text-ok">通話中 · {callCount} 人</div>}
+          {callCount > 0 && !call && <div className="text-xs text-ok">通話中 · {callCount} 人</div>}
         </div>
         <button
           className={cx("relative grid size-10 place-items-center rounded-xl border", callCount > 0 ? "border-ok text-ok" : "border-line text-ink-2")}
-          onClick={() => setInCall(true)}
+          onClick={() => setCall(callCount > 0 ? "incoming" : "outgoing")}
           disabled={!joined || joined.call.enabled === false}
-          aria-label="視訊通話"
-          title={joined?.call.enabled === false ? "目前沒有開放視訊通話" : "視訊通話"}
+          aria-label={callCount > 0 ? "加入通話" : "通話"}
+          title={joined?.call.enabled === false ? "目前沒有開放通話" : callCount > 0 ? "加入通話" : "通話"}
           data-testid="call-start"
         >
-          <Icon d={ICON.video} />
+          <PhoneIcon className="size-5" />
         </button>
       </div>
 
@@ -429,14 +434,14 @@ function RoomView({ room, onBack, onUnlinked }: { room: RoomItem; onBack: () => 
               <div key={m.id}>
                 {newDay && <div className="my-2 text-center text-[11px] text-ink-3">{day}</div>}
                 <div className={cx("flex", mine ? "justify-end" : "justify-start")}>
-                  <div className={cx("max-w-[80%] rounded-2xl px-3 py-2 text-[15px]", mine ? "brand-gradient text-white" : "border border-line bg-surface")}>
+                  <div className={cx("min-w-0 max-w-[80%] rounded-2xl px-3 py-2 text-[15px]", mine ? "brand-gradient text-white" : "border border-line bg-surface")}>
                     {showName && <div className="mb-0.5 text-[11px] font-medium text-ink-3">{nameOfAuthor(m)}</div>}
                     {m.location ? (
                       <LocationBubble loc={m.location} note={m.text} mine={mine} />
                     ) : fileKey ? (
                       <FileBubble name={fileNameOf(fileKey)} file={files?.find((f) => f.key === fileKey)} mine={mine} onOpen={() => setViewing({ key: fileKey, name: fileNameOf(fileKey) })} />
                     ) : (
-                      <span className="whitespace-pre-wrap break-words">{m.text}</span>
+                      <span className="whitespace-pre-wrap [overflow-wrap:anywhere]">{m.text}</span>
                     )}
                     <div className={cx("mt-0.5 text-[10px]", mine ? "text-white/70" : "text-ink-3")}>
                       {new Date(m.sentAt).toLocaleTimeString("zh-TW", { hour: "2-digit", minute: "2-digit" })}
@@ -456,16 +461,23 @@ function RoomView({ room, onBack, onUnlinked }: { room: RoomItem; onBack: () => 
       {!notice && <Composer roomId={room.id} ready={!!joined} post={post} onUploaded={loadFiles} onError={fail} />}
 
       {viewing && <FileViewer roomId={room.id} file={viewing} onClose={() => setViewing(null)} onError={fail} />}
-      {inCall && joined && (
+      {joined && !call && callCount > 0 && !declined && (
+        <IncomingCall peer={callPeer} onAccept={() => setCall("incoming")} onDecline={() => setDeclined(true)} />
+      )}
+      {call && joined && (
         <CallView
+          outgoing={call === "outgoing"}
+          peer={callPeer}
           getToken={async () => {
             const r = await fetch(`/api/rooms/${room.id}/call`, { method: "POST", headers: { "x-chat-token": tokenRef.current } });
             const j = (await r.json().catch(() => ({}))) as { url?: string; token?: string; error?: string };
             if (!r.ok || !j.url || !j.token) throw new Error(j.error ?? "無法加入通話");
             return { url: j.url, token: j.token };
           }}
-          nameOf={(identity, fallback) => (people[identity] ? displayName(people[identity]) : fallback)}
-          onClose={() => setInCall(false)}
+          onClose={() => {
+            setCall(null);
+            setDeclined(true);
+          }}
         />
       )}
     </div>
@@ -648,9 +660,9 @@ function FileIcon({ name, className }: { name: string; className?: string }) {
 
 function FileBubble({ name, file, mine, onOpen }: { name: string; file?: RoomFile; mine: boolean; onOpen: () => void }) {
   return (
-    <button className="flex items-center gap-3 text-left" onClick={onOpen} data-testid="file-bubble">
+    <button className="flex w-full min-w-0 max-w-full items-center gap-3 text-left" onClick={onOpen} data-testid="file-bubble">
       <FileIcon name={name} className={mine ? "bg-white/20 text-white" : undefined} />
-      <span className="min-w-0">
+      <span className="min-w-0 flex-1">
         <span className="block truncate font-medium" data-testid="file-name">{name}</span>
         <span className={cx("block text-[11px]", mine ? "text-white/70" : "text-ink-3")}>{file ? `${fmtSize(file.size)} · ` : ""}點一下閱覽</span>
       </span>

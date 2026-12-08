@@ -1,45 +1,66 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
-import type { LocalParticipant, Participant, RemoteParticipant, Room, Track } from "livekit-client";
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import type { Participant, Room, Track } from "livekit-client";
 import { cx, Spinner, errMsg, useToast } from "./ui";
 
-type Tile = { id: string; name: string; local: boolean; video: Track | null; screen: Track | null; muted: boolean; speaking: boolean };
+export type CallPeer = { name: string; address: string };
+
+type Media = { video: Track | null; muted: boolean; speaking: boolean };
+type Phase = "connecting" | "ringing" | "connected";
+
+/** 撥出後等待對方接聽的時間 */
+const RING_TIMEOUT_MS = 45_000;
 
 /**
- * 視訊通話（DropHere 自架的 LiveKit SFU）：取得入場憑證後以 livekit-client 連線，
- * 發布相機與麥克風；兩人時對方滿版、自己子母畫面，多人時以格狀排列。
+ * 通話（DropHere 自架的 LiveKit SFU）。
+ * - 撥出：連線後顯示「撥號中」，等對方加入才進入通話畫面；逾時未接聽自動掛斷
+ * - 一開始只開麥克風，畫面只顯示對方身分；任一方開啟相機或分享畫面時才切換為影像
+ * - 一對一通話：對方離開即結束
  */
 export function CallView({
   getToken,
-  nameOf,
+  peer,
+  outgoing,
   onClose,
 }: {
   getToken: () => Promise<{ url: string; token: string }>;
-  /** 以 identity（房內代號）或 LiveKit 的 name 決定顯示名稱 */
-  nameOf: (identity: string, fallback: string) => string;
+  peer: CallPeer;
+  /** true：我撥出（等待對方接聽）；false：我接聽對方的來電 */
+  outgoing: boolean;
   onClose: () => void;
 }) {
   const toast = useToast();
   const roomRef = useRef<Room | null>(null);
-  const [tiles, setTiles] = useState<Tile[]>([]);
-  const [state, setState] = useState<"connecting" | "connected" | "error">("connecting");
+  const [phase, setPhase] = useState<Phase>("connecting");
+  const [remote, setRemote] = useState<Media | null>(null);
+  const [local, setLocal] = useState<Media | null>(null);
   const [mic, setMic] = useState(true);
-  const [cam, setCam] = useState(true);
+  const [cam, setCam] = useState(false);
   const [sharing, setSharing] = useState(false);
   const [needAudio, setNeedAudio] = useState(false);
-  const audioEls = useRef<Map<string, HTMLMediaElement>>(new Map());
-  const nameRef = useRef(nameOf);
+  const [since, setSince] = useState<number | null>(null);
   const closeRef = useRef(onClose);
+  const toastRef = useRef(toast);
   useEffect(() => {
-    nameRef.current = nameOf;
     closeRef.current = onClose;
-  }, [nameOf, onClose]);
+    toastRef.current = toast;
+  }, [onClose, toast]);
 
   useEffect(() => {
     let cancelled = false;
     let room: Room | null = null;
-    const audios = audioEls.current;
+    let ring: ReturnType<typeof setTimeout> | null = null;
+    let answered = false;
+    const audios = new Set<HTMLMediaElement>();
+    const end = (message?: string) => {
+      if (cancelled) return;
+      cancelled = true;
+      if (message) toastRef.current(message);
+      room?.disconnect();
+      closeRef.current();
+    };
+
     (async () => {
       try {
         const lk = await import("livekit-client");
@@ -48,24 +69,29 @@ export function CallView({
         room = new lk.Room({ adaptiveStream: true, dynacast: true });
         roomRef.current = room;
 
-        const tileOf = (p: Participant, local: boolean): Tile => {
-          const pub = (src: Track.Source) => p.getTrackPublication(src);
-          const cameraPub = pub(lk.Track.Source.Camera);
-          const screenPub = pub(lk.Track.Source.ScreenShare);
+        const mediaOf = (p: Participant): Media => {
+          const screen = p.getTrackPublication(lk.Track.Source.ScreenShare);
+          const camera = p.getTrackPublication(lk.Track.Source.Camera);
+          const pick = (pub: typeof screen) => (pub && !pub.isMuted && pub.track ? pub.track : null);
           return {
-            id: p.identity,
-            name: local ? "你" : nameRef.current(p.identity, p.name || "對方"),
-            local,
-            video: cameraPub && !cameraPub.isMuted ? (cameraPub.track ?? null) : null,
-            screen: screenPub?.track ?? null,
-            muted: !(pub(lk.Track.Source.Microphone)?.isMuted === false),
+            video: pick(screen) ?? pick(camera),
+            muted: p.getTrackPublication(lk.Track.Source.Microphone)?.isMuted !== false,
             speaking: p.isSpeaking,
           };
         };
         const refresh = () => {
-          if (!room) return;
-          const remotes = [...room.remoteParticipants.values()].map((p: RemoteParticipant) => tileOf(p, false));
-          setTiles([...remotes, tileOf(room.localParticipant as LocalParticipant, true)]);
+          if (!room || cancelled) return;
+          const others = [...room.remoteParticipants.values()];
+          setLocal(mediaOf(room.localParticipant));
+          setRemote(others[0] ? mediaOf(others[0]) : null);
+          if (others.length && !answered) {
+            answered = true;
+            if (ring) clearTimeout(ring);
+            setPhase("connected");
+            setSince(Date.now());
+          } else if (!others.length && answered) {
+            end("通話已結束");
+          }
         };
 
         room
@@ -74,52 +100,56 @@ export function CallView({
               const el = track.attach();
               el.style.display = "none";
               document.body.appendChild(el);
-              audios.set(track.sid ?? String(Math.random()), el);
+              audios.add(el);
             }
             refresh();
           })
           .on(lk.RoomEvent.TrackUnsubscribed, (track) => {
-            track.detach().forEach((el) => el.remove());
-            if (track.sid) audios.delete(track.sid);
+            track.detach().forEach((el) => {
+              el.remove();
+              audios.delete(el);
+            });
             refresh();
           })
           .on(lk.RoomEvent.ParticipantConnected, refresh)
           .on(lk.RoomEvent.ParticipantDisconnected, refresh)
           .on(lk.RoomEvent.TrackMuted, refresh)
           .on(lk.RoomEvent.TrackUnmuted, refresh)
+          .on(lk.RoomEvent.TrackPublished, refresh)
+          .on(lk.RoomEvent.TrackUnpublished, refresh)
           .on(lk.RoomEvent.LocalTrackPublished, refresh)
           .on(lk.RoomEvent.LocalTrackUnpublished, refresh)
           .on(lk.RoomEvent.ActiveSpeakersChanged, refresh)
           .on(lk.RoomEvent.AudioPlaybackStatusChanged, () => setNeedAudio(!room?.canPlaybackAudio))
-          .on(lk.RoomEvent.Disconnected, () => {
-            if (!cancelled) closeRef.current();
-          });
+          .on(lk.RoomEvent.Disconnected, () => end());
 
         await room.connect(url, token);
         if (cancelled) return room.disconnect();
-        setState("connected");
+        // 一開始只開麥克風
         await room.localParticipant.setMicrophoneEnabled(true).catch(() => {
           setMic(false);
-          toast("無法使用麥克風，請在瀏覽器設定中允許", "danger");
-        });
-        await room.localParticipant.setCameraEnabled(true).catch(() => {
-          setCam(false);
-          toast("無法使用相機，請在瀏覽器設定中允許", "danger");
+          toastRef.current("無法使用麥克風，請在瀏覽器設定中允許", "danger");
         });
         setNeedAudio(!room.canPlaybackAudio);
+        if (room.remoteParticipants.size === 0) {
+          if (outgoing) {
+            setPhase("ringing");
+            ring = setTimeout(() => end("對方未接聽"), RING_TIMEOUT_MS);
+          } else {
+            return end("對方已掛斷");
+          }
+        }
         refresh();
       } catch (e) {
-        if (cancelled) return;
-        setState("error");
-        toast(errMsg(e), "danger");
-        closeRef.current();
+        if (!cancelled) end(errMsg(e));
       }
     })();
+
     return () => {
       cancelled = true;
+      if (ring) clearTimeout(ring);
       room?.disconnect();
       audios.forEach((el) => el.remove());
-      audios.clear();
       roomRef.current = null;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -144,43 +174,55 @@ export function CallView({
     }
   };
 
-  const remotes = tiles.filter((t) => !t.local);
-  const local = tiles.find((t) => t.local);
-  const solo = remotes.length <= 1;
+  const hangUp = () => {
+    roomRef.current?.disconnect();
+    onClose();
+  };
+
   const canShare = typeof navigator !== "undefined" && !!navigator.mediaDevices && "getDisplayMedia" in navigator.mediaDevices;
+  const remoteVideo = phase === "connected" ? (remote?.video ?? null) : null;
+  const localVideo = local?.video ?? null;
+  const status = phase === "connecting" ? "連線中…" : phase === "ringing" ? "撥號中…" : <Elapsed since={since} />;
 
   return (
-    <div className="fixed inset-0 z-[60] flex flex-col bg-black text-white" data-testid="call-view">
-      <div className="relative flex-1 overflow-hidden">
-        {state === "connecting" && (
-          <div className="absolute inset-0 grid place-items-center text-sm text-white/70">
-            <span className="flex items-center gap-2"><Spinner className="size-4" /> 連線中…</span>
+    <div className="fixed inset-0 z-[60] flex flex-col overflow-hidden bg-[#0d0a18] text-white" data-testid="call-view" data-phase={phase}>
+      {/* 影像：對方開啟相機或分享畫面時滿版 */}
+      {remoteVideo ? (
+        <VideoBox track={remoteVideo} className="absolute inset-0" fit="contain" />
+      ) : (
+        <div aria-hidden className="absolute inset-0 bg-[radial-gradient(70%_45%_at_50%_30%,rgba(239,93,168,0.35),transparent_70%)]" />
+      )}
+
+      <div className="relative flex min-h-0 flex-1 flex-col pt-[max(env(safe-area-inset-top),16px)]">
+        {remoteVideo ? (
+          <div className="mx-auto mt-2 flex items-center gap-2 rounded-full bg-black/50 px-3 py-1 text-sm backdrop-blur">
+            {remote?.muted && <MicOffMark />}
+            <span className="font-medium">{peer.name}</span>
+            <span className="text-white/70">{status}</span>
           </div>
-        )}
-        {state === "connected" && remotes.length === 0 && (
-          <div className="absolute inset-x-0 top-1/3 text-center text-sm text-white/70">等待對方加入通話…</div>
-        )}
-        {solo ? (
-          <>
-            {remotes[0] && <VideoTile tile={remotes[0]} className="absolute inset-0" fit="contain" />}
-            {local && (
-              <VideoTile
-                tile={local}
-                className={cx(
-                  "absolute right-3 top-[max(env(safe-area-inset-top),12px)] aspect-[3/4] w-28 overflow-hidden rounded-2xl border border-white/20 shadow-xl",
-                  remotes.length === 0 && "inset-0 m-auto aspect-auto size-full w-full rounded-none border-0",
-                )}
-                mirror
-              />
-            )}
-          </>
         ) : (
-          <div className={cx("grid size-full gap-1 p-1", tiles.length <= 4 ? "grid-cols-2" : "grid-cols-3")}>
-            {tiles.map((t) => (
-              <VideoTile key={t.id} tile={t} className="overflow-hidden rounded-xl" mirror={t.local} />
-            ))}
+          <div className="mt-[12vh] flex flex-col items-center gap-3 px-6 text-center">
+            <div className="relative">
+              {phase === "ringing" && <span className="absolute inset-0 animate-ping rounded-full bg-white/15" />}
+              <PeerAvatar peer={peer} className={cx("relative size-28 text-4xl", phase === "connected" && remote?.speaking && "ring-4 ring-emerald-400/80")} />
+            </div>
+            <div className="max-w-full truncate text-2xl font-semibold" data-testid="call-peer">{peer.name}</div>
+            <div className="flex items-center gap-1.5 text-sm text-white/70">
+              {phase === "connecting" && <Spinner className="size-3.5" />}
+              {status}
+              {phase === "connected" && remote?.muted && <MicOffMark />}
+            </div>
           </div>
         )}
+
+        {localVideo && (
+          <VideoBox
+            track={localVideo}
+            mirror={!sharing}
+            className="absolute right-3 top-[max(env(safe-area-inset-top),16px)] aspect-[3/4] w-28 overflow-hidden rounded-2xl border border-white/20 shadow-xl"
+          />
+        )}
+
         {needAudio && (
           <button className="absolute inset-x-0 bottom-4 mx-auto w-fit rounded-full bg-white/90 px-4 py-2 text-sm text-black" onClick={() => roomRef.current?.startAudio()}>
             點此開啟聲音
@@ -188,39 +230,102 @@ export function CallView({
         )}
       </div>
 
-      <div className="flex items-center justify-center gap-4 bg-black/80 px-4 pb-[max(env(safe-area-inset-bottom),16px)] pt-4">
-        <CallButton label={mic ? "關閉麥克風" : "開啟麥克風"} active={mic} onClick={() => toggle("mic")}>
+      <div className="relative flex items-center justify-center gap-4 px-4 pb-[max(env(safe-area-inset-bottom),24px)] pt-4">
+        <CallButton label={mic ? "關閉麥克風" : "開啟麥克風"} on={mic} onClick={() => toggle("mic")} disabled={phase === "connecting"}>
           {mic ? <path d="M12 3a3 3 0 00-3 3v6a3 3 0 006 0V6a3 3 0 00-3-3zM5 11a7 7 0 0014 0M12 18v3" /> : <path d="M3 3l18 18M9 9v3a3 3 0 005.1 2.1M15 9.5V6a3 3 0 00-5.8-1M5 11a7 7 0 0011.5 5.4M19 11a7 7 0 01-.7 3M12 18v3" />}
         </CallButton>
-        <CallButton label={cam ? "關閉相機" : "開啟相機"} active={cam} onClick={() => toggle("cam")}>
+        <CallButton label={cam ? "關閉相機" : "開啟相機"} on={cam} onClick={() => toggle("cam")} disabled={phase === "connecting"}>
           {cam ? <path d="M3 7h12v10H3zM15 10l6-3v10l-6-3" /> : <path d="M3 3l18 18M15 11V7H8M3 7v10h12v-2M15 10l6-3v10l-4-2" />}
         </CallButton>
         {canShare && (
-          <CallButton label={sharing ? "停止分享畫面" : "分享畫面"} active={!sharing} onClick={() => toggle("screen")}>
+          <CallButton label={sharing ? "停止分享畫面" : "分享畫面"} on={sharing} onClick={() => toggle("screen")} disabled={phase !== "connected"}>
             <path d="M3 4h18v12H3zM8 20h8M12 16v4M9 10l3-3 3 3M12 7v6" />
           </CallButton>
         )}
-        <button
-          onClick={() => {
-            roomRef.current?.disconnect();
-            onClose();
-          }}
-          aria-label="結束通話"
-          className="grid size-14 place-items-center rounded-full bg-red-600 active:scale-95"
-          data-testid="call-hangup"
-        >
-          <svg viewBox="0 0 24 24" className="size-6 rotate-[135deg]" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
-            <path d="M5 4h4l2 5-2.5 1.5a11 11 0 005 5L15 13l5 2v4a2 2 0 01-2 2A16 16 0 013 6a2 2 0 012-2" />
-          </svg>
+        <button onClick={hangUp} aria-label="結束通話" className="grid size-14 place-items-center rounded-full bg-red-600 active:scale-95" data-testid="call-hangup">
+          <PhoneIcon className="size-6 rotate-[135deg]" />
         </button>
       </div>
     </div>
   );
 }
 
-function CallButton({ children, label, active, onClick }: { children: React.ReactNode; label: string; active: boolean; onClick: () => void }) {
+/** 來電：接聽或拒絕（拒絕只關閉提示，不影響對方） */
+export function IncomingCall({ peer, onAccept, onDecline }: { peer: CallPeer; onAccept: () => void; onDecline: () => void }) {
   return (
-    <button onClick={onClick} aria-label={label} title={label} className={cx("grid size-12 place-items-center rounded-full active:scale-95", active ? "bg-white/15" : "bg-white text-black")}>
+    <div className="fixed inset-0 z-[60] flex flex-col bg-[#0d0a18] text-white" role="dialog" aria-label={`${peer.name} 來電`} data-testid="incoming-call">
+      <div aria-hidden className="absolute inset-0 bg-[radial-gradient(70%_45%_at_50%_30%,rgba(239,93,168,0.35),transparent_70%)]" />
+      <div className="relative mt-[calc(max(env(safe-area-inset-top),16px)+12vh)] flex flex-1 flex-col items-center gap-3 px-6 text-center">
+        <div className="relative">
+          <span className="absolute inset-0 animate-ping rounded-full bg-white/15" />
+          <PeerAvatar peer={peer} className="relative size-28 text-4xl" />
+        </div>
+        <div className="max-w-full truncate text-2xl font-semibold">{peer.name}</div>
+        <div className="text-sm text-white/70">邀請你通話…</div>
+      </div>
+      <div className="relative flex justify-center gap-20 pb-[max(env(safe-area-inset-bottom),32px)] pt-4">
+        <div className="flex flex-col items-center gap-2 text-xs text-white/80">
+          <button onClick={onDecline} aria-label="拒絕" className="grid size-16 place-items-center rounded-full bg-red-600 active:scale-95" data-testid="call-decline">
+            <PhoneIcon className="size-7 rotate-[135deg]" />
+          </button>
+          拒絕
+        </div>
+        <div className="flex flex-col items-center gap-2 text-xs text-white/80">
+          <button onClick={onAccept} aria-label="接聽" className="grid size-16 place-items-center rounded-full bg-emerald-500 active:scale-95" data-testid="call-accept">
+            <PhoneIcon className="size-7" />
+          </button>
+          接聽
+        </div>
+      </div>
+    </div>
+  );
+}
+
+export function PhoneIcon({ className }: { className?: string }) {
+  return (
+    <svg viewBox="0 0 24 24" className={className} fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+      <path d="M5 4h4l2 5-2.5 1.5a11 11 0 005 5L15 13l5 2v4a2 2 0 01-2 2A16 16 0 013 6a2 2 0 012-2" />
+    </svg>
+  );
+}
+
+function PeerAvatar({ peer, className }: { peer: CallPeer; className?: string }) {
+  const hue = parseInt(peer.address.slice(2, 6), 16) % 360;
+  return (
+    <div className={cx("grid place-items-center rounded-full font-semibold text-white", className)} style={{ background: `hsl(${hue} 55% 55%)` }}>
+      {peer.name.replace(/^@/, "").replace(/^0x/i, "").slice(0, 1).toUpperCase()}
+    </div>
+  );
+}
+
+function MicOffMark() {
+  return (
+    <svg viewBox="0 0 24 24" className="size-4 text-white/80" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-label="已靜音">
+      <path d="M3 3l18 18M9 9v3a3 3 0 005.1 2.1M15 9.5V6a3 3 0 00-5.8-1M5 11a7 7 0 0011.5 5.4M12 18v3" />
+    </svg>
+  );
+}
+
+function Elapsed({ since }: { since: number | null }) {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const t = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(t);
+  }, []);
+  const s = since ? Math.max(0, Math.floor((now - since) / 1000)) : 0;
+  return <span className="tabular-nums">{`${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`}</span>;
+}
+
+function CallButton({ children, label, on, onClick, disabled }: { children: ReactNode; label: string; on: boolean; onClick: () => void; disabled?: boolean }) {
+  return (
+    <button
+      onClick={onClick}
+      disabled={disabled}
+      aria-label={label}
+      aria-pressed={on}
+      title={label}
+      className={cx("grid size-12 place-items-center rounded-full transition active:scale-95 disabled:opacity-40", on ? "bg-white text-black" : "bg-white/15 text-white")}
+    >
       <svg viewBox="0 0 24 24" className="size-5" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
         {children}
       </svg>
@@ -228,30 +333,20 @@ function CallButton({ children, label, active, onClick }: { children: React.Reac
   );
 }
 
-function VideoTile({ tile, className, mirror, fit = "cover" }: { tile: Tile; className?: string; mirror?: boolean; fit?: "cover" | "contain" }) {
+/** 位置由 className 決定（absolute／relative），避免與預設的 relative 衝突 */
+function VideoBox({ track, className, mirror, fit = "cover" }: { track: Track; className?: string; mirror?: boolean; fit?: "cover" | "contain" }) {
   const ref = useRef<HTMLVideoElement>(null);
-  const track = tile.screen ?? tile.video;
   useEffect(() => {
     const el = ref.current;
-    if (!el || !track) return;
+    if (!el) return;
     track.attach(el);
     return () => {
       track.detach(el);
     };
   }, [track]);
   return (
-    <div className={cx("relative bg-neutral-900", tile.speaking && "ring-2 ring-emerald-400", className)}>
-      {track ? (
-        <video ref={ref} autoPlay playsInline muted={tile.local} className={cx("size-full", fit === "contain" ? "object-contain" : "object-cover", mirror && !tile.screen && "-scale-x-100")} />
-      ) : (
-        <div className="grid size-full place-items-center">
-          <div className="grid size-16 place-items-center rounded-full bg-white/10 text-2xl font-semibold">{tile.name.replace(/^@/, "").slice(0, 1).toUpperCase()}</div>
-        </div>
-      )}
-      <div className="absolute bottom-1.5 left-1.5 flex items-center gap-1 rounded-full bg-black/50 px-2 py-0.5 text-[11px]">
-        {tile.muted && <span aria-label="已靜音">🔇</span>}
-        {tile.name}
-      </div>
+    <div className={cx("bg-black", className)}>
+      <video ref={ref} autoPlay playsInline muted className={cx("size-full", fit === "contain" ? "object-contain" : "object-cover", mirror && "-scale-x-100")} />
     </div>
   );
 }

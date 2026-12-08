@@ -187,3 +187,16 @@ html.app-dark .btn-primary {
   background-repeat: repeat-x;
   height: 1.5px;
 }
+
+/*
+ * iOS Safari：字級小於 16px 的輸入框在聚焦時會自動放大頁面且不會縮回，
+ * 造成畫面左右被裁切、固定在底部的選單與通話按鈕跑到可視範圍外。
+ * 只在 iOS 把輸入框字級設為 16px（不設 maximum-scale，保留使用者手動縮放）。
+ */
+@supports (-webkit-touch-callout: none) {
+  input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),
+  textarea,
+  select {
+    font-size: 16px;
+  }
+}
