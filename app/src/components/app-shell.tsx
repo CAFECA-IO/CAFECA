@@ -13,7 +13,7 @@ import { Badge, Button, cx, Notice, Spinner, errMsg, useToast } from "./ui";
 /** match：哪些路徑屬於這個分頁（設定分頁涵蓋實名、裝置、卡片、公司） */
 type Tab = { href: string; label: string; icon: string; match: string[] };
 const LEFT: Tab[] = [
-  { href: "/id", label: "身分證", icon: "M3 5h18v14H3zM7 10a2 2 0 104 0 2 2 0 10-4 0M5.5 16c.6-1.6 1.9-2.5 3.5-2.5s2.9.9 3.5 2.5M14 9h5M14 12h5", match: ["/id"] },
+  { href: "/id", label: "我", icon: "M3 5h18v14H3zM7 10a2 2 0 104 0 2 2 0 10-4 0M5.5 16c.6-1.6 1.9-2.5 3.5-2.5s2.9.9 3.5 2.5M14 9h5M14 12h5", match: ["/id"] },
   { href: "/chat", label: "聊天", icon: "M4 5h16v11H8l-4 4z", match: ["/chat"] },
 ];
 const RIGHT: Tab[] = [

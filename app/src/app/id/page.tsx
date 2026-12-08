@@ -79,6 +79,8 @@ function IdFront({ name, handle, level, guardian, card, createdAt, address }: { 
     <div className="relative flex h-full flex-col overflow-hidden rounded-[28px] border border-white/10 bg-gradient-to-b from-[#40245f] via-[#2a1c4a] to-[#1b1432] p-5 text-white shadow-[0_24px_60px_-24px_rgba(239,93,168,0.6)]">
       <div className="pointer-events-none absolute -right-16 -top-16 size-56 rounded-full bg-[#ef5da8]/35 blur-3xl" />
       <div className="pointer-events-none absolute -bottom-24 -left-16 size-56 rounded-full bg-[#f69a5a]/20 blur-3xl" />
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      <img src="/id-whale.svg" alt="" aria-hidden className="pointer-events-none absolute inset-0 size-full object-cover" />
       <div className="relative flex items-center justify-between">
         <div className="flex items-center gap-1.5">
           <CafecaMark className="size-6" />
@@ -112,7 +114,9 @@ function IdFront({ name, handle, level, guardian, card, createdAt, address }: { 
 function IdBack({ handle, address }: { handle: string | null; address: Address }) {
   const qr = useQr(buildDeeplink(handle ? { action: "id", handle } : { action: "id", address }));
   return (
-    <div className="flex h-full flex-col items-center rounded-[28px] border border-white/10 bg-gradient-to-b from-[#2a1c4a] to-[#1b1432] p-5 text-white">
+    <div className="relative isolate flex h-full flex-col items-center rounded-[28px] border border-white/10 bg-gradient-to-b from-[#2a1c4a] to-[#1b1432] p-5 text-white overflow-hidden">
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      <img src="/id-whale-dive.svg" alt="" aria-hidden className="pointer-events-none absolute inset-0 -z-10 size-full object-cover" />
       <div className="flex w-full items-center justify-between">
         <CafecaMark className="size-6" />
         <span className="text-[10px] tracking-[0.2em] text-white/60">SHOW MY ID</span>
