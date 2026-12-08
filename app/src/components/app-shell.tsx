@@ -30,7 +30,7 @@ function useAppTheme() {
   }, []);
 }
 
-export function AppShell({ children, title, requireSession = true }: { children: ReactNode; title: string; requireSession?: boolean }) {
+export function AppShell({ children, title, requireSession = true, hideNav = false }: { children: ReactNode; title: string; requireSession?: boolean; /** 隱藏下方選單（例如進入聊天室時） */ hideNav?: boolean }) {
   const { wallet, hydrated, session, chain, unlock, logout } = useWallet();
   const router = useRouter();
   const path = usePathname();
@@ -84,7 +84,7 @@ export function AppShell({ children, title, requireSession = true }: { children:
         </div>
       </header>
 
-      <main className="flex-1 space-y-4 px-4 pb-28 pt-4">
+      <main className={cx("flex-1 space-y-4 px-4 pt-4", hideNav ? "pb-4" : "pb-28")}>
         {!DEPLOYMENT.deployed && <Notice tone="warn">合約尚未部署到測試網：請先執行 npm run deploy。</Notice>}
         {chain.recoveryPending && (
           <Notice tone="danger">
@@ -120,8 +120,11 @@ export function AppShell({ children, title, requireSession = true }: { children:
         )}
       </main>
 
-      <nav className="fixed inset-x-0 bottom-0 z-40 mx-auto max-w-md px-3 pb-[max(env(safe-area-inset-bottom),12px)]">
-        <div className="relative grid grid-cols-5 items-end rounded-[26px] border border-line bg-surface/90 shadow-[0_-8px_30px_-12px_rgba(0,0,0,0.6)] backdrop-blur-xl">
+      {!hideNav && (
+      <nav className="fixed inset-x-0 bottom-0 z-40 mx-auto max-w-md">
+        {/* 與上方標題列相同的毛玻璃；上緣以漸層遮罩讓捲到選單後方的內容逐漸模糊 */}
+        <div aria-hidden className="pointer-events-none absolute inset-x-0 bottom-full h-8 backdrop-blur-md [mask-image:linear-gradient(to_top,black,transparent)]" />
+        <div className="relative grid grid-cols-5 items-end pb-[env(safe-area-inset-bottom)] backdrop-blur-md">
           {LEFT.map((t) => (
             <NavTab key={t.href} tab={t} active={isActive(t, path)} />
           ))}
@@ -142,6 +145,7 @@ export function AppShell({ children, title, requireSession = true }: { children:
           ))}
         </div>
       </nav>
+      )}
     </div>
     </div>
   );

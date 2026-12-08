@@ -26,7 +26,6 @@ export async function api<T>(path: string, body?: unknown, method?: string): Pro
 export type LocalWallet = {
   address: Address;
   passkeys: PasskeyInfo[];
-  deviceId?: Hex;
   kycLeaves?: { field: string; value: string; salt: Hex; hash: Hex }[];
   createdAt: number;
 };

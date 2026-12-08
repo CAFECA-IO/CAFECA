@@ -265,14 +265,23 @@ BOLT（原生幣）轉帳額度。新版工廠開戶時就設好平台預設額�
 
 ## 聊天
 
-訊息與附件都在瀏覽器端對端加密，伺服器只轉存密文。
+聊天、視訊通話與檔案分享改用 DropHere 的 CAFECA Room（[串接規格](https://github.com/CAFECA-IO/SwarmStorage/blob/main/CAFECA.md)）。兩人一間房，房號為 `sha256("cafeca-chat:" + 排序後的小寫地址)` 前 16 個 hex；由開始聊天的一方建立並授權對方寫入。以下都需登入；未啟用時回 412 `DROPHERE_NOT_LINKED`。
 
-| 端點 | 說明 |
-|---|---|
-| `POST /api/chat/send` | `{ to, fromDevice, kind, envelopes }` → `{ id, ts }`。`kind`：`text`、`pay.request`、`pay.receipt`、`pay.transfer`、`file`、`location`；`envelopes` 是每個收件裝置各一份的密文 |
-| `GET /api/chat/inbox?since=<ms>` | `{ messages[], handles{} }`：與我相關、晚於 `since` 的密文訊息，以及對方的代稱 |
-| `POST /api/chat/blob?to=<地址>` | 主體是附件密文（application/octet-stream，≤ 10 MB）→ `{ id }`。超過大小回 413 |
-| `GET /api/chat/blob?id=<uuid>` | 下載密文；只有傳送者與收件者能下載，其他人回 404 |
+| API | 說明 |
+| --- | --- |
+| `GET /api/drophere/link` | `{ linked }`：是否已啟用聊天 |
+| `POST /api/drophere/link` | 向 DropHere 取得 nonce，回傳要簽署的 SignIn 訊息內容 `{ domain, uri, nonce, issuedAt, expiresAt }` |
+| `POST /api/drophere/link/complete` | 主體為錢包簽好的 `SignInResponse`；伺服器代為登入 DropHere、建立存取金鑰並加密保存（`DROPHERE_URL`，預設 `https://drophere.io`） |
+| `GET /api/rooms` | `{ rooms[] }`：`id`、`peer`、`handle`、`peerLinked`、`lastAt` |
+| `POST /api/rooms` | `{ peer }` → `{ id }`：開啟或建立與對方的聊天室 |
+| `POST /api/rooms/:id/join` | 以自己的金鑰加入聊天：`{ token, expiresAt, me, peer, people, call }`；`people` 為房內代號 → `{ address, handle }` |
+| `GET /api/rooms/:id/stream?token=&msg=` | 轉送 DropHere 的事件串流（SSE）；`Last-Event-ID` 轉為 `last=` |
+| `POST /api/rooms/:id/chat` | `{ text }` 或 `{ location, text? }`，標頭 `x-chat-token`；檔案訊息為 `📎 <檔案路徑>` |
+| `GET /api/rooms/:id/chat?before=<seq>` | 往前 100 則，標頭 `x-chat-token` |
+| `POST /api/rooms/:id/call` | LiveKit 入場憑證 `{ url, token, identity, maxParticipants }`，標頭 `x-chat-token` |
+| `GET /api/rooms/:id/files` | `{ files[] }`：`key`、`name`、`size`、`lastModified`、`uploader` |
+| `POST /api/rooms/:id/files` | `{ name, size }` → `{ key, url }`：30 分鐘有效的 S3 預先簽章 PUT 網址（最大 2 GB） |
+| `GET /api/rooms/:id/files/url?key=&download=1` | 1 小時有效的 S3 預先簽章 GET 網址（閱覽或下載） |
 
 ---
 

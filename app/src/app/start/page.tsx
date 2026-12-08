@@ -3,18 +3,15 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState, useSyncExternalStore } from "react";
-import { concat, encodeFunctionData, type Address, type Hex } from "viem";
+import type { Address } from "viem";
 import { DEPLOYMENT, NETWORK } from "@/lib/config";
-import { deviceDirectoryAbi, identityAccountFactoryAbi } from "@/lib/contracts/abis";
-import { knownIdentities, loginWithDevicePasskey, passkeySigner, registerIdentity, saveWallet, submitOp } from "@/lib/client";
-import { ensureDeviceKey } from "@/lib/chat-crypto";
-import { execCall } from "@/lib/userop";
+import { knownIdentities, loginWithDevicePasskey, registerIdentity, saveWallet } from "@/lib/client";
 import { registerPasskey, type PasskeyInfo } from "@/lib/webauthn";
 import { CardFront } from "@/components/cafeca-card";
 import { PasskeyIcon } from "@/components/icons";
 import { CafecaMarkGradient } from "@/components/cafeca-logo";
 import { useWallet } from "@/components/wallet-provider";
-import { Button, Notice, Panel, Spinner, TxLink, errMsg, short, useToast } from "@/components/ui";
+import { Button, Notice, Panel, Spinner, errMsg, short, useToast } from "@/components/ui";
 
 const noop = () => () => {};
 
@@ -31,7 +28,6 @@ export default function Onboarding() {
   const known = useSyncExternalStore(noop, () => knownIdentities().length > 0, () => false);
   const [busy, setBusy] = useState<"login" | "create" | null>(null);
   const [progress, setProgress] = useState<string[]>([]);
-  const [tx, setTx] = useState<Hex | null>(null);
   /** 這把 Passkey 在目前網路沒有身分（例如 Boltchain 時期建立的）：可沿用同一把私鑰建立身分 */
   const [orphan, setOrphan] = useState<PasskeyInfo | null>(null);
   /** Boltchain 時期的原身分地址（同一把根金鑰在本鏈以舊工廠重建） */
@@ -69,13 +65,12 @@ export default function Onboarding() {
   /**
    * 建立身分（docs/identity-continuity-plan.md 第 1、4 階段）：
    * 1. 在資料庫登記身分（Passkey 簽章證明持有金鑰；不需要區塊鏈），立即可以登入使用；
-   * 2. 接著嘗試部署錢包合約；區塊鏈暫時不可用時略過，第一次用到資產時再部署。
+   * 2. 錢包合約不在此時部署：第一次送出鏈上操作時由 submitOp 自動附上 initCode 部署。
    * existing：沿用裝置上已有的 Passkey（同一把私鑰），例如 Boltchain 時期建立的 Passkey；
    * legacy：Boltchain 時期的身分，以舊工廠回到原本的地址。
    */
   const create = async (existing?: PasskeyInfo, opts: { legacy?: boolean } = {}) => {
     const kind = opts.legacy ? "legacy" : "v2";
-    const factory = (opts.legacy ? DEPLOYMENT.legacyFactory : DEPLOYMENT.factory) as Address;
     setBusy("create");
     setProgress([]);
     try {
@@ -95,25 +90,6 @@ export default function Onboarding() {
       setLegacy(null);
       await refreshSession();
 
-      // 鏈上帳戶（裝置金鑰與加密聊天金鑰的鏈上鏡像）：能部署就現在部署；失敗不影響身分與登入
-      try {
-        const initCode = concat([
-          factory,
-          encodeFunctionData({ abi: identityAccountFactoryAbi, functionName: "createAccount", args: [pk.qx, pk.qy, pk.rpIdHash] }),
-        ]);
-        const dev = await ensureDeviceKey();
-        const callData = execCall(
-          DEPLOYMENT.deviceDirectory,
-          encodeFunctionData({ abi: deviceDirectoryAbi, functionName: "registerDevice", args: [dev.deviceId, dev.pub] }),
-        );
-        log(`請用${existing ? "這把 Passkey" : "剛建立的金鑰"}簽署，建立鏈上帳戶（手續費由平台負擔）…`);
-        const res = await submitOp({ sender: address, validator: DEPLOYMENT.keyring, callData, initCode, signer: passkeySigner([pk]) });
-        setTx(res.txHash);
-        log("鏈上帳戶已建立 ✓");
-        saveWallet({ address, passkeys: [pk], deviceId: dev.deviceId, createdAt: Date.now() });
-      } catch (e) {
-        log(`鏈上帳戶稍後再建立（${errMsg(e)}）；身分已可正常使用`);
-      }
       toast("數位身分已建立", "ok");
       router.replace(dest());
     } catch (e) {
@@ -202,7 +178,6 @@ export default function Onboarding() {
               <div key={i}>{p.startsWith("身分地址 ") ? `身分地址 ${short(p.slice(5), 6)}` : p}</div>
             ))}
             {busy === "create" && <Spinner className="mt-1 text-brand" />}
-            {tx && <div>交易：<TxLink hash={tx} /></div>}
           </div>
         )}
       </Panel>

@@ -4,19 +4,6 @@ import path from "path";
 
 /** 原型用的 JSON 檔案儲存（data/store.json）。正式環境換成資料庫。 */
 
-export type ChatEnvelope = { iv: string; ct: string };
-export type ChatMessage = {
-  id: string;
-  from: string; // address 或 "system"
-  to: string;
-  fromDevice?: string;
-  kind: "text" | "pay.request" | "pay.receipt" | "pay.transfer" | "file" | "location" | "agent.intent" | "system";
-  /** 端對端加密內容：deviceId → 密文（system 訊息為明文 body） */
-  envelopes?: Record<string, ChatEnvelope>;
-  body?: unknown;
-  ts: number;
-};
-
 export type AgentRecord = {
   owner: string;
   name: string;
@@ -47,7 +34,6 @@ export type Store = {
   retiredHandles?: Record<string, string>;
   /** 代稱變更付款（交易雜湊 → 付款紀錄） */
   handleFees?: Record<string, { owner: string; paidAt: number; used: boolean; usedFor?: string; usedAt?: number }>;
-  messages: ChatMessage[];
   agents: Record<string, AgentRecord>; // id → record
   visa: VisaAuth[];
   visaChannels: Record<string, string>; // owner → channel
@@ -66,8 +52,10 @@ export type Store = {
   entities?: Record<string, EntityRecord>;
   /** 工商憑證綁定挑戰（一次性，10 分鐘） */
   moeacaChallenges?: Record<string, { entity: string; account: string; tbs: string; exp: number; used: boolean }>;
-  /** 聊天附件（檔案內容在傳送端就以一次性金鑰加密，伺服器只保存密文；金鑰在端對端加密的訊息裡） */
-  chatBlobs?: Record<string, { from: string; to: string; size: number; createdAt: number }>;
+  /** DropHere 存取金鑰（聊天、通話、檔案）：地址 → 金鑰 ID 與以 AES-256-GCM 加密的 Secret */
+  dropHere?: Record<string, { keyId: string; secret: string; linkedAt: number }>;
+  /** 聊天室（DropHere CAFECA Room，兩人一間）：房號 → 成員、建立者（房主）、最後活動時間 */
+  dropHereRooms?: Record<string, { members: string[]; owner: string; createdAt: number; lastAt?: number }>;
   identitySync?: { lastBlock: number; log: { account: string; block: number; action: "reattest" | "suspend" | "skip"; tx?: string; at: number }[] };
   /** 依賴方（資料調閱 API 的使用者，規格 §16.6 P2）：id → 登記資料；API 金鑰只存 SHA-256 */
   relyingParties?: Record<string, RelyingParty>;
@@ -320,7 +308,7 @@ export type KycCase = {
 export type CardOrder = { owner: string; txHash: string; amount: string; paidAt: number; used: boolean; replaces?: string; issuedFor?: string };
 
 const FILE = path.join(process.cwd(), "data", "store.json");
-const EMPTY: Store = { handles: {}, profiles: {}, messages: [], agents: {}, visa: [], visaChannels: {}, kyc: {}, kycChallenges: {}, cardOrders: {}, pairings: {}, tickets: {} };
+const EMPTY: Store = { handles: {}, profiles: {}, agents: {}, visa: [], visaChannels: {}, kyc: {}, kycChallenges: {}, cardOrders: {}, pairings: {}, tickets: {} };
 
 let lock: Promise<unknown> = Promise.resolve();
 

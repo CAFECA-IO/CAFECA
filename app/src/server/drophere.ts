@@ -1,0 +1,413 @@
+import "server-only";
+import { createCipheriv, createDecipheriv, createHash, createHmac, randomBytes } from "crypto";
+import { getAddress, isAddress, type Address } from "viem";
+import type { SignInResponse } from "@/lib/signin";
+import { env } from "./env";
+import { HttpError } from "./session";
+import { read, update } from "./store";
+
+/**
+ * 聊天、視訊通話與檔案分享改用 DropHere 的 CAFECA Room（服務房間）。
+ * 規格：https://github.com/CAFECA-IO/SwarmStorage/blob/main/CAFECA.md
+ *
+ * - 連結：使用者以 Passkey 簽署綁定 DropHere 網域的「Sign in with CAFECA」訊息，
+ *   本伺服器代為送到 DropHere 登入並建立一把屬於該帳戶的存取金鑰（S3 / MCP token），加密後保存。
+ * - 房間：兩人一間 CAFECA Room，房號由雙方地址決定（16 字元 hex）；由發起的一方建立，並授權對方寫入。
+ * - 聊天：以自己的金鑰 join 取得聊天 token，事件串流（SSE）與送訊息經本伺服器轉送（DropHere 聊天 API 不開放跨網域）。
+ * - 檔案：S3 預先簽章網址，瀏覽器直接上傳、閱覽與下載（DropHere 的 S3 介面開放跨網域）。
+ * - 通話：DropHere 發的 LiveKit 入場憑證，瀏覽器以 livekit-client 連線。
+ */
+
+export const DROPHERE = (process.env.DROPHERE_URL ?? "https://drophere.io").trim().replace(/\/+$/, "");
+const ORIGIN = () => new URL(DROPHERE).origin;
+const S3_ENDPOINT = () => `${DROPHERE}/s3`;
+const S3_REGION = "us-east-1";
+const LOGIN_COOKIE = "drophere_login";
+const SESSION_COOKIE = "drophere_session";
+
+/** 未連結 DropHere 時的錯誤訊息（前端以此判斷要顯示連結畫面） */
+export const NOT_LINKED = "DROPHERE_NOT_LINKED";
+
+export class DropHereError extends HttpError {
+  constructor(
+    status: number,
+    public code: string,
+    message: string,
+  ) {
+    super(status >= 500 || !status ? 502 : status, message);
+  }
+}
+
+type Envelope<T> = { success: boolean; code: string; message: string; payload: T };
+
+async function dh<T>(
+  path: string,
+  init: { method?: string; bearer?: string; cookie?: string; origin?: boolean; body?: unknown } = {},
+): Promise<{ payload: T; res: Response }> {
+  const headers = new Headers();
+  if (init.bearer) headers.set("authorization", `Bearer ${init.bearer}`);
+  if (init.cookie) headers.set("cookie", init.cookie);
+  if (init.origin) headers.set("origin", ORIGIN());
+  if (init.body !== undefined) headers.set("content-type", "application/json");
+  let res: Response;
+  try {
+    res = await fetch(DROPHERE + path, {
+      method: init.method ?? (init.body === undefined ? "GET" : "POST"),
+      headers,
+      body: init.body === undefined ? undefined : JSON.stringify(init.body),
+      cache: "no-store",
+    });
+  } catch {
+    throw new DropHereError(502, "NETWORK", "無法連線到 DropHere，請稍後再試");
+  }
+  const j = (await res.json().catch(() => null)) as Envelope<T> | null;
+  if (!j || !j.success) throw new DropHereError(res.status, j?.code ?? "", translate(j?.code, j?.message ?? `DropHere HTTP ${res.status}`));
+  return { payload: j.payload, res };
+}
+
+function translate(code: string | undefined, message: string): string {
+  if (code === "RATE_LIMIT") return "訊息送得太快，請稍候再試";
+  if (code === "NOT_FOUND") return "找不到這個聊天室，或你沒有權限";
+  if (/Invalid or revoked access key/i.test(message)) return "DropHere 連結已失效，請重新啟用聊天";
+  if (/Invalid or expired chat token|Join the room first/i.test(message)) return "聊天連線已過期，請重新進入聊天室";
+  if (/call is full/i.test(message)) return "通話人數已滿";
+  if (/Calls are not enabled/i.test(message)) return "DropHere 目前沒有開放視訊通話";
+  return message;
+}
+
+// ───────────────────────── 金鑰保存（AES-256-GCM） ─────────────────────────
+
+const sealKey = () => createHash("sha256").update(`${env.sessionSecret()}:drophere-access-key`).digest();
+
+function seal(plain: string): string {
+  const iv = randomBytes(12);
+  const c = createCipheriv("aes-256-gcm", sealKey(), iv);
+  const ct = Buffer.concat([c.update(plain, "utf8"), c.final()]);
+  return Buffer.concat([iv, c.getAuthTag(), ct]).toString("base64url");
+}
+
+function unseal(sealed: string): string {
+  const buf = Buffer.from(sealed, "base64url");
+  const d = createDecipheriv("aes-256-gcm", sealKey(), buf.subarray(0, 12));
+  d.setAuthTag(buf.subarray(12, 28));
+  return Buffer.concat([d.update(buf.subarray(28)), d.final()]).toString("utf8");
+}
+
+type Creds = { keyId: string; secret: string; token: string };
+
+export async function credsOf(me: Address): Promise<Creds | null> {
+  const rec = (await read()).dropHere?.[getAddress(me)];
+  if (!rec) return null;
+  try {
+    const secret = unseal(rec.secret);
+    return { keyId: rec.keyId, secret, token: `${rec.keyId}.${secret}` };
+  } catch {
+    return null;
+  }
+}
+
+async function requireCreds(me: Address): Promise<Creds> {
+  const c = await credsOf(me);
+  if (!c) throw new HttpError(412, NOT_LINKED);
+  return c;
+}
+
+/** 金鑰被撤銷時清掉，讓使用者重新連結 */
+async function withCreds<T>(me: Address, fn: (c: Creds) => Promise<T>): Promise<T> {
+  const c = await requireCreds(me);
+  try {
+    return await fn(c);
+  } catch (e) {
+    if (e instanceof DropHereError && e.status === 401 && /DropHere 連結已失效/.test(e.message)) {
+      await update((s) => {
+        if (s.dropHere?.[getAddress(me)]?.keyId === c.keyId) delete s.dropHere[getAddress(me)];
+      });
+      throw new HttpError(412, NOT_LINKED);
+    }
+    throw e;
+  }
+}
+
+// ───────────────────────── 連結（Sign in with CAFECA → 存取金鑰） ─────────────────────────
+
+type Pending = { attemptId: string; nonce: string; expiresAt: number };
+const g = globalThis as unknown as { dropHereLinks?: Map<string, Pending> };
+const pending = (g.dropHereLinks ??= new Map());
+
+const cookieOf = (res: Response, name: string): string | null => {
+  for (const c of res.headers.getSetCookie()) {
+    const [pair] = c.split(";");
+    const eq = pair.indexOf("=");
+    if (pair.slice(0, eq).trim() === name) return pair.slice(eq + 1).trim() || null;
+  }
+  return null;
+};
+
+/** 第一步：向 DropHere 取得 nonce，回傳給錢包組出要簽署的 SignIn 訊息 */
+export async function startLink(me: Address) {
+  const { payload, res } = await dh<{ nonce: string; issuedAt: number; expiresAt: number }>("/api/v1/auth/cafeca/nonce", { method: "POST", origin: true });
+  const attemptId = cookieOf(res, LOGIN_COOKIE);
+  if (!attemptId) throw new DropHereError(502, "", "DropHere 沒有回傳登入流程識別碼");
+  pending.set(getAddress(me), { attemptId, nonce: payload.nonce, expiresAt: payload.expiresAt * 1000 });
+  return { domain: ORIGIN(), uri: `${ORIGIN()}/`, nonce: payload.nonce, issuedAt: payload.issuedAt, expiresAt: payload.expiresAt };
+}
+
+/** 第二步：把錢包簽好的結果送到 DropHere 登入，建立存取金鑰並保存 */
+export async function finishLink(me: Address, response: SignInResponse) {
+  const key = getAddress(me);
+  const p = pending.get(key);
+  pending.delete(key);
+  if (!p || p.expiresAt <= Date.now()) throw new HttpError(400, "授權已逾時，請再試一次");
+  if (!isAddress(response?.account ?? "") || getAddress(response.account) !== key) throw new HttpError(400, "簽署的帳戶與目前登入的身分不一致");
+  if (response.message?.nonce !== p.nonce || response.message?.domain !== ORIGIN()) throw new HttpError(400, "授權內容不正確");
+
+  const { res } = await dh<{ account: string; handle: string | null }>("/api/v1/auth/cafeca/login", {
+    method: "POST",
+    origin: true,
+    cookie: `${LOGIN_COOKIE}=${p.attemptId}`,
+    body: response,
+  });
+  const session = cookieOf(res, SESSION_COOKIE);
+  if (!session) throw new DropHereError(502, "", "DropHere 登入失敗");
+  const cookie = `${SESSION_COOKIE}=${session}`;
+
+  const { payload: created } = await dh<{ accessKeyId: string; secretAccessKey: string }>("/api/v1/me/access-keys", {
+    method: "POST",
+    origin: true,
+    cookie,
+    body: { name: "CAFECA App" },
+  });
+
+  const old = (await read()).dropHere?.[key];
+  await update((s) => {
+    s.dropHere ??= {};
+    s.dropHere[key] = { keyId: created.accessKeyId, secret: seal(created.secretAccessKey), linkedAt: Date.now() };
+  });
+  // 舊金鑰撤銷（盡力而為；每個帳戶最多 10 把）
+  if (old && old.keyId !== created.accessKeyId) {
+    await dh(`/api/v1/me/access-keys/${encodeURIComponent(old.keyId)}`, { method: "DELETE", origin: true, cookie }).catch(() => undefined);
+  }
+  // DropHere 的 session 只用來建立金鑰，不保留
+  await dh("/api/v1/auth/session", { method: "DELETE", origin: true, cookie }).catch(() => undefined);
+}
+
+export async function isLinked(me: Address) {
+  return !!(await read()).dropHere?.[getAddress(me)];
+}
+
+// ───────────────────────── 房間 ─────────────────────────
+
+const lc = (a: string) => a.toLowerCase();
+
+/** 兩人的房號：sha256("cafeca-chat:" + 排序後的地址) 前 8 bytes */
+export function roomIdFor(a: Address, b: Address): string {
+  const pair = [lc(a), lc(b)].sort().join(",");
+  return createHash("sha256").update(`cafeca-chat:${pair}`).digest("hex").slice(0, 16);
+}
+
+/** DropHere 的成員雜湊與房內固定代號（訊息的 authorId、通話的 identity） */
+const memberHash = (a: string) => createHash("sha256").update(`cafeca:${lc(a)}`).digest("hex");
+export const authorIdFor = (roomId: string, a: string) => createHash("sha256").update(`${roomId}:${memberHash(a)}`).digest("hex").slice(0, 16);
+
+export const isRoomId = (id: string) => /^[0-9a-f]{16}$/.test(id);
+
+/** 確認是這個房間的成員，回傳對方地址 */
+export async function membership(me: Address, roomId: string): Promise<{ peer: Address; members: Address[] }> {
+  if (!isRoomId(roomId)) throw new HttpError(404, "找不到這個聊天室");
+  const r = (await read()).dropHereRooms?.[roomId];
+  const key = getAddress(me);
+  if (!r || !r.members.includes(key)) throw new HttpError(404, "找不到這個聊天室");
+  const members = r.members.map((m) => getAddress(m));
+  return { peer: members.find((m) => m !== key) ?? key, members };
+}
+
+/** 開啟（或第一次建立）與對方的聊天室 */
+export async function ensureRoom(me: Address, peer: Address): Promise<string> {
+  const a = getAddress(me);
+  const b = getAddress(peer);
+  if (a === b) throw new HttpError(400, "不能和自己聊天");
+  const id = roomIdFor(a, b);
+  if ((await read()).dropHereRooms?.[id]) return id;
+
+  await withCreds(a, async (c) => {
+    try {
+      await dh("/api/v1/me/service-rooms", { method: "POST", bearer: c.token, body: { id, name: "CAFECA chat" } });
+    } catch (e) {
+      // 已經是自己的房間（例如本機紀錄遺失）時繼續授權
+      if (!(e instanceof DropHereError && e.code === "CONFLICT" && /own/i.test(e.message))) throw e;
+    }
+    await dh(`/api/v1/me/service-rooms/${id}`, { method: "PATCH", bearer: c.token, body: { addWriters: [lc(b)] } });
+  });
+
+  await update((s) => {
+    s.dropHereRooms ??= {};
+    s.dropHereRooms[id] ??= { members: [a, b], owner: a, createdAt: Date.now(), lastAt: Date.now() };
+  });
+  return id;
+}
+
+export async function touchRoom(roomId: string) {
+  await update((s) => {
+    const r = s.dropHereRooms?.[roomId];
+    if (r) r.lastAt = Date.now();
+  });
+}
+
+export async function listRooms(me: Address) {
+  const s = await read();
+  const key = getAddress(me);
+  return Object.entries(s.dropHereRooms ?? {})
+    .filter(([, r]) => r.members.includes(key))
+    .map(([id, r]) => {
+      const peer = getAddress(r.members.find((m) => m !== key) ?? key);
+      return { id, peer, handle: s.profiles[peer]?.handle ?? null, peerLinked: !!s.dropHere?.[peer], lastAt: r.lastAt ?? r.createdAt };
+    })
+    .sort((x, y) => y.lastAt - x.lastAt);
+}
+
+// ───────────────────────── 聊天與通話 ─────────────────────────
+
+export async function joinChat(me: Address, roomId: string) {
+  const { peer, members } = await membership(me, roomId);
+  const joined = await withCreds(me, async (c) => {
+    const { payload } = await dh<{ token: string; memberId: string; nickname: string; expiresAt: number }>(`/api/v1/room/${roomId}/chat/join`, {
+      method: "POST",
+      bearer: c.token,
+    });
+    return payload;
+  });
+  const call = await dh<{ enabled: boolean; participants: number }>(`/api/v1/room/${roomId}/call`, { bearer: joined.token })
+    .then((r) => r.payload)
+    .catch(() => ({ enabled: false, participants: 0 }));
+  const s = await read();
+  const people = Object.fromEntries(members.map((m) => [authorIdFor(roomId, m), { address: m, handle: s.profiles[m]?.handle ?? null }]));
+  return {
+    token: joined.token,
+    expiresAt: joined.expiresAt,
+    me: authorIdFor(roomId, me),
+    peer: { address: peer, handle: s.profiles[peer]?.handle ?? null, linked: !!s.dropHere?.[peer] },
+    people,
+    call,
+  };
+}
+
+/** 以聊天 token 呼叫 DropHere 的房間 API（送訊息、往前讀取、通話憑證） */
+export async function roomApi<T>(roomId: string, path: string, chatToken: string, body?: unknown, method?: string) {
+  if (!/^[A-Za-z0-9._~+/=-]{10,2048}$/.test(chatToken)) throw new HttpError(401, "聊天連線已過期，請重新進入聊天室");
+  return (await dh<T>(`/api/v1/room/${roomId}${path}`, { bearer: chatToken, body, method })).payload;
+}
+
+// ───────────────────────── 檔案（S3 預先簽章網址） ─────────────────────────
+
+function uriEncode(value: string, keepSlash = false): string {
+  let out = "";
+  for (const byte of Buffer.from(value, "utf-8")) {
+    const ch = String.fromCharCode(byte);
+    if (/[A-Za-z0-9\-_.~]/.test(ch) || (keepSlash && ch === "/")) out += ch;
+    else out += `%${byte.toString(16).toUpperCase().padStart(2, "0")}`;
+  }
+  return out;
+}
+
+const hmac = (key: Buffer | string, data: string) => createHmac("sha256", key).update(data, "utf-8").digest();
+const sha256Hex = (data: string) => createHash("sha256").update(data).digest("hex");
+
+/** AWS Signature V4 預先簽章網址（與 DropHere 的 S3 介面相同的作法：只簽 host、UNSIGNED-PAYLOAD） */
+function presign(c: Creds, method: "GET" | "PUT", objectPath: string, expiresIn: number, extraQuery: [string, string][] = []): string {
+  const amzDate = new Date().toISOString().replace(/[-:]/g, "").replace(/\.\d{3}/, "");
+  const date = amzDate.slice(0, 8);
+  const scope = `${date}/${S3_REGION}/s3/aws4_request`;
+  const url = new URL(S3_ENDPOINT());
+  const canonicalPath = `${uriEncode(url.pathname.replace(/\/+$/, ""), true)}${uriEncode(objectPath, true)}`;
+  const query = [
+    ...extraQuery,
+    ["X-Amz-Algorithm", "AWS4-HMAC-SHA256"],
+    ["X-Amz-Credential", `${c.keyId}/${scope}`],
+    ["X-Amz-Date", amzDate],
+    ["X-Amz-Expires", String(expiresIn)],
+    ["X-Amz-SignedHeaders", "host"],
+  ]
+    .map(([k, v]) => [uriEncode(k), uriEncode(v)])
+    .sort((a, b) => (a[0] === b[0] ? (a[1] < b[1] ? -1 : a[1] > b[1] ? 1 : 0) : a[0] < b[0] ? -1 : 1))
+    .map(([k, v]) => `${k}=${v}`)
+    .join("&");
+  const canonicalRequest = [method, canonicalPath, query, `host:${url.host}\n`, "host", "UNSIGNED-PAYLOAD"].join("\n");
+  const stringToSign = ["AWS4-HMAC-SHA256", amzDate, scope, sha256Hex(canonicalRequest)].join("\n");
+  const signingKey = hmac(hmac(hmac(hmac(`AWS4${c.secret}`, date), S3_REGION), "s3"), "aws4_request");
+  const signature = createHmac("sha256", signingKey).update(stringToSign, "utf-8").digest("hex");
+  return `${url.protocol}//${url.host}${canonicalPath}?${query}&X-Amz-Signature=${signature}`;
+}
+
+const FILE_PREFIX = "files/";
+export const MAX_UPLOAD = 2 * 1024 * 1024 * 1024;
+
+export type RoomFile = { key: string; name: string; size: number; lastModified: number; uploader: Address | null };
+
+const xmlUnescape = (s: string) =>
+  s.replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&#(\d+);/g, (_, n) => String.fromCharCode(Number(n))).replace(/&amp;/g, "&");
+
+/** 檔名：files/<毫秒時間>-<上傳者地址前 8 碼>/<原始檔名> */
+export const fileNameOf = (key: string) => key.split("/").slice(2).join("/") || key;
+
+function uploaderOf(key: string, members: Address[]): Address | null {
+  const tag = /^files\/\d+-([0-9a-f]{8})\//.exec(key)?.[1];
+  return (tag && members.find((m) => lc(m).slice(2, 10) === tag)) || null;
+}
+
+export async function listFiles(me: Address, roomId: string): Promise<RoomFile[]> {
+  const { members } = await membership(me, roomId);
+  return withCreds(me, async (c) => {
+    const url = presign(c, "GET", `/${roomId}`, 60, [
+      ["list-type", "2"],
+      ["prefix", FILE_PREFIX],
+      ["max-keys", "1000"],
+    ]);
+    const res = await fetch(url, { cache: "no-store" }).catch(() => null);
+    const xml = res ? await res.text() : "";
+    if (!res?.ok) {
+      if (res?.status === 403) throw new HttpError(412, NOT_LINKED);
+      throw new DropHereError(502, "", "無法讀取檔案清單");
+    }
+    return [...xml.matchAll(/<Contents>([\s\S]*?)<\/Contents>/g)]
+      .map((m) => {
+        const key = xmlUnescape(/<Key>([\s\S]*?)<\/Key>/.exec(m[1])?.[1] ?? "");
+        return {
+          key,
+          name: fileNameOf(key),
+          size: Number(/<Size>(\d+)<\/Size>/.exec(m[1])?.[1] ?? 0),
+          lastModified: Date.parse(/<LastModified>([^<]+)<\/LastModified>/.exec(m[1])?.[1] ?? "") || 0,
+          uploader: uploaderOf(key, members),
+        };
+      })
+      .filter((f) => f.key.startsWith(FILE_PREFIX) && !f.key.endsWith("/"))
+      .sort((a, b) => b.lastModified - a.lastModified);
+  });
+}
+
+const cleanName = (name: string) =>
+  name
+    .replace(/[\u0000-\u001f\u007f/\\]/g, "_")
+    .replace(/^\.+/, "")
+    .trim()
+    .slice(0, 150) || "file";
+
+/** 上傳：回傳預先簽章的 PUT 網址，瀏覽器直接上傳到 DropHere */
+export async function uploadUrl(me: Address, roomId: string, name: string, size: number) {
+  await membership(me, roomId);
+  if (!Number.isFinite(size) || size <= 0) throw new HttpError(400, "沒有檔案內容");
+  if (size > MAX_UPLOAD) throw new HttpError(413, "檔案不能超過 2 GB");
+  const key = `${FILE_PREFIX}${Date.now()}-${lc(me).slice(2, 10)}/${cleanName(name)}`;
+  const url = await withCreds(me, async (c) => presign(c, "PUT", `/${roomId}/${key}`, 30 * 60));
+  return { key, url };
+}
+
+const validKey = (key: string) => key.startsWith(FILE_PREFIX) && !key.split("/").some((p) => p === ".." || p === ".") && key.length < 1024;
+
+/** 閱覽或下載：預先簽章的 GET 網址（1 小時） */
+export async function fileUrl(me: Address, roomId: string, key: string, download: boolean) {
+  await membership(me, roomId);
+  if (!validKey(key)) throw new HttpError(400, "檔案路徑錯誤");
+  const name = fileNameOf(key);
+  const disposition = `${download ? "attachment" : "inline"}; filename*=UTF-8''${encodeURIComponent(name)}`;
+  return withCreds(me, async (c) => presign(c, "GET", `/${roomId}/${key}`, 3600, [["response-content-disposition", disposition]]));
+}

@@ -138,7 +138,7 @@ export default function Landing() {
         {/* ── 怎麼使用 ── */}
         <Section id="how" eyebrow="怎麼使用" title="一個身分，用在生活的每個地方">
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-            <UseCase n="01" title="端對端加密聊天" body="以 @代稱 或掃描身分 QR 加入聯絡人；訊息、照片、檔案與位置只以密文經過伺服器。" />
+            <UseCase n="01" title="聊天、視訊與檔案分享" body="以 @代稱 或掃描身分 QR 開始聊天；訊息、位置、視訊通話與檔案分享透過 DropHere CAFECA Room 傳送。" />
             <UseCase n="02" title="登入網站不用密碼" body="支援的網站看到你的身分簽章就能登入，不必再記一組密碼、等一封驗證信。" />
             <UseCase n="03" title="證明年齡或身分等級" body="買酒、租車、參加活動，只出示「已實名、已成年」的證明，不必交出證件影本。" />
             <UseCase n="04" title="出示票券入場" body="活動與交通票券收在「票券」頁，點一下出示 QR，驗票人員確認發行方簽章與持有人。" />

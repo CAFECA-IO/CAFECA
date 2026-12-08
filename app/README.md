@@ -1,6 +1,6 @@
 # CAFECA 數位身分錢包（Next.js 16 原型）
 
-以 FIDO2 金鑰為身分根（不需第三方登入）、Passkey 與 CAFECA 卡操作的智能合約錢包，整合端對端加密聊天、聊天內支付、AI 子錢包與 Visa 支出通道。
+以 FIDO2 金鑰為身分根（不需第三方登入）、Passkey 與 CAFECA 卡操作的智能合約錢包，整合聊天、視訊通話與檔案分享（DropHere CAFECA Room）、聊天內支付、AI 子錢包與 Visa 支出通道。
 
 **2026-12-07 起改用 BorgChain 主網（chain ID 28222），部署於 Caloud**（計畫見 [docs/borgchain-caloud-plan.md](../docs/borgchain-caloud-plan.md)）：
 
@@ -95,7 +95,7 @@ PUBLIC_ORIGIN=https://cafeca.io npm run deploy:server
 | `/wallet` | TWDC 與 BOLT 餘額、轉帳（即時預覽需要手機或卡片）、收款 QR、測試幣、額度、紀錄；BOLT 預設可轉帳：新版工廠開戶時即設定平台預設 BOLT 額度（每筆 10、每日 50 BOLT，部署時讀 `NATIVE_DEFAULT_PER_TX`／`NATIVE_DEFAULT_DAILY`）；舊工廠建立、BOLT 額度為 0 的帳戶可在錢包內啟用（v2 由管理者帳戶代為設定；v1 由帳戶自己設定，綁卡即時、否則排程 72 小時，bundler 只放行這一種自行設定） | §4.3 |
 | `/card` | 完成 KYC 後付費購買實體卡（TWDC 付款給發卡方）→ 綁定、掛失補發、Visa 通道、POS 刷卡模擬 | §4.5、§6.4、§9 |
 | `/agents` | AI 代理與支出通道、x402 商家購買、超額 intent 以卡片核准、撥款、撤銷 | §6 |
-| `/chat` | 「＋」選單：轉帳、收款、相機、檔案（10 MB 內，本機加密後才上傳）、分享位置（確認後才送出）；代稱（第一次設定免費、之後固定，變更需付 150 TWDC，舊代稱保留）、裝置金鑰上鏈、E2EE 訊息、付款請求與聊天內付款、AI 核准通知 | §7 |
+| `/chat` | 聊天室（DropHere CAFECA Room，兩人一間）：文字、位置、視訊通話（LiveKit）、檔案分享與閱覽／下載（最大 2 GB）；第一次使用以 Passkey 授權 drophere.io；顯示對方的 @代稱；進入聊天室時隱藏下方選單 | §7 |
 | `/security` | 資料調閱紀錄（誰依什麼依據調閱了哪些實名資料，當事人同意類以 Passkey 回覆）、裝置金鑰（同級、可互相移除）、實體卡與平台備援金鑰（不可移除）、連結其他裝置、額度（唯讀）、恢復狀態與取消、登出 | §4、§5 |
 | `/company` | 公司帳戶：建立（你成為第一位管理者）、以統編申請商工登記驗證（代表人本人自動通過，否則上傳授權書）、成員（管理者／經辦）、代公司轉帳；登入網站時可選「以公司身分」 | §16.4 |
 | `/admin/entity` | 法人驗證人工複核：商工登記資料、申請人與代表人比對、授權書；核准後簽發法人證明 | §16.4 |
@@ -130,7 +130,7 @@ Next.js Route Handlers（伺服器）
  ├─ /api/visa        模擬發卡處理商（authorize／capture）
  ├─ /api/agent       AI 代理（規則式，金鑰代表 TEE）
  ├─ /api/merchant    x402 商家
- └─ /api/chat        密文轉存
+ └─ /api/rooms       聊天室（轉送 DropHere 聊天與通話；檔案以 S3 預先簽章網址直傳）
 
 Boltchain 測試網：EntryPoint v0.8 ＋ CAFECA 合約（../contracts）
 ```

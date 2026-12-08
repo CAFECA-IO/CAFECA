@@ -36,6 +36,7 @@
     "asn1js": "^3.0.10",
     "jose": "^6.2.12",
     "jsqr": "^1.4.0",
+    "livekit-client": "^2.26.2",
     "next": "^16.5.0",
     "onnxruntime-node": "^1.30.0",
     "pkijs": "^3.4.1",

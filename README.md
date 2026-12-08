@@ -1,6 +1,6 @@
 # CAFECA 數位身分錢包
 
-以 Boltchain 為基礎的數位身分證與錢包：在裝置上建立的 FIDO2 金鑰就是身分根（不需要任何第三方帳號），ERC-4337＋ERC-7579 模組化帳戶，以 Passkey 與 CAFECA 卡（指紋＋螢幕）操作，整合端對端加密聊天、支付、AI 子錢包與 Payment Protocol 支出通道，並讓任何網站免註冊使用「Sign in with CAFECA」。
+以 Boltchain 為基礎的數位身分證與錢包：在裝置上建立的 FIDO2 金鑰就是身分根（不需要任何第三方帳號），ERC-4337＋ERC-7579 模組化帳戶，以 Passkey 與 CAFECA 卡（指紋＋螢幕）操作，整合聊天、視訊通話與檔案分享（DropHere CAFECA Room）、支付、AI 子錢包與 Payment Protocol 支出通道，並讓任何網站免註冊使用「Sign in with CAFECA」。
 
 | 目錄 | 內容 |
 | --- | --- |
