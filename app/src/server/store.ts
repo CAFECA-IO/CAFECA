@@ -104,6 +104,92 @@ export type Store = {
   staff?: Record<string, Staff>;
   /** 人員邀請碼（只存 SHA-256；72 小時、一次性） */
   staffInvites?: Record<string, { name: string; roles: StaffRole[]; staffId?: string; by: string; exp: number; used: boolean }>;
+  /** AI Agent（MCP，server/agents.ts）：Agent id → 登記資料；只能由已驗證的公司帳戶登記 */
+  aiAgents?: Record<string, AiAgent>;
+  /** 用戶主動連結 Agent 的授權：`${agentId}:${帳戶小寫}` → 授權 */
+  aiAgentConnections?: Record<string, AiAgentConnection>;
+  /** Agent 送給用戶的通知（收件匣） */
+  aiAgentNotices?: Record<string, AiAgentNotice>;
+  /** OAuth 授權碼與 refresh token（只存 SHA-256） */
+  aiAgentGrants?: Record<string, AiAgentGrant>;
+  /** 用戶檢舉 Agent */
+  aiAgentReports?: { agentId: string; account: string; reason: string; at: number }[];
+};
+
+/** 用戶可授權給 Agent 的權限；第一期只開放 notify */
+export type AgentScope = "notify" | "chat" | "info" | "sign";
+
+export type AiAgent = {
+  id: string;
+  /** 負責的公司帳戶（法人地址，小寫） */
+  entity: string;
+  name: string;
+  purpose: string;
+  homepage?: string;
+  /** 申請的權限（用戶在授權畫面逐項勾選） */
+  scopes: AgentScope[];
+  /** OAuth 授權碼流程允許的 redirect_uri */
+  redirectUris: string[];
+  /** client secret 的 SHA-256 */
+  secretHash: string;
+  secretRotatedAt: number;
+  /** active；disabled＝公司停用；suspended＝平台暫停（檢舉或管理者）；revoked＝已刪除 */
+  status: "active" | "disabled" | "suspended" | "revoked";
+  statusReason?: string;
+  statusAt?: number;
+  /** 每日總量上限的調整（管理者核准） */
+  quota?: { notifyPerDay?: number };
+  createdAt: number;
+  createdBy: string;
+  updatedAt?: number;
+};
+
+export type AiAgentConnection = {
+  agentId: string;
+  account: string;
+  /** 用戶在這個 Agent 的專屬代號（不同 Agent 不同） */
+  sub: string;
+  scopes: AgentScope[];
+  /** 同意提供代稱給 Agent */
+  shareHandle: boolean;
+  /** 重要通知也寄到聯絡 Email（Email 本身不提供給 Agent） */
+  emailImportant: boolean;
+  /** Agent 連結頁帶的自訂參數（Agent 用來對應自己的用戶） */
+  ref?: string;
+  createdAt: number;
+  updatedAt: number;
+  expiresAt: number | null;
+  revokedAt?: number;
+  /** 用戶封鎖：不能再收到這個 Agent 的任何東西，也不能再連結，直到解除 */
+  blockedAt?: number;
+  lastActionAt?: number;
+};
+
+export type AiAgentNotice = {
+  id: string;
+  agentId: string;
+  account: string;
+  title: string;
+  body: string;
+  url?: string;
+  importance: "normal" | "important";
+  createdAt: number;
+  readAt?: number;
+  email?: { sent: boolean; reason?: string };
+};
+
+export type AiAgentGrant = {
+  kind: "code" | "refresh";
+  agentId: string;
+  /** 授權的公司管理者 */
+  by: string;
+  scope: string;
+  resource: string;
+  exp: number;
+  used?: boolean;
+  redirectUri?: string;
+  codeChallenge?: string;
+  createdAt: number;
 };
 
 export type AccountDeletion = {

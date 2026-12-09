@@ -39,11 +39,31 @@ const nextConfig: NextConfig = {
   serverExternalPackages: ["pkcs11js"],
   // Sign in with CAFECA（規格 §15）：公開的探索文件
   async rewrites() {
-    return [{ source: "/.well-known/cafeca-configuration", destination: "/api/signin/config" }];
+    return [
+      { source: "/.well-known/cafeca-configuration", destination: "/api/signin/config" },
+      // AI Agent（MCP）：OAuth 2.1 授權伺服器與受保護資源的中繼資料、MCP 端點
+      { source: "/.well-known/oauth-authorization-server", destination: "/api/oauth/metadata" },
+      { source: "/.well-known/oauth-authorization-server/mcp", destination: "/api/oauth/metadata" },
+      { source: "/.well-known/oauth-protected-resource", destination: "/api/oauth/resource" },
+      { source: "/.well-known/oauth-protected-resource/mcp", destination: "/api/oauth/resource" },
+      { source: "/mcp", destination: "/api/mcp" },
+    ];
   },
   // 瀏覽器 SDK 允許任何網站以 <script> 或 import 載入
   async headers() {
-    return [{ source: "/sdk/:path*", headers: [{ key: "access-control-allow-origin", value: "*" }, { key: "cache-control", value: "public, max-age=300" }] }];
+    // MCP 端點與權杖端點：瀏覽器中的 MCP 用戶端（例如 MCP Inspector）需要 CORS；驗證一律靠 Bearer 權杖或 client_secret，不用 cookie
+    const cors = [
+      { key: "access-control-allow-origin", value: "*" },
+      { key: "access-control-allow-methods", value: "GET, POST, DELETE, OPTIONS" },
+      { key: "access-control-allow-headers", value: "authorization, content-type, mcp-protocol-version, mcp-session-id" },
+      { key: "access-control-expose-headers", value: "www-authenticate, mcp-session-id, retry-after" },
+    ];
+    return [
+      { source: "/sdk/:path*", headers: [{ key: "access-control-allow-origin", value: "*" }, { key: "cache-control", value: "public, max-age=300" }] },
+      { source: "/mcp", headers: cors },
+      { source: "/api/mcp", headers: cors },
+      { source: "/api/oauth/:path(token|revoke)", headers: cors },
+    ];
   },
 };
 

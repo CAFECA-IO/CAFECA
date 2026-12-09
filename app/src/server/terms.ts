@@ -16,16 +16,34 @@ import { SIGNATURE_ERROR, verifyAccountSignature } from "./passkey-auth";
  * 版本變更後，所有人都要重新同意才能繼續使用；實名驗證送件也要求已同意目前版本。
  */
 
-const DEFAULT_VERSION = "2026-12";
 const dir = (v: string) => path.join(/*turbopackIgnore: true*/ process.cwd(), "content", "terms", v);
 
-/** 目前版本：TERMS_VERSION 指定的版本資料夾不存在時（例如已移除的草案），改用預設正式版 */
+/**
+ * 正式版與生效時間（臺灣時間）：時間一到自動改用新版本，所有人需重新同意才能繼續使用。
+ * 2027-01：新增第六條之一「AI Agent」與隱私權告知的 AI Agent 項目。
+ */
+const SCHEDULE: { version: string; from: number }[] = [
+  { version: "2026-12", from: 0 },
+  { version: "2027-01", from: Date.parse("2027-01-01T00:00:00+08:00") },
+];
+
+/** 依生效時間的目前正式版 */
+const scheduledVersion = (now = Date.now()) => {
+  const list = SCHEDULE.filter((x) => x.from <= now && existsSync(path.join(dir(x.version), "terms.md")));
+  return list.length ? list[list.length - 1].version : SCHEDULE[0].version;
+};
+
+/** 下一個已排定、尚未生效的版本（供生效前公告） */
+export const upcomingTerms = (now = Date.now()) => SCHEDULE.find((x) => x.from > now && existsSync(path.join(dir(x.version), "terms.md"))) ?? null;
+
+/** 目前版本：TERMS_VERSION 可指定（測試或提前生效）；指定的資料夾不存在時（例如已移除的草案），改用依生效時間的正式版 */
 export const termsVersion = () => {
+  const def = scheduledVersion();
   const v = process.env.TERMS_VERSION?.trim();
-  if (!v || v === DEFAULT_VERSION) return DEFAULT_VERSION;
+  if (!v || v === def) return def;
   if (/^[A-Za-z0-9._-]+$/.test(v) && existsSync(path.join(dir(v), "terms.md"))) return v;
-  console.warn(`[terms] TERMS_VERSION=${v} 的條款不存在，改用 ${DEFAULT_VERSION}`);
-  return DEFAULT_VERSION;
+  console.warn(`[terms] TERMS_VERSION=${v} 的條款不存在，改用 ${def}`);
+  return def;
 };
 
 export async function termsDocs(v = termsVersion()) {

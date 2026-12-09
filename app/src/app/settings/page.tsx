@@ -41,6 +41,11 @@ function SettingsBody() {
         <Item href="/company" title="公司帳戶" desc="以商工登記驗證公司，和同事以公司身分登入" />
       </Group>
 
+      <Group title="AI Agent">
+        <Item href="/settings/agents" title="AI Agent" desc="已連結的 AI Agent、權限與最近動作，可撤銷或封鎖" />
+        <Item href="/notices" title="通知" desc="AI Agent 送來的通知" />
+      </Group>
+
       <Group title="其他">
         <Item href="/terms" title="服務條款" />
         <Item href="/privacy" title="隱私權告知" />

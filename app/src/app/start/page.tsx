@@ -15,10 +15,10 @@ import { Button, Notice, Panel, Spinner, errMsg, short, useToast } from "@/compo
 
 const noop = () => () => {};
 
-/** 從深連結（例如第三方登入）過來時，完成後回到原畫面；只接受站內 /dl/ 路徑 */
+/** 從深連結（第三方登入、AI Agent 連結頁、Agent 授權頁）過來時，完成後回到原畫面；只接受這些站內路徑 */
 function dest() {
   const n = new URLSearchParams(window.location.search).get("next");
-  return n && n.startsWith("/dl/") ? n : "/id";
+  return n && /^\/(dl|agent|oauth)\//.test(n) && !n.startsWith("//") ? n : "/id";
 }
 
 export default function Onboarding() {

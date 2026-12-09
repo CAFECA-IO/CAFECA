@@ -1,6 +1,7 @@
 import "server-only";
 import { getAddress, type Address } from "viem";
 import { writeAudit } from "./audit";
+import { removeAgentData } from "./agents";
 import { deleteDropHereAccount } from "./drophere";
 import { maskEmail, notify } from "./email";
 import { policy } from "./policy";
@@ -297,7 +298,7 @@ export async function deleteAccount(by: string, id: string, confirm: string, opt
 
   const removed = await update((s) => {
     const now = Date.now();
-    const n = { devices: 0, handles: 0, profile: 0, chatRooms: 0, tickets: 0, pairings: 0, chatKey: 0 };
+    const n = { devices: 0, handles: 0, profile: 0, chatRooms: 0, tickets: 0, pairings: 0, chatKey: 0, agents: 0 };
     const i = s.identities![k];
     i.closedAt = now;
     i.closedBy = by;
@@ -344,6 +345,8 @@ export async function deleteAccount(by: string, id: string, confirm: string, opt
       delete s.pairings[pid];
       n.pairings++;
     }
+    // AI Agent 的授權與通知（Agent 之後查不到這位用戶）
+    n.agents = removeAgentData(s, k);
     delete s.accountActivity?.[k];
     delete s.emailCodes?.[k];
     const del = s.accountDeletions![k];

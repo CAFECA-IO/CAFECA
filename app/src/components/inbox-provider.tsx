@@ -61,6 +61,9 @@ type Ctx = {
   /** 使用者在來電畫面按下接聽：聊天頁開啟這間房並加入通話 */
   answer: { roomId: string; at: number } | null;
   clearAnswer: () => void;
+  /** AI Agent 通知的未讀數 */
+  notices: number;
+  refreshNotices: () => void;
 };
 
 const InboxCtx = createContext<Ctx>({
@@ -72,6 +75,8 @@ const InboxCtx = createContext<Ctx>({
   setActive: () => {},
   answer: null,
   clearAnswer: () => {},
+  notices: 0,
+  refreshNotices: () => {},
 });
 
 export const useInbox = () => useContext(InboxCtx);
@@ -245,6 +250,29 @@ export function InboxProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const setActive = useCallback((roomId: string | null, inCall: boolean) => setActiveState({ roomId, inCall }), []);
+
+  // AI Agent 通知：開啟時、回到前景時與每分鐘讀一次未讀數
+  const [notices, setNotices] = useState(0);
+  const [noticeGen, setNoticeGen] = useState(0);
+  const refreshNotices = useCallback(() => setNoticeGen((n) => n + 1), []);
+  useEffect(() => {
+    if (!enabled) return;
+    let stop = false;
+    const load = () => {
+      if (document.visibilityState !== "visible") return;
+      api<{ unread: number }>("/api/agents/notices?limit=0")
+        .then((r) => !stop && setNotices(r.unread))
+        .catch(() => undefined);
+    };
+    load();
+    const t = setInterval(load, 60_000);
+    document.addEventListener("visibilitychange", load);
+    return () => {
+      stop = true;
+      clearInterval(t);
+      document.removeEventListener("visibilitychange", load);
+    };
+  }, [enabled, noticeGen]);
   const clearAnswer = useCallback(() => setAnswer(null), []);
 
   const list = useMemo(() => sortRooms([...rooms.values()]), [rooms]);
@@ -263,8 +291,8 @@ export function InboxProvider({ children }: { children: ReactNode }) {
   }, [unread, enabled, path]);
 
   const ctx = useMemo<Ctx>(
-    () => ({ linked, rooms: list, unread, refresh, markRead, setActive, answer, clearAnswer }),
-    [linked, list, unread, refresh, markRead, setActive, answer, clearAnswer],
+    () => ({ linked, rooms: list, unread, refresh, markRead, setActive, answer, clearAnswer, notices: enabled ? notices : 0, refreshNotices }),
+    [linked, list, unread, refresh, markRead, setActive, answer, clearAnswer, enabled, notices, refreshNotices],
   );
 
   return (

@@ -1,0 +1,21 @@
+import { myNotices, readNotices } from "@/server/agents";
+import { handle, requireSession } from "@/server/session";
+
+/**
+ * AI Agent 的通知（收件匣）
+ * GET → { unread, notices }
+ * POST { ids: string[] | "all" } → 標為已讀
+ */
+export const GET = handle(async (req: Request) => {
+  const me = await requireSession();
+  const raw = new URL(req.url).searchParams.get("limit");
+  const limit = raw === null ? 50 : Math.max(0, Math.round(Number(raw)) || 0);
+  return Response.json(await myNotices(me, limit), { headers: { "cache-control": "no-store" } });
+});
+
+export const POST = handle(async (req: Request) => {
+  const me = await requireSession();
+  const b = (await req.json().catch(() => ({}))) as { ids?: string[] | "all" };
+  const ids = b.ids === "all" ? "all" : Array.isArray(b.ids) ? b.ids.map(String) : [];
+  return Response.json({ read: await readNotices(me, ids) });
+});

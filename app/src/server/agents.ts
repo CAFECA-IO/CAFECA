@@ -1,0 +1,807 @@
+import "server-only";
+import { createHash, createHmac, randomBytes, timingSafeEqual } from "crypto";
+import { SignJWT, jwtVerify } from "jose";
+import { getAddress, type Address } from "viem";
+import { writeAudit } from "./audit";
+import { env } from "./env";
+import { Role, roleOf } from "./entity";
+import { HttpError } from "./session";
+import { read, update, type AgentScope, type AiAgent, type AiAgentConnection, type AiAgentNotice, type Store } from "./store";
+
+/**
+ * AI Agent（MCP 第一期：Agent 身分與聯絡）
+ *
+ * - Agent 只能由已驗證的公司帳戶（法人帳戶的管理者）登記，公司即為負責人；登記與使用都不收費。
+ * - Agent 以 OAuth 2.1 取得短效存取權杖呼叫 /mcp（client_credentials，或公司管理者授權的授權碼＋PKCE）。
+ * - Agent 不能搜尋用戶：用戶從 Agent 的連結頁主動連結、逐項勾選權限後，Agent 才取得這位用戶的專屬代號（每個 Agent 不同）。
+ * - 第一期只開放 notify：通知進 CAFECA 收件匣；用戶另外開啟時，重要通知也寄到聯絡 Email（Email 不提供給 Agent）。
+ * - 配額防止濫用（不收費）；用戶可隨時撤銷、封鎖、檢舉，7 天內 3 位不同用戶檢舉即自動暫停。
+ * - 每個 Agent 動作寫入 hash-chained 稽核紀錄。
+ */
+
+// ───────────────────────── 常數與設定 ─────────────────────────
+
+/** 第一期開放的權限 */
+export const AVAILABLE_SCOPES: AgentScope[] = ["notify"];
+export const ALL_SCOPES: AgentScope[] = ["notify", "chat", "info", "sign"];
+export const SCOPE_LABEL: Record<AgentScope, { name: string; desc: string }> = {
+  notify: { name: "傳送通知", desc: "在 CAFECA 收件匣傳送通知給你" },
+  chat: { name: "對話", desc: "與你在 CAFECA 聊天室對話與傳送檔案" },
+  info: { name: "索取資料", desc: "請你填寫資料或提供實名資訊（每次仍需你同意）" },
+  sign: { name: "請求簽章", desc: "請你簽署訊息（每次仍需你以 Passkey 確認）" },
+};
+
+const num = (name: string, d: number) => {
+  const v = Number(process.env[name]);
+  return Number.isFinite(v) && v > 0 ? v : d;
+};
+/** 配額（可以環境變數調整；見 MCP 規劃文件「配額」） */
+export const QUOTA = {
+  notifyPerUserHour: () => num("AGENT_NOTIFY_PER_USER_HOUR", 2),
+  notifyPerUserDay: () => num("AGENT_NOTIFY_PER_USER_DAY", 5),
+  notifyPerAgentDay: () => num("AGENT_NOTIFY_PER_AGENT_DAY", 10_000),
+  callsPerMinute: () => num("AGENT_CALLS_PER_MINUTE", 120),
+  titleMax: 60,
+  bodyMax: 500,
+  agentsPerEntity: () => num("AGENT_MAX_PER_ENTITY", 10),
+  /** 7 天內幾位不同用戶檢舉即自動暫停 */
+  reportsToSuspend: () => num("AGENT_REPORTS_TO_SUSPEND", 3),
+};
+export const ACCESS_TOKEN_TTL = 3600;
+const REFRESH_TTL = 30 * 24 * 3600 * 1000;
+const CODE_TTL = 10 * 60 * 1000;
+const NOTICE_KEEP = 180 * 24 * 3600 * 1000;
+const HOUR = 3600 * 1000;
+const DAY = 24 * HOUR;
+
+/** 名稱不能冒用平台或與人的代稱混淆 */
+const RESERVED = /cafeca|卡菲卡|官方|客服|official|admin|system|support|管理員|系統|staff/i;
+
+const sha256 = (s: string) => createHash("sha256").update(s).digest("hex");
+const b64url = (b: Buffer) => b.toString("base64url");
+const lower = (a: string) => a.toLowerCase();
+const connKey = (agentId: string, account: string) => `${agentId}:${lower(account)}`;
+
+function eqHash(a: string, b: string) {
+  const x = Buffer.from(a, "hex");
+  const y = Buffer.from(b, "hex");
+  return x.length === y.length && timingSafeEqual(x, y);
+}
+
+/** 用戶在某個 Agent 的專屬代號：HMAC(金鑰, agentId ‖ 帳戶)，不同 Agent 無法比對是否為同一人 */
+function subOf(agentId: string, account: string) {
+  const key = process.env.AGENT_PAIRWISE_KEY || `${env.sessionSecret()}:agent-pairwise`;
+  return "u_" + b64url(createHmac("sha256", key).update(`${agentId}|${lower(account)}`).digest()).slice(0, 22);
+}
+
+const tokenKey = () => new TextEncoder().encode(createHash("sha256").update(`${env.sessionSecret()}:agent-access-token`).digest("hex"));
+
+// ───────────────────────── 公司帳戶與 Agent 登記 ─────────────────────────
+
+/** 公司帳戶是否可以負責 Agent：已通過驗證、每日監控沒有暫停或撤銷 */
+export function entityUsable(s: Store, entity: string) {
+  const r = s.entities?.[lower(entity)];
+  return !!r?.verified && !["suspended", "revoked"].includes(r.monitor?.status ?? "ok");
+}
+
+function entityName(s: Store, entity: string) {
+  const r = s.entities?.[lower(entity)];
+  return r?.verified?.name ?? r?.displayName ?? "未驗證的公司";
+}
+
+async function requireEntityAdmin(me: Address, entity: string) {
+  if ((await roleOf(me, getAddress(entity)).catch(() => Role.NONE)) !== Role.ADMIN) throw new HttpError(403, "只有公司帳戶的管理者可以管理 AI Agent");
+}
+
+type AgentInput = { name?: string; purpose?: string; homepage?: string; redirectUris?: string[]; scopes?: string[] };
+
+function cleanInput(p: AgentInput, partial: boolean) {
+  const out: Partial<Pick<AiAgent, "name" | "purpose" | "homepage" | "redirectUris" | "scopes">> = {};
+  if (p.name !== undefined || !partial) {
+    const name = (p.name ?? "").normalize("NFKC").replace(/\s+/g, " ").trim();
+    if (name.length < 2 || name.length > 40) throw new HttpError(400, "名稱需要 2 到 40 個字");
+    if (name.startsWith("@")) throw new HttpError(400, "名稱不能以 @ 開頭（避免與用戶代稱混淆）");
+    if (RESERVED.test(name)) throw new HttpError(400, "名稱不能使用平台保留字（例如 CAFECA、官方、客服）");
+    out.name = name;
+  }
+  if (p.purpose !== undefined || !partial) {
+    const purpose = (p.purpose ?? "").trim();
+    if (purpose.length < 10 || purpose.length > 300) throw new HttpError(400, "用途說明需要 10 到 300 個字，會顯示在用戶的授權畫面");
+    out.purpose = purpose;
+  }
+  if (p.homepage !== undefined) {
+    const h = p.homepage.trim();
+    if (h && !/^https:\/\/[^\s]+$/.test(h)) throw new HttpError(400, "網站需以 https:// 開頭");
+    out.homepage = h || undefined;
+  }
+  if (p.redirectUris !== undefined) {
+    const list = [...new Set(p.redirectUris.map((u) => u.trim()).filter(Boolean))];
+    if (list.length > 10) throw new HttpError(400, "redirect_uri 最多 10 個");
+    for (const u of list) {
+      let url: URL;
+      try {
+        url = new URL(u);
+      } catch {
+        throw new HttpError(400, `redirect_uri 格式錯誤：${u}`);
+      }
+      const loopback = url.protocol === "http:" && ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname);
+      if (url.protocol !== "https:" && !loopback) throw new HttpError(400, `redirect_uri 需為 https（本機開發可用 http://localhost）：${u}`);
+      if (url.hash) throw new HttpError(400, `redirect_uri 不能有 #：${u}`);
+    }
+    out.redirectUris = list;
+  }
+  if (p.scopes !== undefined || !partial) {
+    const scopes = [...new Set((p.scopes ?? ["notify"]).filter((x): x is AgentScope => ALL_SCOPES.includes(x as AgentScope)))];
+    if (!scopes.length) throw new HttpError(400, "至少申請一項權限");
+    out.scopes = scopes;
+  }
+  return out;
+}
+
+export function publicAgent(s: Store, a: AiAgent) {
+  return {
+    id: a.id,
+    name: a.name,
+    purpose: a.purpose,
+    homepage: a.homepage ?? null,
+    scopes: a.scopes,
+    company: { entity: a.entity, name: entityName(s, a.entity), ubn: s.entities?.[a.entity]?.verified?.ubn ?? null, verified: entityUsable(s, a.entity) },
+    status: a.status,
+    active: a.status === "active" && entityUsable(s, a.entity),
+  };
+}
+
+/** 公司後台看到的 Agent（含 redirect_uri 與用量，不含 secret） */
+function companyAgent(s: Store, a: AiAgent) {
+  const now = Date.now();
+  const conns = Object.values(s.aiAgentConnections ?? {}).filter((c) => c.agentId === a.id);
+  return {
+    ...publicAgent(s, a),
+    clientId: a.id,
+    redirectUris: a.redirectUris,
+    statusReason: a.statusReason ?? null,
+    createdAt: a.createdAt,
+    secretRotatedAt: a.secretRotatedAt,
+    connections: conns.filter((c) => connActive(c, now)).length,
+    noticesToday: Object.values(s.aiAgentNotices ?? {}).filter((n) => n.agentId === a.id && n.createdAt > now - DAY).length,
+    notifyPerDay: a.quota?.notifyPerDay ?? QUOTA.notifyPerAgentDay(),
+  };
+}
+
+const newSecret = () => "cas_" + b64url(randomBytes(32));
+
+export async function registerAgent(me: Address, entity: string, p: AgentInput) {
+  await requireEntityAdmin(me, entity);
+  const input = cleanInput(p, false);
+  const secret = newSecret();
+  const agent = await update((s) => {
+    if (!entityUsable(s, entity)) throw new HttpError(403, "公司帳戶需先通過商工登記驗證，才能登記 AI Agent");
+    s.aiAgents ??= {};
+    const mine = Object.values(s.aiAgents).filter((a) => a.entity === lower(entity) && a.status !== "revoked");
+    if (mine.length >= QUOTA.agentsPerEntity()) throw new HttpError(409, `每個公司帳戶最多登記 ${QUOTA.agentsPerEntity()} 個 AI Agent`);
+    if (Object.values(s.aiAgents).some((a) => a.status !== "revoked" && a.name.toLowerCase() === input.name!.toLowerCase()))
+      throw new HttpError(409, "這個名稱已經有其他 Agent 使用");
+    const id = "agt_" + b64url(randomBytes(12));
+    const now = Date.now();
+    const a: AiAgent = {
+      id,
+      entity: lower(entity),
+      name: input.name!,
+      purpose: input.purpose!,
+      homepage: input.homepage,
+      scopes: input.scopes!,
+      redirectUris: input.redirectUris ?? [],
+      secretHash: sha256(secret),
+      secretRotatedAt: now,
+      status: "active",
+      createdAt: now,
+      createdBy: me,
+    };
+    s.aiAgents[id] = a;
+    return companyAgent(s, a);
+  });
+  await writeAudit({ who: me, action: "agent.register", agent: agent.id, entity: lower(entity), name: agent.name, scopes: agent.scopes });
+  return { agent, clientSecret: secret };
+}
+
+async function ownAgent(me: Address, agentId: string) {
+  const a = (await read()).aiAgents?.[agentId];
+  if (!a || a.status === "revoked") throw new HttpError(404, "找不到這個 AI Agent");
+  await requireEntityAdmin(me, a.entity);
+  return a;
+}
+
+export async function companyAgents(me: Address, entity: string) {
+  await requireEntityAdmin(me, entity);
+  const s = await read();
+  return {
+    usable: entityUsable(s, entity),
+    agents: Object.values(s.aiAgents ?? {})
+      .filter((a) => a.entity === lower(entity) && a.status !== "revoked")
+      .sort((x, y) => y.createdAt - x.createdAt)
+      .map((a) => companyAgent(s, a)),
+  };
+}
+
+export async function updateAgent(me: Address, agentId: string, p: AgentInput & { status?: "active" | "disabled" }) {
+  await ownAgent(me, agentId);
+  const input = cleanInput(p, true);
+  const out = await update((s) => {
+    const a = s.aiAgents![agentId];
+    if (input.name && Object.values(s.aiAgents!).some((x) => x.id !== agentId && x.status !== "revoked" && x.name.toLowerCase() === input.name!.toLowerCase()))
+      throw new HttpError(409, "這個名稱已經有其他 Agent 使用");
+    Object.assign(a, input, { updatedAt: Date.now() });
+    if (p.status) {
+      if (a.status === "suspended") throw new HttpError(409, "這個 Agent 已被平台暫停，需由 CAFECA 複核後恢復");
+      a.status = p.status;
+      a.statusAt = Date.now();
+      a.statusReason = p.status === "disabled" ? "公司停用" : undefined;
+    }
+    return companyAgent(s, a);
+  });
+  await writeAudit({ who: me, action: "agent.update", agent: agentId, fields: Object.keys(input), status: p.status });
+  return out;
+}
+
+export async function rotateAgentSecret(me: Address, agentId: string) {
+  await ownAgent(me, agentId);
+  const secret = newSecret();
+  await update((s) => {
+    const a = s.aiAgents![agentId];
+    a.secretHash = sha256(secret);
+    a.secretRotatedAt = Date.now();
+    // 舊 secret 換到的 refresh token 一併失效
+    for (const [k, g] of Object.entries(s.aiAgentGrants ?? {})) if (g.agentId === agentId) delete s.aiAgentGrants![k];
+  });
+  await writeAudit({ who: me, action: "agent.rotate-secret", agent: agentId });
+  return { clientSecret: secret };
+}
+
+/** 刪除 Agent：所有用戶的授權失效，Agent 憑證立即無效 */
+export async function deleteAgent(me: Address, agentId: string) {
+  await ownAgent(me, agentId);
+  await update((s) => {
+    const a = s.aiAgents![agentId];
+    a.status = "revoked";
+    a.statusAt = Date.now();
+    a.statusReason = "公司刪除";
+    for (const c of Object.values(s.aiAgentConnections ?? {})) if (c.agentId === agentId && !c.revokedAt) c.revokedAt = Date.now();
+    for (const [k, g] of Object.entries(s.aiAgentGrants ?? {})) if (g.agentId === agentId) delete s.aiAgentGrants![k];
+  });
+  await writeAudit({ who: me, action: "agent.delete", agent: agentId });
+}
+
+/** 管理者暫停或恢復 Agent */
+export async function staffSetAgentStatus(by: string, agentId: string, status: "active" | "suspended", reason: string) {
+  const out = await update((s) => {
+    const a = s.aiAgents?.[agentId];
+    if (!a || a.status === "revoked") throw new HttpError(404, "找不到這個 AI Agent");
+    a.status = status;
+    a.statusAt = Date.now();
+    a.statusReason = reason || (status === "suspended" ? "管理者暫停" : undefined);
+    return publicAgent(s, a);
+  });
+  await writeAudit({ who: by, action: `agent.${status === "active" ? "restore" : "suspend"}`, agent: agentId, reason });
+  return out;
+}
+
+export async function staffAgents() {
+  const s = await read();
+  const since = Date.now() - 7 * DAY;
+  return Object.values(s.aiAgents ?? {})
+    .sort((x, y) => y.createdAt - x.createdAt)
+    .map((a) => ({
+      ...companyAgent(s, a),
+      reports7d: new Set((s.aiAgentReports ?? []).filter((r) => r.agentId === a.id && r.at > since).map((r) => r.account)).size,
+    }));
+}
+
+// ───────────────────────── OAuth 2.1 ─────────────────────────
+
+export class OAuthError extends Error {
+  constructor(
+    public code: string,
+    message: string,
+    public status = 400,
+  ) {
+    super(message);
+  }
+}
+
+/** 驗證 client（client_secret_basic 或 client_secret_post） */
+export async function authenticateClient(clientId: string, secret: string): Promise<AiAgent> {
+  const s = await read();
+  const a = s.aiAgents?.[clientId];
+  if (!a || !secret || !eqHash(a.secretHash, sha256(secret))) throw new OAuthError("invalid_client", "client 驗證失敗", 401);
+  assertAgentUsable(s, a);
+  return a;
+}
+
+function assertAgentUsable(s: Store, a: AiAgent) {
+  if (a.status === "revoked") throw new OAuthError("invalid_client", "這個 Agent 已刪除", 401);
+  if (a.status === "suspended") throw new OAuthError("unauthorized_client", `這個 Agent 已被平台暫停：${a.statusReason ?? "待複核"}`, 403);
+  if (a.status === "disabled") throw new OAuthError("unauthorized_client", "這個 Agent 已被公司停用", 403);
+  if (!entityUsable(s, a.entity)) throw new OAuthError("unauthorized_client", "負責的公司帳戶目前不是已驗證狀態", 403);
+}
+
+export async function issueTokens(agent: AiAgent, resource: string, opts: { refresh?: { by: string } } = {}) {
+  const access = await new SignJWT({ scope: "agent", client_id: agent.id })
+    .setProtectedHeader({ alg: "HS256", typ: "at+jwt" })
+    .setSubject(agent.id)
+    .setAudience(resource)
+    .setIssuedAt()
+    .setJti(b64url(randomBytes(12)))
+    .setExpirationTime(`${ACCESS_TOKEN_TTL}s`)
+    .sign(tokenKey());
+  const out: { access_token: string; token_type: "Bearer"; expires_in: number; scope: string; refresh_token?: string } = {
+    access_token: access,
+    token_type: "Bearer",
+    expires_in: ACCESS_TOKEN_TTL,
+    scope: "agent",
+  };
+  if (opts.refresh) {
+    const rt = "car_" + b64url(randomBytes(32));
+    await update((s) => {
+      s.aiAgentGrants ??= {};
+      prune(s);
+      s.aiAgentGrants[sha256(rt)] = { kind: "refresh", agentId: agent.id, by: opts.refresh!.by, scope: "agent", resource, exp: Date.now() + REFRESH_TTL, createdAt: Date.now() };
+    });
+    out.refresh_token = rt;
+  }
+  return out;
+}
+
+function prune(s: Store) {
+  const now = Date.now();
+  for (const [k, g] of Object.entries(s.aiAgentGrants ?? {})) if (g.exp < now || g.used) delete s.aiAgentGrants![k];
+}
+
+/** /mcp 的存取權杖：簽章、受眾、Agent 狀態（撤銷與暫停立即生效） */
+export async function verifyAccessToken(token: string, resource: string): Promise<AiAgent> {
+  let sub: string;
+  try {
+    const { payload } = await jwtVerify(token, tokenKey(), { audience: resource, typ: "at+jwt" });
+    sub = String(payload.sub);
+  } catch {
+    throw new OAuthError("invalid_token", "存取權杖無效或已過期", 401);
+  }
+  const s = await read();
+  const a = s.aiAgents?.[sub];
+  if (!a) throw new OAuthError("invalid_token", "存取權杖無效", 401);
+  try {
+    assertAgentUsable(s, a);
+  } catch (e) {
+    throw new OAuthError("invalid_token", (e as Error).message, 401);
+  }
+  return a;
+}
+
+/** 授權碼流程：redirect_uri 必須與登記的完全相同；本機迴路位址可換 port（RFC 8252） */
+export function redirectAllowed(a: AiAgent, uri: string) {
+  if (a.redirectUris.includes(uri)) return true;
+  try {
+    const u = new URL(uri);
+    if (u.protocol !== "http:" || !["localhost", "127.0.0.1", "[::1]"].includes(u.hostname)) return false;
+    return a.redirectUris.some((r) => {
+      const x = new URL(r);
+      return x.protocol === "http:" && x.hostname === u.hostname && x.pathname === u.pathname && x.search === u.search;
+    });
+  } catch {
+    return false;
+  }
+}
+
+export type AuthorizeParams = { client_id: string; redirect_uri: string; response_type: string; code_challenge: string; code_challenge_method: string; state?: string; scope?: string; resource?: string };
+
+/** 檢查授權請求；回傳 Agent 與是否可以導回（redirect_uri 合法） */
+export async function checkAuthorize(p: AuthorizeParams, mcpResource: string) {
+  const s = await read();
+  const a = s.aiAgents?.[p.client_id];
+  if (!a || a.status === "revoked") throw new HttpError(400, "找不到這個 client_id");
+  if (!p.redirect_uri || !redirectAllowed(a, p.redirect_uri)) throw new HttpError(400, "redirect_uri 與登記的不符");
+  const fail = (error: string, desc: string) => ({ agent: a, error: { error, error_description: desc } });
+  if (p.response_type !== "code") return fail("unsupported_response_type", "只支援 response_type=code");
+  if (p.code_challenge_method !== "S256" || !/^[A-Za-z0-9_-]{43,128}$/.test(p.code_challenge ?? "")) return fail("invalid_request", "需要 PKCE（code_challenge_method=S256）");
+  if (p.resource && p.resource !== mcpResource) return fail("invalid_target", `resource 只能是 ${mcpResource}`);
+  if (p.scope && p.scope.split(" ").some((x) => x && x !== "agent")) return fail("invalid_scope", "只支援 scope=agent");
+  try {
+    assertAgentUsable(s, a);
+  } catch (e) {
+    return fail("unauthorized_client", (e as Error).message);
+  }
+  return { agent: a, error: null };
+}
+
+export function redirectWith(uri: string, params: Record<string, string | undefined>) {
+  const u = new URL(uri);
+  for (const [k, v] of Object.entries(params)) if (v !== undefined) u.searchParams.set(k, v);
+  return u.toString();
+}
+
+/** 公司管理者核准授權碼請求 */
+export async function approveAuthorize(me: Address, p: AuthorizeParams, mcpResource: string, approve: boolean) {
+  const { agent, error } = await checkAuthorize(p, mcpResource);
+  if (error) return { redirect: redirectWith(p.redirect_uri, { ...error, state: p.state }) };
+  await requireEntityAdmin(me, agent.entity);
+  if (!approve) return { redirect: redirectWith(p.redirect_uri, { error: "access_denied", error_description: "管理者拒絕授權", state: p.state }) };
+  const code = "cac_" + b64url(randomBytes(24));
+  await update((s) => {
+    s.aiAgentGrants ??= {};
+    prune(s);
+    s.aiAgentGrants[sha256(code)] = {
+      kind: "code",
+      agentId: agent.id,
+      by: me,
+      scope: "agent",
+      resource: mcpResource,
+      exp: Date.now() + CODE_TTL,
+      redirectUri: p.redirect_uri,
+      codeChallenge: p.code_challenge,
+      createdAt: Date.now(),
+    };
+  });
+  await writeAudit({ who: me, action: "agent.oauth-authorize", agent: agent.id });
+  return { redirect: redirectWith(p.redirect_uri, { code, state: p.state, iss: new URL(mcpResource).origin }) };
+}
+
+export async function exchangeCode(agent: AiAgent, code: string, redirectUri: string, verifier: string) {
+  const h = sha256(code);
+  const g = await update((s) => {
+    const g = s.aiAgentGrants?.[h];
+    if (!g || g.kind !== "code" || g.used || g.exp < Date.now()) return null;
+    g.used = true;
+    return { ...g };
+  });
+  if (!g || g.agentId !== agent.id) throw new OAuthError("invalid_grant", "授權碼無效、已使用或已過期");
+  if (g.redirectUri !== redirectUri) throw new OAuthError("invalid_grant", "redirect_uri 與授權時不同");
+  const challenge = createHash("sha256").update(verifier ?? "").digest("base64url");
+  if (!verifier || challenge !== g.codeChallenge) throw new OAuthError("invalid_grant", "code_verifier 不符");
+  return issueTokens(agent, g.resource, { refresh: { by: g.by } });
+}
+
+export async function refreshTokens(agent: AiAgent, token: string) {
+  const h = sha256(token);
+  const g = await update((s) => {
+    const g = s.aiAgentGrants?.[h];
+    if (!g || g.kind !== "refresh" || g.exp < Date.now()) return null;
+    delete s.aiAgentGrants![h];
+    return g;
+  });
+  if (!g || g.agentId !== agent.id) throw new OAuthError("invalid_grant", "refresh_token 無效或已過期");
+  return issueTokens(agent, g.resource, { refresh: { by: g.by } });
+}
+
+export async function revokeToken(agent: AiAgent, token: string) {
+  await update((s) => {
+    const g = s.aiAgentGrants?.[sha256(token)];
+    if (g && g.agentId === agent.id) delete s.aiAgentGrants![sha256(token)];
+  });
+}
+
+// ───────────────────────── 呼叫頻率 ─────────────────────────
+
+const g = globalThis as unknown as { cafecaAgentCalls?: Map<string, number[]> };
+/** 每個 Agent 每分鐘的 MCP 呼叫數；超過時回傳需等待的秒數 */
+export function callRateLimit(agentId: string): number | null {
+  g.cafecaAgentCalls ??= new Map();
+  const now = Date.now();
+  const list = (g.cafecaAgentCalls.get(agentId) ?? []).filter((t) => t > now - 60_000);
+  if (list.length >= QUOTA.callsPerMinute()) {
+    g.cafecaAgentCalls.set(agentId, list);
+    return Math.max(1, Math.ceil((list[0] + 60_000 - now) / 1000));
+  }
+  list.push(now);
+  g.cafecaAgentCalls.set(agentId, list);
+  return null;
+}
+
+// ───────────────────────── 用戶連結 ─────────────────────────
+
+const connActive = (c: AiAgentConnection, now = Date.now()) => !c.revokedAt && !c.blockedAt && (c.expiresAt === null || c.expiresAt > now);
+const connStatus = (c: AiAgentConnection, now = Date.now()) =>
+  c.blockedAt || c.revokedAt ? "revoked" : c.expiresAt !== null && c.expiresAt <= now ? "expired" : "active";
+
+/** 連結頁：Agent 公開資料與我目前的授權 */
+export async function connectInfo(agentId: string, me: Address | null) {
+  const s = await read();
+  const a = s.aiAgents?.[agentId];
+  if (!a || a.status === "revoked") throw new HttpError(404, "找不到這個 AI Agent");
+  const c = me ? s.aiAgentConnections?.[connKey(agentId, me)] : undefined;
+  return {
+    agent: publicAgent(s, a),
+    available: AVAILABLE_SCOPES,
+    connection: c ? userConnection(s, c) : null,
+    hasEmail: me ? !!s.emails?.[lower(me)] : false,
+    hasHandle: me ? !!s.profiles[lower(me)]?.handle : false,
+  };
+}
+
+function userConnection(s: Store, c: AiAgentConnection) {
+  return {
+    agentId: c.agentId,
+    scopes: c.scopes,
+    shareHandle: c.shareHandle,
+    emailImportant: c.emailImportant,
+    createdAt: c.createdAt,
+    updatedAt: c.updatedAt,
+    expiresAt: c.expiresAt,
+    status: connStatus(c),
+    blocked: !!c.blockedAt,
+    lastActionAt: c.lastActionAt ?? null,
+  };
+}
+
+const REF_RE = /^[A-Za-z0-9._~-]{1,128}$/;
+
+export async function connectAgent(me: Address, p: { agentId: string; scopes: string[]; shareHandle?: boolean; emailImportant?: boolean; days?: number | null; ref?: string }) {
+  const ref = p.ref?.trim() || undefined;
+  if (ref && !REF_RE.test(ref)) throw new HttpError(400, "連結參數格式錯誤");
+  const days = p.days === null || p.days === undefined ? null : Math.round(Number(p.days));
+  if (days !== null && ![30, 90, 365].includes(days)) throw new HttpError(400, "有效期只能是 30、90、365 天或不設期限");
+  const out = await update((s) => {
+    const a = s.aiAgents?.[p.agentId];
+    if (!a || a.status === "revoked") throw new HttpError(404, "找不到這個 AI Agent");
+    if (a.status !== "active" || !entityUsable(s, a.entity)) throw new HttpError(409, "這個 AI Agent 目前無法連結");
+    const scopes = [...new Set(p.scopes)].filter((x): x is AgentScope => a.scopes.includes(x as AgentScope) && AVAILABLE_SCOPES.includes(x as AgentScope));
+    if (!scopes.length) throw new HttpError(400, "請至少勾選一項權限");
+    s.aiAgentConnections ??= {};
+    const key = connKey(a.id, me);
+    const cur = s.aiAgentConnections[key];
+    if (cur?.blockedAt) throw new HttpError(409, "你已封鎖這個 AI Agent，請先在「設定 → AI Agent」解除封鎖");
+    const now = Date.now();
+    const c: AiAgentConnection = {
+      agentId: a.id,
+      account: lower(me),
+      sub: subOf(a.id, me),
+      scopes,
+      shareHandle: !!p.shareHandle && !!s.profiles[lower(me)]?.handle,
+      emailImportant: !!p.emailImportant && !!s.emails?.[lower(me)],
+      ref: ref ?? (cur && !cur.revokedAt ? cur.ref : undefined),
+      createdAt: cur && connActive(cur, now) ? cur.createdAt : now,
+      updatedAt: now,
+      expiresAt: days === null ? null : now + days * DAY,
+      lastActionAt: cur?.lastActionAt,
+    };
+    s.aiAgentConnections[key] = c;
+    return userConnection(s, c);
+  });
+  await writeAudit({ who: me, action: "agent.connect", agent: p.agentId, scopes: out.scopes, expiresAt: out.expiresAt });
+  return out;
+}
+
+export async function myAgentConnections(me: Address) {
+  const s = await read();
+  const now = Date.now();
+  const notices = Object.values(s.aiAgentNotices ?? {}).filter((n) => n.account === lower(me));
+  return Object.values(s.aiAgentConnections ?? {})
+    .filter((c) => c.account === lower(me) && (connActive(c, now) || c.blockedAt || (c.revokedAt ?? 0) > now - 90 * DAY || (c.expiresAt ?? now) > now - 90 * DAY))
+    .map((c) => {
+      const a = s.aiAgents?.[c.agentId];
+      const mine = notices.filter((n) => n.agentId === c.agentId).sort((x, y) => y.createdAt - x.createdAt);
+      return {
+        ...userConnection(s, c),
+        agent: a ? publicAgent(s, a) : null,
+        recent: mine.slice(0, 5).map((n) => ({ id: n.id, kind: "notify" as const, title: n.title, at: n.createdAt })),
+        noticeCount30d: mine.filter((n) => n.createdAt > now - 30 * DAY).length,
+      };
+    })
+    .sort((x, y) => (y.lastActionAt ?? y.updatedAt) - (x.lastActionAt ?? x.updatedAt));
+}
+
+export async function changeConnection(me: Address, agentId: string, action: "revoke" | "block" | "unblock" | "report" | "email", p: { reason?: string; emailImportant?: boolean } = {}) {
+  const key = connKey(agentId, me);
+  const result = await update((s) => {
+    const a = s.aiAgents?.[agentId];
+    if (!a) throw new HttpError(404, "找不到這個 AI Agent");
+    s.aiAgentConnections ??= {};
+    const now = Date.now();
+    let c = s.aiAgentConnections[key];
+    if (!c && (action === "block" || action === "report")) {
+      // 沒連結過也可以封鎖或檢舉（例如從別人轉傳的連結頁）
+      c = s.aiAgentConnections[key] = { agentId, account: lower(me), sub: subOf(agentId, me), scopes: [], shareHandle: false, emailImportant: false, createdAt: now, updatedAt: now, expiresAt: null, revokedAt: now };
+    }
+    if (!c) throw new HttpError(404, "你沒有連結這個 AI Agent");
+    let suspended = false;
+    if (action === "revoke") c.revokedAt ??= now;
+    if (action === "block") {
+      c.blockedAt = now;
+      c.revokedAt ??= now;
+    }
+    if (action === "unblock") delete c.blockedAt;
+    if (action === "email") c.emailImportant = !!p.emailImportant && !!s.emails?.[lower(me)];
+    if (action === "report") {
+      const reason = (p.reason ?? "").trim().slice(0, 300) || "未填寫原因";
+      s.aiAgentReports ??= [];
+      s.aiAgentReports.push({ agentId, account: lower(me), reason, at: now });
+      c.blockedAt ??= now;
+      c.revokedAt ??= now;
+      const since = now - 7 * DAY;
+      const distinct = new Set(s.aiAgentReports.filter((r) => r.agentId === agentId && r.at > since).map((r) => r.account)).size;
+      if (distinct >= QUOTA.reportsToSuspend() && a.status === "active") {
+        a.status = "suspended";
+        a.statusAt = now;
+        a.statusReason = `7 天內 ${distinct} 位用戶檢舉，待複核`;
+        suspended = true;
+      }
+    }
+    c.updatedAt = now;
+    return { connection: userConnection(s, c), suspended };
+  });
+  await writeAudit({ who: me, action: `agent.${action}`, agent: agentId, reason: action === "report" ? p.reason?.slice(0, 300) : undefined, autoSuspended: result.suspended || undefined });
+  return result.connection;
+}
+
+// ───────────────────────── MCP 工具的實作 ─────────────────────────
+
+export function connectLink(origin: string, agentId: string, ref?: string) {
+  if (ref !== undefined && !REF_RE.test(ref)) throw new HttpError(400, "ref 只能使用英數字與 . _ ~ -，最長 128 字");
+  const u = new URL(`/agent/${agentId}`, origin);
+  if (ref) u.searchParams.set("ref", ref);
+  return u.toString();
+}
+
+const iso = (t: number | null | undefined) => (t ? new Date(t).toISOString() : null);
+
+export async function listConnections(agent: AiAgent, p: { status?: "active" | "all"; updated_since?: string; cursor?: string; limit?: number }) {
+  const s = await read();
+  const now = Date.now();
+  const since = p.updated_since ? Date.parse(p.updated_since) : 0;
+  if (p.updated_since && !Number.isFinite(since)) throw new HttpError(400, "updated_since 需為 ISO 8601 時間");
+  const limit = Math.min(100, Math.max(1, Math.round(p.limit ?? 50)));
+  const offset = Math.max(0, Number(p.cursor ?? 0) || 0);
+  const all = Object.values(s.aiAgentConnections ?? {})
+    .filter((c) => c.agentId === agent.id && c.scopes.length && (p.status === "all" || connActive(c, now)) && (!since || c.updatedAt >= since))
+    .sort((x, y) => x.createdAt - y.createdAt || x.sub.localeCompare(y.sub));
+  const page = all.slice(offset, offset + limit).map((c) => {
+    const status = connStatus(c, now);
+    return {
+      user_id: c.sub,
+      status,
+      permissions: status === "active" ? c.scopes : [],
+      handle: status === "active" && c.shareHandle ? (s.profiles[c.account]?.handle ?? null) : null,
+      ref: c.ref ?? null,
+      connected_at: iso(c.createdAt),
+      updated_at: iso(c.updatedAt),
+      expires_at: iso(c.expiresAt),
+    };
+  });
+  return { connections: page, next_cursor: offset + limit < all.length ? String(offset + limit) : null, total: all.length };
+}
+
+function findConnection(s: Store, agentId: string, sub: string) {
+  return Object.values(s.aiAgentConnections ?? {}).find((c) => c.agentId === agentId && c.sub === sub);
+}
+
+export class QuotaError extends Error {
+  constructor(
+    message: string,
+    public retryAfter: number,
+  ) {
+    super(message);
+  }
+}
+
+export async function notifyUser(agent: AiAgent, p: { user_id: string; title: string; body: string; url?: string; importance?: "normal" | "important" }) {
+  const title = (p.title ?? "").replace(/\s+/g, " ").trim();
+  const body = (p.body ?? "").trim();
+  if (!title) throw new HttpError(400, "title 不能空白");
+  if ([...title].length > QUOTA.titleMax) throw new HttpError(400, `title 最多 ${QUOTA.titleMax} 字`);
+  if (!body) throw new HttpError(400, "body 不能空白");
+  if ([...body].length > QUOTA.bodyMax) throw new HttpError(400, `body 最多 ${QUOTA.bodyMax} 字`);
+  const url = p.url?.trim() || undefined;
+  if (url) {
+    let u: URL | null = null;
+    try {
+      u = new URL(url);
+    } catch {
+      /* 下方處理 */
+    }
+    if (!u || u.protocol !== "https:" || url.length > 500) throw new HttpError(400, "url 需為 https:// 開頭、最長 500 字");
+  }
+  const importance = p.importance === "important" ? "important" : "normal";
+
+  const res = await update((s) => {
+    const c = findConnection(s, agent.id, p.user_id);
+    const now = Date.now();
+    if (!c || !connActive(c, now) || !c.scopes.includes("notify")) throw new HttpError(404, "這位用戶沒有連結這個 Agent、已撤銷授權，或沒有授權傳送通知");
+    s.aiAgentNotices ??= {};
+    for (const [k, n] of Object.entries(s.aiAgentNotices)) if (n.createdAt < now - NOTICE_KEEP) delete s.aiAgentNotices[k];
+    const mine = Object.values(s.aiAgentNotices).filter((n) => n.agentId === agent.id);
+    const toUser = mine.filter((n) => n.account === c.account);
+    const hour = toUser.filter((n) => n.createdAt > now - HOUR);
+    const day = toUser.filter((n) => n.createdAt > now - DAY);
+    const total = mine.filter((n) => n.createdAt > now - DAY);
+    const perDay = agent.quota?.notifyPerDay ?? QUOTA.notifyPerAgentDay();
+    const wait = (list: AiAgentNotice[], span: number) => Math.max(1, Math.ceil((Math.min(...list.map((n) => n.createdAt)) + span - now) / 1000));
+    if (hour.length >= QUOTA.notifyPerUserHour()) throw new QuotaError(`對同一位用戶每小時最多 ${QUOTA.notifyPerUserHour()} 則通知`, wait(hour, HOUR));
+    if (day.length >= QUOTA.notifyPerUserDay()) throw new QuotaError(`對同一位用戶每日最多 ${QUOTA.notifyPerUserDay()} 則通知`, wait(day, DAY));
+    if (total.length >= perDay) throw new QuotaError(`這個 Agent 每日最多 ${perDay} 則通知`, wait(total, DAY));
+    const id = "ntc_" + b64url(randomBytes(12));
+    const n: AiAgentNotice = { id, agentId: agent.id, account: c.account, title, body, url, importance, createdAt: now };
+    s.aiAgentNotices[id] = n;
+    c.lastActionAt = now;
+    return {
+      notice: n,
+      email: importance === "important" && c.emailImportant,
+      left: { hour: QUOTA.notifyPerUserHour() - hour.length - 1, day: QUOTA.notifyPerUserDay() - day.length - 1 },
+      companyName: entityName(s, agent.entity),
+    };
+  });
+
+  let email: { sent: boolean; reason?: string } | undefined;
+  if (res.email) {
+    const mail = await import("./email");
+    email = await mail.notify(
+      res.notice.account,
+      `[AI] ${agent.name}：${title}`,
+      `${body}${url ? `\n\n${url}` : ""}\n\n這則通知由 AI Agent「${agent.name}」（負責公司：${res.companyName}）透過 CAFECA 送出，不是 CAFECA 官方訊息。\n你可以在 CAFECA「設定 → AI Agent」撤銷、封鎖或檢舉這個 Agent。`,
+    );
+    await update((s) => {
+      const n = s.aiAgentNotices?.[res.notice.id];
+      if (n) n.email = email;
+    });
+  }
+  await writeAudit({ who: `agent:${agent.id}`, action: "agent.notify", account: res.notice.account, notice: res.notice.id, importance, email: email?.sent });
+  return {
+    notice_id: res.notice.id,
+    delivered_to: email?.sent ? ["inbox", "email"] : ["inbox"],
+    quota_remaining: { this_user_hour: res.left.hour, this_user_day: res.left.day },
+  };
+}
+
+// ───────────────────────── 用戶收件匣 ─────────────────────────
+
+export async function myNotices(me: Address, limit = 50) {
+  const s = await read();
+  const list = Object.values(s.aiAgentNotices ?? {})
+    .filter((n) => n.account === lower(me))
+    .sort((x, y) => y.createdAt - x.createdAt);
+  return {
+    unread: list.filter((n) => !n.readAt).length,
+    notices: list.slice(0, Math.min(200, limit)).map((n) => {
+      const a = s.aiAgents?.[n.agentId];
+      return {
+        id: n.id,
+        title: n.title,
+        body: n.body,
+        url: n.url ?? null,
+        importance: n.importance,
+        createdAt: n.createdAt,
+        read: !!n.readAt,
+        agent: a ? { id: a.id, name: a.name, company: entityName(s, a.entity) } : null,
+      };
+    }),
+  };
+}
+
+export async function readNotices(me: Address, ids: string[] | "all") {
+  return update((s) => {
+    const now = Date.now();
+    let n = 0;
+    for (const x of Object.values(s.aiAgentNotices ?? {})) {
+      if (x.account !== lower(me) || x.readAt) continue;
+      if (ids === "all" || ids.includes(x.id)) {
+        x.readAt = now;
+        n++;
+      }
+    }
+    return n;
+  });
+}
+
+/** 帳號刪除時清掉這位用戶的 Agent 授權與通知 */
+export function removeAgentData(s: Store, account: string) {
+  const key = lower(account);
+  let n = 0;
+  for (const [k, c] of Object.entries(s.aiAgentConnections ?? {}))
+    if (c.account === key) {
+      delete s.aiAgentConnections![k];
+      n++;
+    }
+  for (const [k, x] of Object.entries(s.aiAgentNotices ?? {}))
+    if (x.account === key) {
+      delete s.aiAgentNotices![k];
+      n++;
+    }
+  return n;
+}

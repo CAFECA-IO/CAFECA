@@ -218,6 +218,15 @@ function EntityCard({ e, open, onToggle, onChanged }: { e: Entity; open: boolean
           <span className="ml-2 font-mono text-xs text-ink-3">統編 {e.verified.ubn}</span>
         </div>
       )}
+      {admin && e.verified && !["suspended", "revoked"].includes(e.monitor?.status ?? "") && (
+        <Link href={`/company/agents?entity=${e.entity}`} className="mt-2 flex items-center justify-between rounded-xl border border-line px-3 py-2 text-sm hover:bg-surface-2" data-testid="entity-agents">
+          <span>
+            <span className="block font-medium">AI Agent</span>
+            <span className="block text-xs text-ink-3">以公司身分登記 AI Agent，透過 MCP 聯絡同意的用戶</span>
+          </span>
+          <span className="text-ink-3" aria-hidden>›</span>
+        </Link>
+      )}
       {e.monitor?.status === "suspended" && <Notice tone="warn">{e.monitor.detail ?? "商工登記資料已變更"}。請管理者重新申請驗證。</Notice>}
       {e.monitor?.status === "revoked" && <Notice tone="danger">{e.monitor.detail ?? "公司已解散或撤銷"}，法人證明已撤銷。</Notice>}
 

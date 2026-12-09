@@ -1,0 +1,249 @@
+"use client";
+
+import Link from "next/link";
+import { useSearchParams } from "next/navigation";
+import { Suspense, useCallback, useEffect, useState } from "react";
+import { api } from "@/lib/client";
+import { AgentTitle, SCOPE_TEXT, type PublicAgent } from "@/components/agent-ui";
+import { AppShell } from "@/components/app-shell";
+import { Badge, Button, Field, Notice, Panel, Spinner, cx, errMsg, inputCls, useToast } from "@/components/ui";
+
+type Agent = PublicAgent & {
+  clientId: string;
+  redirectUris: string[];
+  statusReason: string | null;
+  createdAt: number;
+  secretRotatedAt: number;
+  connections: number;
+  noticesToday: number;
+  notifyPerDay: number;
+};
+
+const SCOPES = ["notify", "chat", "info", "sign"] as const;
+const OPEN = ["notify"];
+
+/** 公司帳戶 → AI Agent：登記 Agent、取得 MCP 憑證、停用或刪除 */
+export default function CompanyAgentsPage() {
+  return (
+    <AppShell title="公司的 AI Agent">
+      <Suspense fallback={<Spinner className="mx-auto mt-10 size-6 text-brand" />}>
+        <Body />
+      </Suspense>
+    </AppShell>
+  );
+}
+
+function Body() {
+  const entity = useSearchParams().get("entity") ?? "";
+  const toast = useToast();
+  const [data, setData] = useState<{ usable: boolean; agents: Agent[] } | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [secret, setSecret] = useState<{ agent: string; secret: string } | null>(null);
+  const [editing, setEditing] = useState<Agent | "new" | null>(null);
+  const [origin] = useState(() => (typeof window === "undefined" ? "" : window.location.origin));
+
+  const load = useCallback(async () => {
+    try {
+      setData(await api(`/api/company/agents?entity=${entity}`));
+    } catch (e) {
+      setError(errMsg(e));
+    }
+  }, [entity]);
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    load();
+  }, [load]);
+
+  if (error) return <Notice tone="danger">{error}</Notice>;
+  if (!data) return <Spinner className="mx-auto mt-10 size-6 text-brand" />;
+
+  const act = async (a: Agent, what: "rotate" | "toggle" | "delete") => {
+    try {
+      if (what === "rotate") {
+        if (!window.confirm("重新產生 client secret？舊的立即失效，使用中的 Agent 需要更新設定。")) return;
+        const r = await api<{ clientSecret: string }>(`/api/company/agents/${a.id}`, { action: "rotate-secret" });
+        setSecret({ agent: a.name, secret: r.clientSecret });
+      } else if (what === "toggle") {
+        await api(`/api/company/agents/${a.id}`, { status: a.status === "active" ? "disabled" : "active" }, "PATCH");
+        toast(a.status === "active" ? "已停用" : "已啟用", "ok");
+      } else {
+        if (!window.confirm(`刪除「${a.name}」？所有用戶的授權會失效，無法復原。`)) return;
+        await api(`/api/company/agents/${a.id}`, undefined, "DELETE");
+        toast("已刪除", "ok");
+      }
+      await load();
+    } catch (e) {
+      toast(errMsg(e), "danger");
+    }
+  };
+
+  return (
+    <>
+      <Link href="/company" className="text-sm text-ink-3 hover:text-ink-2">‹ 公司帳戶</Link>
+      {!data.usable && <Notice tone="warn">公司帳戶需先通過商工登記驗證（且未暫停），才能登記或使用 AI Agent。</Notice>}
+
+      {secret && (
+        <Panel title="請立即保存 client secret">
+          <p className="text-sm text-ink-2">「{secret.agent}」的 client secret 只會顯示這一次。請存放在伺服器的密鑰管理中，不要放進前端程式或版本控制。</p>
+          <Copyable value={secret.secret} testId="client-secret" />
+          <Button variant="secondary" className="mt-3 w-full" onClick={() => setSecret(null)}>我已保存</Button>
+        </Panel>
+      )}
+
+      {editing ? (
+        <AgentForm
+          entity={entity}
+          agent={editing === "new" ? null : editing}
+          onCancel={() => setEditing(null)}
+          onSaved={async (s) => {
+            setEditing(null);
+            if (s) setSecret(s);
+            await load();
+          }}
+        />
+      ) : (
+        data.usable && (
+          <Button className="w-full" onClick={() => setEditing("new")} testId="agent-new">登記新的 AI Agent</Button>
+        )
+      )}
+
+      {data.agents.map((a) => (
+        <Panel key={a.id}>
+          <AgentTitle
+            agent={a}
+            right={a.status === "active" ? <Badge tone="ok">使用中</Badge> : a.status === "suspended" ? <Badge tone="danger">平台暫停</Badge> : <Badge>已停用</Badge>}
+          />
+          {a.status === "suspended" && <Notice tone="danger">{a.statusReason ?? "平台暫停"}。請聯絡 contact@cafeca.io 申請複核。</Notice>}
+          <p className="mt-2 text-sm text-ink-2">{a.purpose}</p>
+          <div className="mt-2 flex flex-wrap gap-1.5">
+            {a.scopes.map((s) => (
+              <Badge key={s} tone={OPEN.includes(s) ? "brand" : "neutral"}>
+                {SCOPE_TEXT[s]?.name ?? s}
+                {!OPEN.includes(s) && "（尚未開放）"}
+              </Badge>
+            ))}
+          </div>
+          <div className="mt-2 text-xs text-ink-3">
+            {a.connections} 位用戶連結 · 今日 {a.noticesToday} / {a.notifyPerDay.toLocaleString()} 則通知
+          </div>
+
+          <div className="mt-3 space-y-2 rounded-2xl border border-line p-3 text-xs">
+            <Row label="MCP 端點" value={`${origin}/mcp`} />
+            <Row label="client_id" value={a.clientId} />
+            <Row label="連結頁" value={`${origin}/agent/${a.id}`} />
+            <div className="text-ink-3">權杖：POST {origin}/api/oauth/token（grant_type=client_credentials）</div>
+          </div>
+
+          <div className="mt-3 grid grid-cols-4 gap-2">
+            <Button size="sm" variant="secondary" onClick={() => setEditing(a)}>編輯</Button>
+            <Button size="sm" variant="secondary" onClick={() => act(a, "rotate")}>換 secret</Button>
+            <Button size="sm" variant="secondary" disabled={a.status === "suspended"} onClick={() => act(a, "toggle")}>
+              {a.status === "active" ? "停用" : "啟用"}
+            </Button>
+            <Button size="sm" variant="danger" onClick={() => act(a, "delete")}>刪除</Button>
+          </div>
+        </Panel>
+      ))}
+
+      <p className="px-1 text-xs text-ink-3">
+        登記與使用都不收費，以配額防止濫用。Agent 不能搜尋用戶，只能聯絡主動從連結頁同意的用戶；公司對 Agent 的行為負責，詳見服務條款「AI Agent」一節。
+        <Link href="/agent-docs" className="ml-1 text-brand">開發文件</Link>
+      </p>
+    </>
+  );
+}
+
+function Row({ label, value }: { label: string; value: string }) {
+  return (
+    <div className="flex items-center gap-2">
+      <span className="w-16 shrink-0 text-ink-3">{label}</span>
+      <Copyable value={value} small />
+    </div>
+  );
+}
+
+function Copyable({ value, small, testId }: { value: string; small?: boolean; testId?: string }) {
+  const toast = useToast();
+  return (
+    <button
+      className={cx("flex min-w-0 flex-1 items-center gap-2 rounded-lg bg-surface-2 px-2 text-left font-mono", small ? "py-1 text-[11px]" : "mt-2 w-full py-2 text-xs")}
+      onClick={() => navigator.clipboard?.writeText(value).then(() => toast("已複製", "ok"))}
+      data-testid={testId}
+    >
+      <span className="min-w-0 flex-1 break-all">{value}</span>
+      <span className="shrink-0 font-sans text-ink-3">複製</span>
+    </button>
+  );
+}
+
+function AgentForm({ entity, agent, onCancel, onSaved }: { entity: string; agent: Agent | null; onCancel: () => void; onSaved: (s: { agent: string; secret: string } | null) => void }) {
+  const toast = useToast();
+  const [name, setName] = useState(agent?.name ?? "");
+  const [purpose, setPurpose] = useState(agent?.purpose ?? "");
+  const [homepage, setHomepage] = useState(agent?.homepage ?? "");
+  const [redirects, setRedirects] = useState((agent?.redirectUris ?? []).join("\n"));
+  const [scopes, setScopes] = useState<string[]>(agent?.scopes ?? ["notify"]);
+  const [busy, setBusy] = useState(false);
+
+  const save = async () => {
+    setBusy(true);
+    const body = { name, purpose, homepage, redirectUris: redirects.split(/\s+/).filter(Boolean), scopes };
+    try {
+      if (agent) {
+        await api(`/api/company/agents/${agent.id}`, body, "PATCH");
+        toast("已更新", "ok");
+        onSaved(null);
+      } else {
+        const r = await api<{ agent: Agent; clientSecret: string }>("/api/company/agents", { entity, ...body });
+        onSaved({ agent: r.agent.name, secret: r.clientSecret });
+      }
+    } catch (e) {
+      toast(errMsg(e), "danger");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <Panel title={agent ? `編輯「${agent.name}」` : "登記新的 AI Agent"}>
+      <div className="space-y-3">
+        <Field label="名稱（2–40 字；用戶會看到並標示 AI）">
+          <input className={inputCls} value={name} onChange={(e) => setName(e.target.value)} maxLength={40} data-testid="agent-name" />
+        </Field>
+        <Field label="用途（10–300 字；顯示在用戶的授權畫面）">
+          <textarea className={cx(inputCls, "h-24 py-2")} value={purpose} onChange={(e) => setPurpose(e.target.value)} maxLength={300} data-testid="agent-purpose" />
+        </Field>
+        <Field label="網站（選填，https）">
+          <input className={inputCls} value={homepage} onChange={(e) => setHomepage(e.target.value)} placeholder="https://" inputMode="url" />
+        </Field>
+        <div>
+          <div className="mb-1.5 text-xs text-ink-3">申請的權限（用戶可逐項勾選）</div>
+          <div className="grid grid-cols-2 gap-1.5">
+            {SCOPES.map((s) => {
+              const on = scopes.includes(s);
+              return (
+                <button
+                  key={s}
+                  onClick={() => setScopes((cur) => (on ? cur.filter((x) => x !== s) : [...cur, s]))}
+                  className={cx("rounded-xl border px-3 py-2 text-left text-sm", on ? "border-brand text-brand" : "border-line text-ink-2")}
+                >
+                  {SCOPE_TEXT[s].name}
+                  {!OPEN.includes(s) && <span className="block text-[11px] text-ink-3">尚未開放</span>}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+        <Field label="OAuth redirect_uri（選填；授權碼流程用，一行一個）">
+          <textarea className={cx(inputCls, "h-20 py-2 font-mono text-xs")} value={redirects} onChange={(e) => setRedirects(e.target.value)} placeholder="https://example.com/oauth/callback" />
+        </Field>
+        <div className="flex gap-2">
+          <Button variant="secondary" className="flex-1" onClick={onCancel}>取消</Button>
+          <Button className="flex-1" onClick={save} busy={busy} disabled={!name.trim() || !purpose.trim() || !scopes.length} testId="agent-save">
+            {agent ? "儲存" : "登記"}
+          </Button>
+        </div>
+      </div>
+    </Panel>
+  );
+}

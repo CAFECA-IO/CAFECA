@@ -6,6 +6,7 @@ import { useEffect, type ReactNode } from "react";
 import { DEPLOYMENT, NETWORK } from "@/lib/config";
 import { useWallet } from "./wallet-provider";
 import { useInbox } from "./inbox-provider";
+import { BellIcon } from "./agent-ui";
 import { CafecaTile } from "./cafeca-logo";
 import { TermsGate } from "./terms-gate";
 import { PasskeyIcon, ScanIcon } from "./icons";
@@ -36,12 +37,13 @@ export function AppShell({ children, title, requireSession = true, hideNav = fal
   const router = useRouter();
   const path = usePathname();
   const toast = useToast();
-  const { unread } = useInbox();
+  const { unread, notices } = useInbox();
   useAppTheme();
 
   useEffect(() => {
-    if (hydrated && !wallet) router.replace("/start");
-  }, [hydrated, wallet, router]);
+    // AI Agent 連結頁與授權頁：登入後回到原畫面
+    if (hydrated && !wallet) router.replace(path && /^\/(agent|oauth)\//.test(path) ? `/start?next=${encodeURIComponent(window.location.pathname + window.location.search)}` : "/start");
+  }, [hydrated, wallet, router, path]);
 
   if (!hydrated || !wallet) {
     return (
@@ -73,11 +75,25 @@ export function AppShell({ children, title, requireSession = true, hideNav = fal
         <div className="flex items-center gap-1.5">
           {chain.masterMode ? <Badge tone="brand">主金鑰模式</Badge> : <Badge>標準模式</Badge>}
           {chain.level >= 2 ? <Badge tone="ok">L2</Badge> : <Badge>L0</Badge>}
+          <Link
+            href="/notices"
+            aria-label={notices ? `通知（${notices} 則未讀）` : "通知"}
+            title="通知"
+            className={cx("relative ml-1 grid size-8 place-items-center rounded-lg hover:bg-surface-2", path === "/notices" ? "text-brand" : "text-ink-2")}
+            data-testid="notices-bell"
+          >
+            <BellIcon className="size-5" />
+            {notices > 0 && (
+              <span className="absolute -right-0.5 -top-0.5 grid h-4 min-w-4 place-items-center rounded-full bg-danger px-1 text-[10px] font-semibold leading-none text-white">
+                {notices > 99 ? "99+" : notices}
+              </span>
+            )}
+          </Link>
           <button
             onClick={signOut}
             aria-label="登出"
             title="登出此裝置"
-            className="ml-1 grid size-8 place-items-center rounded-lg text-ink-2 hover:bg-surface-2 hover:text-danger"
+            className="grid size-8 place-items-center rounded-lg text-ink-2 hover:bg-surface-2 hover:text-danger"
           >
             <svg viewBox="0 0 24 24" className="size-5" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
               <path d="M15 4h3a2 2 0 012 2v12a2 2 0 01-2 2h-3M10 17l5-5-5-5M15 12H4" />

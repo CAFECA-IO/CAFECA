@@ -6,6 +6,7 @@ import { api } from "@/lib/client";
 import { linkDropHere } from "@/lib/drophere-link";
 import { AppShell } from "@/components/app-shell";
 import { CallView, PhoneIcon, fmtDuration } from "@/components/call-view";
+import { MapThumb } from "@/components/map-thumb";
 import { preview, previewKind, useInbox } from "@/components/inbox-provider";
 import { ClipIcon, PinIcon } from "@/components/icons";
 import { WhaleHello, WhaleLoading } from "@/components/room-art";
@@ -1030,7 +1031,8 @@ function LocationBubble({ loc, note, mine }: { loc: { lat: number; lng: number; 
   return (
     <div data-testid="location-bubble">
       <div className="flex items-center gap-1 text-xs opacity-80"><PinIcon className="size-3.5" />{mine ? "你分享的位置" : "對方分享的位置"}</div>
-      <div className="font-mono text-sm">{loc.lat}, {loc.lng}</div>
+      <MapThumb lat={loc.lat} lng={loc.lng} accuracy={loc.accuracy} href={gmap} className="mt-1.5" />
+      <div className="mt-1 font-mono text-xs opacity-80">{loc.lat}, {loc.lng}</div>
       {loc.accuracy ? <div className={cx("text-[11px]", mine ? "text-white/70" : "text-ink-3")}>誤差約 {loc.accuracy} 公尺</div> : null}
       {note && <div className="text-sm">{note}</div>}
       <div className="mt-1 flex gap-3 text-xs">
