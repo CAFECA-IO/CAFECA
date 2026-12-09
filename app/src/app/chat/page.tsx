@@ -5,7 +5,7 @@ import { getAddress, isAddress, type Address } from "viem";
 import { api } from "@/lib/client";
 import { linkDropHere } from "@/lib/drophere-link";
 import { AppShell } from "@/components/app-shell";
-import { CallView, PhoneIcon } from "@/components/call-view";
+import { CallView, PhoneIcon, fmtDuration } from "@/components/call-view";
 import { preview, previewKind, useInbox } from "@/components/inbox-provider";
 import { ClipIcon, PinIcon } from "@/components/icons";
 import { WhaleHello, WhaleLoading } from "@/components/room-art";
@@ -43,12 +43,16 @@ const NOT_LINKED = "DROPHERE_NOT_LINKED";
 /** 檔案分享訊息：「📎 <房間內的檔案路徑>」（DropHere 網站上也看得懂） */
 const FILE_MSG = /^📎 (files\/\d+-[0-9a-f]{8}\/.+)$/;
 /** 通話紀錄：作者是拒接的人（拒接、忙線）或撥出的人（未接） */
-const CALL_MSG = /^📞 (未接來電|拒接來電|忙線中)$/;
+const CALL_MSG = /^📞 (未接來電|已取消通話|拒接來電|忙線中|通話時長 [\d:]+)$/;
 function callRecordText(kind: string, mine: boolean) {
   if (kind === "未接來電") return mine ? "對方未接聽" : "未接來電";
+  if (kind === "已取消通話") return mine ? "你取消了通話" : "未接來電";
   if (kind === "拒接來電") return mine ? "你拒接了來電" : "對方拒絕了通話";
-  return mine ? "你以忙線中拒接" : "對方忙線中";
+  if (kind === "忙線中") return mine ? "你以忙線中拒接" : "對方忙線中";
+  return kind;
 }
+/** 對方看來是漏接的紀錄（紅字） */
+const isMissedFor = (kind: string, mine: boolean) => !mine && (kind === "未接來電" || kind === "已取消通話");
 const fileNameOf = (key: string) => key.split("/").slice(2).join("/") || key;
 
 /** 顯示名稱：對方已設定代稱時顯示 @代稱，否則顯示縮短的地址 */
@@ -338,8 +342,6 @@ function RoomView({ room, autoAnswer, onBack, onUnlinked }: { room: RoomItem; au
   const [callCount, setCallCount] = useState(0);
   /** 通話：outgoing＝我撥出（等待接聽）；incoming＝我接聽來電 */
   const [call, setCall] = useState<"outgoing" | "incoming" | null>(null);
-  /** 對方拒接了我撥出的通話（房間串流的 call-declined） */
-  const [peerDeclined, setPeerDeclined] = useState<{ reason: "declined" | "busy"; callId: string } | null>(null);
   const [viewing, setViewing] = useState<{ key: string; name: string } | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [composerH, setComposerH] = useState(64);
@@ -402,9 +404,8 @@ function RoomView({ room, autoAnswer, onBack, onUnlinked }: { room: RoomItem; au
           } else if (e.type === "call") {
             const n = Number(e.participants) || 0;
             setCallCount(n);
-          } else if (e.type === "call-declined") {
-            const by = e.by as { identity?: string; reason?: "declined" | "busy" } | undefined;
-            if (by?.identity && by.identity !== j.me) setPeerDeclined({ reason: by.reason === "busy" ? "busy" : "declined", callId: String(e.callId ?? "") });
+          } else if (e.type === "call-ended") {
+            setCallCount(0);
           } else if (e.type === "resync") {
             loadFiles();
           } else if (e.type === "expired" || e.type === "error") {
@@ -516,10 +517,7 @@ function RoomView({ room, autoAnswer, onBack, onUnlinked }: { room: RoomItem; au
         </div>
         <button
           className={cx("relative grid size-10 place-items-center rounded-xl border", callCount > 0 ? "border-ok text-ok" : "border-line text-ink-2")}
-          onClick={() => {
-            setPeerDeclined(null);
-            setCall(callCount > 0 ? "incoming" : "outgoing");
-          }}
+          onClick={() => setCall(callCount > 0 ? "incoming" : "outgoing")}
           disabled={!joined || joined.call.enabled === false}
           aria-label={callCount > 0 ? "加入通話" : "通話"}
           title={joined?.call.enabled === false ? "目前沒有開放通話" : callCount > 0 ? "加入通話" : "通話"}
@@ -567,7 +565,7 @@ function RoomView({ room, autoAnswer, onBack, onUnlinked }: { room: RoomItem; au
                 {newDay && <div className="my-2 text-center text-[11px] text-ink-3">{day}</div>}
                 {callKind ? (
                   <div className="flex justify-center" data-testid="call-record">
-                    <span className={cx("flex items-center gap-1.5 rounded-full bg-surface-2 px-3 py-1 text-xs", !mine && callKind === "未接來電" ? "text-danger" : "text-ink-2")}>
+                    <span className={cx("flex items-center gap-1.5 rounded-full bg-surface-2 px-3 py-1 text-xs", isMissedFor(callKind, mine) ? "text-danger" : "text-ink-2")}>
                       <PhoneIcon className="size-3.5" />
                       {callRecordText(callKind, mine)}
                       <span className="text-ink-3">{new Date(m.sentAt).toLocaleTimeString("zh-TW", { hour: "2-digit", minute: "2-digit" })}</span>
@@ -617,9 +615,16 @@ function RoomView({ room, autoAnswer, onBack, onUnlinked }: { room: RoomItem; au
         <CallView
           outgoing={call === "outgoing"}
           peer={callPeer}
-          declined={peerDeclined}
-          onMissed={() => {
-            post({ text: "📞 未接來電" }).catch(() => undefined);
+          serverCall={inbox.rooms.find((r) => r.id === room.id)?.call ?? null}
+          onLeave={(keepalive) => {
+            // DropHere call/leave：立即移出通話，對方未接起前掛斷時對方所有裝置馬上停止響鈴
+            fetch(`/api/rooms/${room.id}/call/leave`, { method: "POST", headers: { "x-chat-token": tokenRef.current }, keepalive: !!keepalive }).catch(() => undefined);
+          }}
+          onFinished={({ outcome, seconds }) => {
+            // 聊天室的通話紀錄由撥出方寫入（拒接由拒接的人在伺服器端寫入）
+            if (call !== "outgoing") return;
+            const text = outcome === "cancelled" ? "📞 已取消通話" : outcome === "unanswered" ? "📞 未接來電" : outcome === "completed" ? `📞 通話時長 ${fmtDuration(seconds)}` : null;
+            if (text) post({ text }).catch(() => undefined);
           }}
           getToken={async () => {
             const r = await fetch(`/api/rooms/${room.id}/call`, { method: "POST", headers: { "x-chat-token": tokenRef.current } });
