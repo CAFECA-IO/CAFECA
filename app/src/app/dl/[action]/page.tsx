@@ -1,5 +1,6 @@
 "use client";
 
+import { CheckIcon, XIcon } from "@/components/icons";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
@@ -148,14 +149,14 @@ function TicketVerify({ link }: { link: TicketLink }) {
         <Spinner className="text-brand" />
       ) : r.valid && r.ticket ? (
         <div className="space-y-2">
-          <Notice tone="ok">✓ 有效票券：發行方簽章正確，持有人相符</Notice>
+          <Notice tone="ok"><CheckIcon className="mr-1 inline size-4 align-[-3px]" />有效票券：發行方簽章正確，持有人相符</Notice>
           <div className="text-lg font-semibold">{r.ticket.title}</div>
           <div className="text-sm text-ink-2">{r.ticket.subtitle}{r.ticket.seat ? ` · ${r.ticket.seat}` : ""}</div>
           <div className="text-sm text-ink-2">{r.ticket.venue} · {new Date(r.ticket.startsAt).toLocaleString("zh-TW")}</div>
           <div className="font-mono text-xs text-ink-3">持有人 {link.holder}</div>
         </div>
       ) : (
-        <Notice tone="danger">✕ 無效票券：簽章不符或持有人不正確</Notice>
+        <Notice tone="danger"><XIcon className="mr-1 inline size-4 align-[-3px]" />無效票券：簽章不符或持有人不正確</Notice>
       )}
     </Standalone>
   );

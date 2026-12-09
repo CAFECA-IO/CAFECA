@@ -22,12 +22,18 @@ export function CallView({
   getToken,
   peer,
   outgoing,
+  declined,
+  onMissed,
   onClose,
 }: {
   getToken: () => Promise<{ url: string; token: string }>;
   peer: CallPeer;
   /** true：我撥出（等待對方接聽）；false：我接聽對方的來電 */
   outgoing: boolean;
+  /** 撥出時對方拒接（DropHere 的 call-declined）：響鈴中即結束並顯示原因 */
+  declined?: { reason: "declined" | "busy" } | null;
+  /** 撥出後響鈴期間掛斷或逾時、對方沒有接也沒有拒接：留下「未接來電」紀錄 */
+  onMissed?: () => void;
   onClose: () => void;
 }) {
   const toast = useToast();
@@ -41,6 +47,19 @@ export function CallView({
   const [needAudio, setNeedAudio] = useState(false);
   const [since, setSince] = useState<number | null>(null);
   const closeRef = useRef(onClose);
+  /** 響鈴中才有作用的結束（對方拒接時用） */
+  const endRef = useRef<(message: string) => void>(() => {});
+  /** 撥號中（已響鈴、尚未接通）；拒接時清掉，避免再記成未接 */
+  const ringingRef = useRef(false);
+  const missedRef = useRef(onMissed);
+  useEffect(() => {
+    missedRef.current = onMissed;
+  }, [onMissed]);
+  const reportMissed = () => {
+    if (!ringingRef.current) return;
+    ringingRef.current = false;
+    missedRef.current?.();
+  };
   const toastRef = useRef(toast);
   useEffect(() => {
     closeRef.current = onClose;
@@ -59,6 +78,9 @@ export function CallView({
       if (message) toastRef.current(message);
       room?.disconnect();
       closeRef.current();
+    };
+    endRef.current = (message) => {
+      if (!answered) end(message);
     };
 
     (async () => {
@@ -86,6 +108,7 @@ export function CallView({
           setRemote(others[0] ? mediaOf(others[0]) : null);
           if (others.length && !answered) {
             answered = true;
+            ringingRef.current = false;
             if (ring) clearTimeout(ring);
             setPhase("connected");
             setSince(Date.now());
@@ -134,7 +157,11 @@ export function CallView({
         if (room.remoteParticipants.size === 0) {
           if (outgoing) {
             setPhase("ringing");
-            ring = setTimeout(() => end("對方未接聽"), RING_TIMEOUT_MS);
+            ringingRef.current = true;
+            ring = setTimeout(() => {
+              reportMissed();
+              end("對方未接聽");
+            }, RING_TIMEOUT_MS);
           } else {
             return end("對方已掛斷");
           }
@@ -154,6 +181,13 @@ export function CallView({
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  // 對方拒接：響鈴中立即結束（已接通後的拒接不影響）
+  useEffect(() => {
+    if (!declined) return;
+    ringingRef.current = false;
+    endRef.current(declined.reason === "busy" ? "對方忙線中" : "對方拒絕了通話");
+  }, [declined]);
 
   const toggle = async (kind: "mic" | "cam" | "screen") => {
     const lp = roomRef.current?.localParticipant;
@@ -175,6 +209,8 @@ export function CallView({
   };
 
   const hangUp = () => {
+    // 響鈴中自己掛斷：對方會看到未接來電
+    reportMissed();
     roomRef.current?.disconnect();
     onClose();
   };

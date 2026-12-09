@@ -1,5 +1,6 @@
 "use client";
 
+import { CheckIcon, XIcon } from "@/components/icons";
 import { useCallback, useEffect, useState } from "react";
 import { AdminLogin, adminCall } from "@/components/admin-login";
 import { Button, Notice, Panel, Spinner, TxLink, errMsg, inputCls } from "@/components/ui";
@@ -71,9 +72,9 @@ export default function AuditPage() {
                 </p>
               )}
               {data.anchors.ok ? (
-                <p className="text-ok" data-testid="audit-anchors">✓ 目前的紀錄與鏈上 {data.anchors.anchors.length} 個錨點都相符（鏈上最新：第 {data.anchors.lastCount} 筆）</p>
+                <p className="flex items-start gap-1.5 text-ok" data-testid="audit-anchors"><CheckIcon className="mt-0.5 size-4 shrink-0" />目前的紀錄與鏈上 {data.anchors.anchors.length} 個錨點都相符（鏈上最新：第 {data.anchors.lastCount} 筆）</p>
               ) : (
-                <p className="text-danger" data-testid="audit-anchors">✕ 有錨點與目前的紀錄不符：紀錄在上鏈之後被改寫</p>
+                <p className="flex items-start gap-1.5 text-danger" data-testid="audit-anchors"><XIcon className="mt-0.5 size-4 shrink-0" />有錨點與目前的紀錄不符：紀錄在上鏈之後被改寫</p>
               )}
               <ul className="divide-y divide-line text-xs">
                 {data.anchors.anchors.slice(0, 10).map((a) => (

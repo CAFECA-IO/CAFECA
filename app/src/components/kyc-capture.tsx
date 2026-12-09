@@ -1,5 +1,6 @@
 "use client";
 
+import { CheckIcon } from "./icons";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { DocCapture, type DocShot } from "./doc-capture";
 import { FaceLiveness, type LivenessResult } from "./face-liveness";
@@ -61,7 +62,7 @@ function Step({ n, done, title, disabled, children }: { n: number; done: boolean
     <div className={cx(disabled && "opacity-60")}>
       <div className="mb-2 flex items-center gap-2 text-sm font-medium">
         <span className={cx("grid size-5 place-items-center rounded-full text-[11px] font-semibold", done ? "bg-ok text-white" : "border border-line bg-surface-2 text-ink-3")}>
-          {done ? "✓" : n}
+          {done ? <CheckIcon className="size-3.5" /> : n}
         </span>
         {title}
       </div>

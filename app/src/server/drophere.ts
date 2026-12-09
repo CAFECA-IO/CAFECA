@@ -291,6 +291,42 @@ export async function joinChat(me: Address, roomId: string) {
   };
 }
 
+/**
+ * 拒接來電（DropHere `POST /api/v1/room/:id/call/decline`）：所有裝置停止響鈴，撥出方收到 call-declined。
+ * 帶上響鈴時的 callId，避免誤拒同一間房後來的另一通（409 時回傳目前的通話狀態）。
+ */
+export async function declineCall(me: Address, roomId: string, callId: string | undefined, reason: "declined" | "busy") {
+  await membership(me, roomId);
+  if (callId !== undefined && !/^[0-9a-f]{8,64}$/i.test(callId)) throw new HttpError(400, "callId 格式錯誤");
+  const result = await withCreds(me, async (c) => {
+    try {
+      return (await dh<Record<string, unknown>>(`/api/v1/room/${roomId}/call/decline`, { bearer: c.token, body: { ...(callId ? { callId } : {}), reason } })).payload;
+    } catch (e) {
+      // 這一通已結束、已加入或已換成另一通：不必再拒接，回傳目前狀態即可
+      if (e instanceof DropHereError && e.status === 409) return { stale: true } as Record<string, unknown>;
+      throw e;
+    }
+  });
+  // 在聊天室留下通話紀錄（作者＝拒接的人）；重複拒接（DropHere 回 200 但先前已拒接）不再寫
+  const already = (result as { call?: { declined?: boolean }; decline?: { at?: number } }).decline?.at;
+  if (!result.stale && (!already || Date.now() - already < 10_000)) {
+    await postAsUser(me, roomId, reason === "busy" ? CALL_RECORD.busy : CALL_RECORD.declined).catch(() => undefined);
+  }
+  return result;
+}
+
+/** 通話紀錄訊息（DropHere 網站也看得懂；CAFECA 依作者顯示成「你拒接了來電」或「對方拒絕了通話」） */
+export const CALL_RECORD = { missed: "📞 未接來電", declined: "📞 拒接來電", busy: "📞 忙線中" } as const;
+
+/** 以使用者自己的身分在房間送一則訊息（伺服器端：用存取金鑰加入聊天取得 token） */
+async function postAsUser(me: Address, roomId: string, text: string) {
+  await withCreds(me, async (c) => {
+    const { payload } = await dh<{ token: string }>(`/api/v1/room/${roomId}/chat/join`, { method: "POST", bearer: c.token });
+    await dh(`/api/v1/room/${roomId}/chat`, { bearer: payload.token, body: { text } });
+  });
+  await touchRoom(roomId);
+}
+
 /** 以聊天 token 呼叫 DropHere 的房間 API（送訊息、往前讀取、通話憑證） */
 export async function roomApi<T>(roomId: string, path: string, chatToken: string, body?: unknown, method?: string) {
   if (!/^[A-Za-z0-9._~+/=-]{10,2048}$/.test(chatToken)) throw new HttpError(401, "聊天連線已過期，請重新進入聊天室");

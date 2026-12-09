@@ -1,5 +1,6 @@
 "use client";
 
+import { CheckIcon } from "./icons";
 import { useEffect, useRef, useState } from "react";
 import { api } from "@/lib/client";
 import { headPose, type Landmark } from "@/lib/kyc-vision";
@@ -302,7 +303,7 @@ export function FaceLiveness({ onDone }: { onDone: (r: LivenessResult | null) =>
   if (phase === "done" && result) {
     return (
       <div className="flex items-center gap-3 rounded-2xl border border-ok/40 bg-ok-bg p-4">
-        <span className="grid size-10 shrink-0 place-items-center rounded-full bg-ok text-lg font-bold text-white">✓</span>
+        <span className="grid size-10 shrink-0 place-items-center rounded-full bg-ok text-lg font-bold text-white"><CheckIcon className="size-5" /></span>
         <div className="flex-1">
           <div className="text-sm font-semibold text-ok">已完成 6 個動作</div>
           <div className="text-xs text-ink-3">影像只會傳送給 CAFECA 後台驗證，不會保存在這台裝置</div>

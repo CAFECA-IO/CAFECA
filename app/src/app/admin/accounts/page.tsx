@@ -1,5 +1,6 @@
 "use client";
 
+import { CheckIcon, XIcon } from "@/components/icons";
 import { useCallback, useEffect, useState } from "react";
 import { AdminLogin, adminCall } from "@/components/admin-login";
 import { Badge, Button, Notice, Panel, Spinner, cx, errMsg, inputCls, short } from "@/components/ui";
@@ -239,7 +240,7 @@ export default function AccountsPage() {
                     <td className="px-3 py-2.5 text-ink-2">{fmtDate(r.createdAt)}</td>
                     <td className="px-3 py-2.5">{r.kyc === "approved" ? <Badge tone="ok">已實名</Badge> : r.kyc === "pending" ? <Badge tone="warn">審核中</Badge> : <span className="text-ink-3">—</span>}</td>
                     <td className="px-3 py-2.5 tabular-nums">{r.devices}</td>
-                    <td className="px-3 py-2.5">{r.email ? <span title="已登記 Email，可以通知">✓</span> : <span className="text-ink-3" title="沒有登記 Email，無法事先通知">—</span>}</td>
+                    <td className="px-3 py-2.5">{r.email ? <span title="已登記 Email，可以通知"><CheckIcon className="size-4 text-ok" /></span> : <span className="text-ink-3" title="沒有登記 Email，無法事先通知">—</span>}</td>
                     <td className="px-3 py-2.5">
                       <Badge tone={STATUS[r.status].tone}>{STATUS[r.status].label}</Badge>
                       {r.status === "scheduled" && r.deletion && (
@@ -321,7 +322,7 @@ function AccountDrawer({ id, onClose, onChanged }: { id: string; onClose: () => 
             <div className="truncate font-semibold">{d?.handle ? `@${d.handle}` : "帳號詳情"}</div>
             <div className="truncate font-mono text-xs text-ink-3">{id}</div>
           </div>
-          <button className="grid size-9 place-items-center rounded-lg hover:bg-surface-2" onClick={onClose} aria-label="關閉">✕</button>
+          <button className="grid size-9 place-items-center rounded-lg hover:bg-surface-2" onClick={onClose} aria-label="關閉"><XIcon className="size-4" /></button>
         </div>
 
         <div className="space-y-4 p-5">

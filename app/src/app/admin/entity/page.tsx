@@ -1,5 +1,6 @@
 "use client";
 
+import { CheckIcon, XIcon } from "@/components/icons";
 import { useCallback, useEffect, useState } from "react";
 import { AdminLogin, adminCall } from "@/components/admin-login";
 import { Badge, Button, Notice, Panel, Spinner, cx, errMsg, inputCls, short } from "@/components/ui";
@@ -130,7 +131,7 @@ export default function EntityReviewPage() {
               </table>
               <ul className="space-y-1">
                 {Object.entries(a.checks).map(([k, c]) => (
-                  <li key={k} className={c.ok ? "text-ok" : "text-danger"}>{c.ok ? "✓" : "✕"} {c.detail}</li>
+                  <li key={k} className={c.ok ? "text-ok" : "text-danger"}>{c.ok ? <CheckIcon className="inline size-4 align-[-3px]" /> : <XIcon className="inline size-4 align-[-3px]" />} {c.detail}</li>
                 ))}
               </ul>
               {a.letter && (

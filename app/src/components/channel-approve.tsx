@@ -15,7 +15,7 @@ import {
   type ChannelResponse,
 } from "@/lib/channel";
 import { channelKey, getChannel, guardContext, markSeen, type ChannelRecord } from "@/lib/channel-store";
-import { PasskeyIcon } from "./icons";
+import { PasskeyIcon, AlertIcon, CheckIcon, XIcon } from "./icons";
 import { useNow } from "./signin-approve";
 import { useWallet } from "./wallet-provider";
 import { Badge, Button, Notice, Spinner, cx, errMsg, short } from "./ui";
@@ -148,7 +148,7 @@ export function ChannelApprove({ channelId, requestId }: { channelId: string; re
   if (st.phase === "done") {
     return (
       <div className="space-y-2 py-4 text-center" data-testid="channel-done">
-        <div className="text-4xl">{st.ok ? "✓" : "✕"}</div>
+        <div className="flex justify-center">{st.ok ? <CheckIcon className="size-10 text-ok" /> : <XIcon className="size-10 text-danger" />}</div>
         <div className="text-lg font-semibold">{st.text}</div>
         <p className="text-sm text-ink-2">已通知 {host}，這個頁面可以關閉了。</p>
       </div>
@@ -179,7 +179,7 @@ export function ChannelApprove({ channelId, requestId }: { channelId: string; re
       </section>
 
       {a.warnings.map((x) => (
-        <Notice key={x} tone="danger">⚠ {x}</Notice>
+        <Notice key={x} tone="danger"><AlertIcon className="mr-1 inline size-4 align-[-3px]" />{x}</Notice>
       ))}
       {a.blocked && <Notice tone="danger">{a.blocked}</Notice>}
       {err && <Notice tone="danger">{err}</Notice>}

@@ -1,5 +1,6 @@
 "use client";
 
+import { PenIcon } from "./icons";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
@@ -57,7 +58,7 @@ export function ChannelInbox() {
         className="pointer-events-auto flex w-full max-w-md items-center gap-3 rounded-2xl border border-line bg-surface px-4 py-3 shadow-lg"
         data-testid="channel-inbox"
       >
-        <span className="grid size-9 shrink-0 place-items-center rounded-full bg-brand-bg text-brand">✍︎</span>
+        <span className="grid size-9 shrink-0 place-items-center rounded-full bg-brand-bg text-brand"><PenIcon className="size-4" /></span>
         <span className="min-w-0 flex-1">
           <span className="block truncate text-sm font-semibold">{it.host} 請求簽署</span>
           <span className="block truncate text-xs text-ink-3">{it.title}</span>

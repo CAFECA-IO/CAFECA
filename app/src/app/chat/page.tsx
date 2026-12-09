@@ -6,7 +6,8 @@ import { api } from "@/lib/client";
 import { linkDropHere } from "@/lib/drophere-link";
 import { AppShell } from "@/components/app-shell";
 import { CallView, PhoneIcon } from "@/components/call-view";
-import { preview, useInbox } from "@/components/inbox-provider";
+import { preview, previewKind, useInbox } from "@/components/inbox-provider";
+import { ClipIcon, PinIcon } from "@/components/icons";
 import { WhaleHello, WhaleLoading } from "@/components/room-art";
 import { useWallet } from "@/components/wallet-provider";
 import { Button, cx, Notice, Panel, Spinner, errMsg, short, useToast } from "@/components/ui";
@@ -41,6 +42,13 @@ type RoomFile = { key: string; name: string; size: number; lastModified: number;
 const NOT_LINKED = "DROPHERE_NOT_LINKED";
 /** 檔案分享訊息：「📎 <房間內的檔案路徑>」（DropHere 網站上也看得懂） */
 const FILE_MSG = /^📎 (files\/\d+-[0-9a-f]{8}\/.+)$/;
+/** 通話紀錄：作者是拒接的人（拒接、忙線）或撥出的人（未接） */
+const CALL_MSG = /^📞 (未接來電|拒接來電|忙線中)$/;
+function callRecordText(kind: string, mine: boolean) {
+  if (kind === "未接來電") return mine ? "對方未接聽" : "未接來電";
+  if (kind === "拒接來電") return mine ? "你拒接了來電" : "對方拒絕了通話";
+  return mine ? "你以忙線中拒接" : "對方忙線中";
+}
 const fileNameOf = (key: string) => key.split("/").slice(2).join("/") || key;
 
 /** 顯示名稱：對方已設定代稱時顯示 @代稱，否則顯示縮短的地址 */
@@ -230,10 +238,14 @@ function ChatBody({ room, setRoom }: { room: RoomItem | null; setRoom: (r: RoomI
 
       {notifyPerm === "default" && (
         <button
-          className="w-full rounded-xl border border-line px-3 py-2 text-left text-sm text-ink-2 hover:bg-surface-2"
+          className="flex w-full items-center gap-2.5 rounded-xl border border-line px-3 py-2 text-left text-sm text-ink-2 hover:bg-surface-2"
           onClick={async () => setNotifyPerm(await Notification.requestPermission())}
+          data-testid="notify-enable"
         >
-          🔔 開啟通知：網頁在背景時也能收到來電與新訊息提醒
+          <span className="grid size-7 shrink-0 place-items-center rounded-full bg-brand-bg text-brand">
+            <Icon d={ICON.bell} className="size-4" />
+          </span>
+          開啟通知：網頁在背景時也能收到來電與新訊息提醒
         </button>
       )}
 
@@ -259,8 +271,13 @@ function ChatBody({ room, setRoom }: { room: RoomItem | null; setRoom: (r: RoomI
                         {last && <span className="shrink-0 text-[11px] text-ink-3">{fmtTime(last.sentAt)}</span>}
                       </div>
                       <div className="flex items-center gap-2">
-                        <span className={cx("min-w-0 flex-1 truncate text-sm", calling ? "text-ok" : unread ? "text-ink" : "text-ink-3")}>
-                          {calling ? "📞 通話中" : last ? preview(last.text, last.location) : r.peerLinked ? "還沒有訊息" : "對方尚未啟用聊天"}
+                        <span className={cx("flex min-w-0 flex-1 items-center gap-1 text-sm", calling ? "text-ok" : unread ? "text-ink" : "text-ink-3")}>
+                          {(() => {
+                            const kind = calling ? "call" : last ? previewKind(last.text, last.location) : "text";
+                            const Glyph = kind === "call" ? PhoneIcon : kind === "file" ? ClipIcon : kind === "location" ? PinIcon : null;
+                            return Glyph ? <Glyph className="size-3.5 shrink-0" /> : null;
+                          })()}
+                          <span className="truncate">{calling ? "通話中" : last ? preview(last.text, last.location) : r.peerLinked ? "還沒有訊息" : "對方尚未啟用聊天"}</span>
                         </span>
                         {unread > 0 && (
                           <span className="grid h-5 min-w-5 shrink-0 place-items-center rounded-full bg-brand px-1.5 text-[11px] font-semibold text-white" data-testid="room-unread">
@@ -303,6 +320,7 @@ const ICON = {
   location: "M12 21s-6-5.5-6-11a6 6 0 0112 0c0 5.5-6 11-6 11zM12 12.2a2.2 2.2 0 100-4.4 2.2 2.2 0 000 4.4z",
   download: "M12 4v11M7 10l5 5 5-5M5 20h14",
   close: "M6 6l12 12M18 6L6 18",
+  bell: "M18 16v-5a6 6 0 00-12 0v5l-1.5 2h15zM10 20.5a2 2 0 004 0",
 };
 
 // ───────────────────────── 聊天室 ─────────────────────────
@@ -320,6 +338,8 @@ function RoomView({ room, autoAnswer, onBack, onUnlinked }: { room: RoomItem; au
   const [callCount, setCallCount] = useState(0);
   /** 通話：outgoing＝我撥出（等待接聽）；incoming＝我接聽來電 */
   const [call, setCall] = useState<"outgoing" | "incoming" | null>(null);
+  /** 對方拒接了我撥出的通話（房間串流的 call-declined） */
+  const [peerDeclined, setPeerDeclined] = useState<{ reason: "declined" | "busy"; callId: string } | null>(null);
   const [viewing, setViewing] = useState<{ key: string; name: string } | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [composerH, setComposerH] = useState(64);
@@ -382,6 +402,9 @@ function RoomView({ room, autoAnswer, onBack, onUnlinked }: { room: RoomItem; au
           } else if (e.type === "call") {
             const n = Number(e.participants) || 0;
             setCallCount(n);
+          } else if (e.type === "call-declined") {
+            const by = e.by as { identity?: string; reason?: "declined" | "busy" } | undefined;
+            if (by?.identity && by.identity !== j.me) setPeerDeclined({ reason: by.reason === "busy" ? "busy" : "declined", callId: String(e.callId ?? "") });
           } else if (e.type === "resync") {
             loadFiles();
           } else if (e.type === "expired" || e.type === "error") {
@@ -493,7 +516,10 @@ function RoomView({ room, autoAnswer, onBack, onUnlinked }: { room: RoomItem; au
         </div>
         <button
           className={cx("relative grid size-10 place-items-center rounded-xl border", callCount > 0 ? "border-ok text-ok" : "border-line text-ink-2")}
-          onClick={() => setCall(callCount > 0 ? "incoming" : "outgoing")}
+          onClick={() => {
+            setPeerDeclined(null);
+            setCall(callCount > 0 ? "incoming" : "outgoing");
+          }}
           disabled={!joined || joined.call.enabled === false}
           aria-label={callCount > 0 ? "加入通話" : "通話"}
           title={joined?.call.enabled === false ? "目前沒有開放通話" : callCount > 0 ? "加入通話" : "通話"}
@@ -532,12 +558,22 @@ function RoomView({ room, autoAnswer, onBack, onUnlinked }: { room: RoomItem; au
           {msgs.map((m, i) => {
             const mine = !!joined && m.authorId === joined.me;
             const fileKey = FILE_MSG.exec(m.text)?.[1];
+            const callKind = m.location ? null : CALL_MSG.exec(m.text)?.[1];
             const showName = !mine && (!m.authorId || !people[m.authorId] || people[m.authorId].address !== peer.address);
             const day = new Date(m.sentAt).toLocaleDateString("zh-TW");
             const newDay = i === 0 || new Date(msgs[i - 1].sentAt).toLocaleDateString("zh-TW") !== day;
             return (
               <div key={m.id}>
                 {newDay && <div className="my-2 text-center text-[11px] text-ink-3">{day}</div>}
+                {callKind ? (
+                  <div className="flex justify-center" data-testid="call-record">
+                    <span className={cx("flex items-center gap-1.5 rounded-full bg-surface-2 px-3 py-1 text-xs", !mine && callKind === "未接來電" ? "text-danger" : "text-ink-2")}>
+                      <PhoneIcon className="size-3.5" />
+                      {callRecordText(callKind, mine)}
+                      <span className="text-ink-3">{new Date(m.sentAt).toLocaleTimeString("zh-TW", { hour: "2-digit", minute: "2-digit" })}</span>
+                    </span>
+                  </div>
+                ) : (
                 <div className={cx("flex", mine ? "justify-end" : "justify-start")}>
                   <div className={cx("min-w-0 max-w-[80%] rounded-2xl px-3 py-2 text-[15px]", mine ? "brand-gradient text-white" : "border border-line bg-surface")}>
                     {showName && <div className="mb-0.5 text-[11px] font-medium text-ink-3">{nameOfAuthor(m)}</div>}
@@ -553,6 +589,7 @@ function RoomView({ room, autoAnswer, onBack, onUnlinked }: { room: RoomItem; au
                     </div>
                   </div>
                 </div>
+                )}
               </div>
             );
           })}
@@ -580,6 +617,10 @@ function RoomView({ room, autoAnswer, onBack, onUnlinked }: { room: RoomItem; au
         <CallView
           outgoing={call === "outgoing"}
           peer={callPeer}
+          declined={peerDeclined}
+          onMissed={() => {
+            post({ text: "📞 未接來電" }).catch(() => undefined);
+          }}
           getToken={async () => {
             const r = await fetch(`/api/rooms/${room.id}/call`, { method: "POST", headers: { "x-chat-token": tokenRef.current } });
             const j = (await r.json().catch(() => ({}))) as { url?: string; token?: string; error?: string };
@@ -763,8 +804,9 @@ function Composer({
       {busy === "loc" && <div className="flex items-center gap-2 px-1 text-xs text-ink-3"><Spinner className="size-3.5" /> 取得位置中…</div>}
       {loc && (
         <div className="flex items-center gap-2 rounded-xl bg-surface-2 px-3 py-2 text-sm" data-testid="loc-preview">
+          <PinIcon className="size-4 shrink-0 text-brand" />
           <span className="min-w-0 flex-1">
-            📍 即將分享你目前的位置
+            即將分享你目前的位置
             <span className="block text-xs text-ink-3">{loc.lat}, {loc.lng}（誤差約 {loc.accuracy} 公尺）</span>
           </span>
           <button className="text-xs text-ink-3 underline" onClick={() => setLoc(null)}>取消</button>
@@ -982,7 +1024,7 @@ function LocationBubble({ loc, note, mine }: { loc: { lat: number; lng: number; 
   const gmap = `https://www.google.com/maps/search/?api=1&query=${loc.lat},${loc.lng}`;
   return (
     <div data-testid="location-bubble">
-      <div className="text-xs opacity-80">📍 {mine ? "你分享的位置" : "對方分享的位置"}</div>
+      <div className="flex items-center gap-1 text-xs opacity-80"><PinIcon className="size-3.5" />{mine ? "你分享的位置" : "對方分享的位置"}</div>
       <div className="font-mono text-sm">{loc.lat}, {loc.lng}</div>
       {loc.accuracy ? <div className={cx("text-[11px]", mine ? "text-white/70" : "text-ink-3")}>誤差約 {loc.accuracy} 公尺</div> : null}
       {note && <div className="text-sm">{note}</div>}

@@ -4,6 +4,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { Address } from "viem";
 import { api } from "@/lib/client";
+import { playWhaleRing } from "@/lib/ringtone";
 import { IncomingCall } from "./call-view";
 import { short } from "./ui";
 import { useWallet } from "./wallet-provider";
@@ -18,10 +19,17 @@ import { useWallet } from "./wallet-provider";
 
 export type InboxCall = {
   active: boolean;
+  /** 這一通的代號（拒接時帶上，避免誤拒同一間房後來的另一通） */
+  id?: string | null;
   participants: number;
   startedAt: number | null;
   startedBy: { identity: string; name: string; me: boolean } | null;
   joined: boolean;
+  /** 自己（任何裝置）已拒接 */
+  declined?: boolean;
+  /** 該不該對我響鈴：通話中、不是我發起、我還沒加入也沒拒接（DropHere 計算） */
+  ringing?: boolean;
+  declines?: { identity: string; name: string; reason: "declined" | "busy"; at: number }[];
 } | null;
 
 export type InboxRoom = {
@@ -64,7 +72,8 @@ export const useInbox = () => useContext(InboxCtx);
 
 export const peerName = (r: { peer: string; handle: string | null }) => (r.handle ? `@${r.handle}` : short(r.peer));
 
-const isIncoming = (c: InboxCall) => !!c?.active && !c.joined && !c.startedBy?.me;
+/** 來電：以 DropHere 的 ringing 為準（已包含「我已在任何裝置拒接」）；舊版回應沒有 ringing 時自行判斷 */
+const isIncoming = (c: InboxCall) => (c?.ringing !== undefined ? !!c.ringing : !!c?.active && !c.joined && !c.startedBy?.me);
 
 const sortRooms = (list: InboxRoom[]) =>
   [...list].sort((a, b) => Number(!!b.call?.active) - Number(!!a.call?.active) || (b.lastMessage?.sentAt ?? 0) - (a.lastMessage?.sentAt ?? 0));
@@ -169,7 +178,8 @@ export function InboxProvider({ children }: { children: ReactNode }) {
           if (r && Number(e.unread) > 0) notify(`${peerName(r)}`, preview(m.text, !!m.location), `msg-${id}`);
         } else if (e.type === "read") {
           patch(id, (r) => ({ ...r, lastRead: Number(e.lastRead) || r.lastRead, unread: Number(e.unread) || 0 }));
-        } else if (e.type === "call-started" || e.type === "call-updated") {
+        } else if (e.type === "call-started" || e.type === "call-updated" || e.type === "call-declined") {
+          // call-declined：自己在其他裝置拒接時 ringing 變成 false，所有裝置一起停止響鈴
           patch(id, (r) => ({ ...r, call: e.call as InboxCall }));
         } else if (e.type === "call-ended") {
           patch(id, (r) => ({ ...r, call: r.call ? { ...r.call, active: false, participants: 0, joined: false } : null }));
@@ -230,7 +240,7 @@ export function InboxProvider({ children }: { children: ReactNode }) {
   const unread = useMemo(() => list.reduce((n, r) => n + r.unread, 0), [list]);
 
   // 來電：對方發起、我還沒加入、沒有拒絕過這通、我不在這間房的通話中
-  const callKey = (r: InboxRoom) => `${r.id}:${r.call?.startedAt ?? 0}`;
+  const callKey = (r: InboxRoom) => `${r.id}:${r.call?.id ?? r.call?.startedAt ?? 0}`;
   const incoming = enabled ? list.find((r) => isIncoming(r.call) && !declined.has(callKey(r)) && !(active.roomId === r.id && active.inCall)) : undefined;
 
   useRinging(incoming ? `${incoming.id}:${incoming.call?.startedAt}` : null, incoming ? peerName(incoming) : "");
@@ -252,7 +262,11 @@ export function InboxProvider({ children }: { children: ReactNode }) {
       {incoming && (
         <IncomingCall
           peer={{ name: peerName(incoming), address: incoming.peer }}
-          onDecline={() => setDeclined((d) => new Set(d).add(callKey(incoming)))}
+          onDecline={() => {
+            setDeclined((d) => new Set(d).add(callKey(incoming)));
+            // DropHere 拒接：撥出方收到 call-declined 並結束撥號，我的其他裝置也停止響鈴
+            api(`/api/rooms/${incoming.id}/call/decline`, { callId: incoming.call?.id ?? undefined, reason: "declined" }).catch(() => undefined);
+          }}
           onAccept={() => {
             setDeclined((d) => new Set(d).add(callKey(incoming)));
             setAnswer({ roomId: incoming.id, at: Date.now() });
@@ -264,11 +278,23 @@ export function InboxProvider({ children }: { children: ReactNode }) {
   );
 }
 
+// 訊息格式（存在 DropHere，DropHere 網站也看得懂）；CAFECA 畫面不顯示其中的符號
 const FILE_MSG = /^📎 files\/\d+-[0-9a-f]{8}\/(.+)$/;
+const CALL_MSG = /^📞 (未接來電|拒接來電|忙線中)$/;
+/** 最後一則訊息的種類（清單以 SVG 圖示顯示，不用 emoji） */
+export function previewKind(text: string, location: boolean): "location" | "file" | "call" | "text" {
+  if (location) return "location";
+  if (FILE_MSG.test(text)) return "file";
+  if (CALL_MSG.test(text)) return "call";
+  return "text";
+}
+
+/** 最後一則訊息的文字（清單與系統通知共用；訊息格式中的符號不顯示） */
 export function preview(text: string, location: boolean) {
-  if (location) return "📍 分享了位置";
+  if (location) return "分享了位置";
+  if (CALL_MSG.test(text)) return text.endsWith("未接來電") ? "未接來電" : "通話未接通";
   const f = FILE_MSG.exec(text);
-  return f ? `📎 ${f[1]}` : text;
+  return f ? f[1] : text;
 }
 
 /** 分頁在背景時以系統通知提醒（使用者允許通知時） */
@@ -304,7 +330,7 @@ if (typeof window !== "undefined") {
   window.addEventListener("keydown", unlock);
 }
 
-/** 來電時響鈴、震動（Android）與系統通知（分頁在背景時） */
+/** 來電時響鈴（鯨歌「迴聲」，lib/ringtone.ts）、震動（Android）與系統通知（分頁在背景時） */
 function useRinging(key: string | null, name: string) {
   useEffect(() => {
     if (!key) return;
@@ -312,23 +338,7 @@ function useRinging(key: string | null, name: string) {
     const ring = () => {
       navigator.vibrate?.([400, 200, 400]);
       const ctx = audioCtx;
-      if (!ctx || ctx.state !== "running") return;
-      const t0 = ctx.currentTime;
-      [0, 0.45].forEach((offset) => {
-        const gain = ctx.createGain();
-        gain.gain.setValueAtTime(0, t0 + offset);
-        gain.gain.linearRampToValueAtTime(0.18, t0 + offset + 0.02);
-        gain.gain.setValueAtTime(0.18, t0 + offset + 0.3);
-        gain.gain.linearRampToValueAtTime(0, t0 + offset + 0.35);
-        gain.connect(ctx.destination);
-        [880, 1320].forEach((f) => {
-          const osc = ctx.createOscillator();
-          osc.frequency.value = f;
-          osc.connect(gain);
-          osc.start(t0 + offset);
-          osc.stop(t0 + offset + 0.36);
-        });
-      });
+      if (ctx && ctx.state === "running") playWhaleRing(ctx);
     };
     ring();
     const t = setInterval(ring, 2500);

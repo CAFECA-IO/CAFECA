@@ -294,6 +294,7 @@ BOLT（原生幣）轉帳額度。新版工廠開戶時就設好平台預設額�
 | `POST /api/rooms/:id/chat` | `{ text }` 或 `{ location, text? }`，標頭 `x-chat-token`；檔案訊息為 `📎 <檔案路徑>` |
 | `GET /api/rooms/:id/chat?before=<seq>` | 往前 100 則，標頭 `x-chat-token` |
 | `POST /api/rooms/:id/call` | LiveKit 入場憑證 `{ url, token, identity, maxParticipants }`，標頭 `x-chat-token` |
+| `POST /api/rooms/:id/call/decline` | `{ callId?, reason? }`：拒接來電（DropHere `call/decline`）；撥出方收到 `call-declined` 並結束撥號，自己的其他裝置停止響鈴。`callId` 不是目前這一通時回 `{ stale: true }` |
 | `GET /api/rooms/:id/files` | `{ files[] }`：`key`、`name`、`size`、`lastModified`、`uploader` |
 | `POST /api/rooms/:id/files` | `{ name, size }` → `{ key, url }`：30 分鐘有效的 S3 預先簽章 PUT 網址（最大 2 GB） |
 | `GET /api/rooms/:id/files/url?key=&download=1` | 1 小時有效的 S3 預先簽章 GET 網址（閱覽或下載） |

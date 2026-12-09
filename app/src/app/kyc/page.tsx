@@ -1,5 +1,6 @@
 "use client";
 
+import { CheckIcon, XIcon } from "@/components/icons";
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { encodeFunctionData, type Address, type Hex } from "viem";
@@ -57,7 +58,7 @@ function Submitted({ v }: { v: KycView }) {
                   st.state === "done" ? "bg-ok text-white" : st.state === "fail" ? "bg-danger text-white" : st.state === "now" ? "bg-brand/15 text-brand" : "bg-line text-ink-3",
                 )}
               >
-                {st.state === "done" ? "✓" : st.state === "fail" ? "✕" : st.state === "now" ? <Spinner className="size-3" /> : i + 1}
+                {st.state === "done" ? <CheckIcon className="size-3.5" /> : st.state === "fail" ? <XIcon className="size-3.5" /> : st.state === "now" ? <Spinner className="size-3" /> : i + 1}
               </span>
               <span className="min-w-0 flex-1">
                 <span className={st.state === "todo" ? "text-ink-3" : ""}>{st.label}</span>

@@ -1,3 +1,4 @@
+import { CheckIcon, XIcon } from "@/components/icons";
 import type { Metadata } from "next";
 import Link from "next/link";
 import type { ReactNode } from "react";
@@ -375,7 +376,7 @@ function KeyCard({
         <ul className="mt-1 space-y-1 text-ink-2">
           {can.map((c) => (
             <li key={c} className="flex gap-2">
-              <span className="text-ok">✓</span>
+              <CheckIcon className="inline size-4 align-[-3px] text-ok" />
               {c}
             </li>
           ))}
@@ -384,7 +385,7 @@ function KeyCard({
         <ul className="mt-1 space-y-1 text-ink-2">
           {cannot.map((c) => (
             <li key={c} className="flex gap-2">
-              <span className="text-danger">✕</span>
+              <XIcon className="inline size-4 align-[-3px] text-danger" />
               {c}
             </li>
           ))}

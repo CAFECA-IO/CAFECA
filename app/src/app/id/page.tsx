@@ -1,5 +1,6 @@
 "use client";
 
+import { CheckIcon } from "@/components/icons";
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import type { Address } from "viem";
@@ -61,7 +62,7 @@ function IdBody() {
           {checks.map((c) => (
             <li key={c.label}>
               <Link href={c.href} className="flex items-center gap-3 rounded-2xl bg-surface-2/60 p-3 hover:bg-surface-2">
-                <span className={cx("grid size-8 shrink-0 place-items-center rounded-full text-sm font-bold", c.ok ? "bg-ok-bg text-ok" : "bg-surface text-ink-3")}>{c.ok ? "✓" : "·"}</span>
+                <span className={cx("grid size-8 shrink-0 place-items-center rounded-full text-sm font-bold", c.ok ? "bg-ok-bg text-ok" : "bg-surface text-ink-3")}>{c.ok ? <CheckIcon className="size-4" /> : "·"}</span>
                 <span className="flex-1 text-sm">{c.label}</span>
                 <span className="text-xs text-ink-3">{c.ok ? "已完成" : "設定 →"}</span>
               </Link>

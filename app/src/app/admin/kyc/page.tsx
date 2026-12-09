@@ -1,5 +1,6 @@
 "use client";
 
+import { CheckIcon, XIcon } from "@/components/icons";
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { AdminLogin, adminCall as call } from "@/components/admin-login";
 import { Badge, Button, Notice, Panel, Spinner, cx, errMsg, inputCls, short } from "@/components/ui";
@@ -242,7 +243,7 @@ function Detail({ c, onDone }: { c: Case; onDone: () => void }) {
           <ul className="space-y-1.5 text-sm">
             {Object.entries(c.checks).map(([k, v]) => (
               <li key={k} className="flex gap-2">
-                <span className={v.ok ? "text-ok" : "text-danger"}>{v.ok ? "✓" : "✕"}</span>
+                <span className={v.ok ? "text-ok" : "text-danger"}>{v.ok ? <CheckIcon className="inline size-4 align-[-3px]" /> : <XIcon className="inline size-4 align-[-3px]" />}</span>
                 <span>
                   <span className="font-medium">{CHECK_LABEL[k] ?? k}</span>
                   <span className="block text-xs text-ink-3">{v.detail}</span>

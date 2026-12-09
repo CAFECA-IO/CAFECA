@@ -1,5 +1,6 @@
 "use client";
 
+import { CheckIcon } from "@/components/icons";
 import Link from "next/link";
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { AdminLogin, adminCall } from "@/components/admin-login";
@@ -73,7 +74,7 @@ export default function AdminHome() {
       <section className="space-y-2">
         <h2 className="text-sm font-semibold text-ink-2">待辦事項</h2>
         {pending.length === 0 ? (
-          <Panel><p className="text-sm text-ink-3" data-testid="todo-empty">目前沒有待處理的項目 ✓</p></Panel>
+          <Panel><p className="flex items-center gap-1.5 text-sm text-ink-3" data-testid="todo-empty"><CheckIcon className="size-4 text-ok" />目前沒有待處理的項目</p></Panel>
         ) : (
           <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
             {pending.map((t) => (

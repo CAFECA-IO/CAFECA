@@ -1,5 +1,6 @@
 "use client";
 
+import { AlertIcon } from "./icons";
 import { createContext, useCallback, useContext, useRef, useState, type ReactNode } from "react";
 import { formatUnits, zeroAddress, type Hex } from "viem";
 import { OP_KIND_LABEL, NETWORK } from "@/lib/config";
@@ -53,13 +54,13 @@ export function summaryLine(s: TxSummary): { title: string; detail: string; warn
     case 14:
       return { title: `${label} #${BigInt(s.extra)}`, detail: `${amountText(s.token, s.amount)} → ${short(s.counterparty, 6)}` };
     case 15:
-      return { title: "⚠ " + label, detail: "安裝或移除帳戶模組", warn: true };
+      return { title: label, detail: "安裝或移除帳戶模組", warn: true };
     case 18:
       return { title: label, detail: `新裝置金鑰 ${s.extra.slice(2, 10).toUpperCase()}` };
     case 19:
       return { title: label, detail: `備援金鑰 ${short(s.counterparty, 6)}` };
     case 0:
-      return { title: "⚠ " + label, detail: `合約 ${short(s.counterparty, 6)}`, warn: true };
+      return { title: label, detail: `合約 ${short(s.counterparty, 6)}`, warn: true };
     default:
       return { title: label, detail: s.amount > 0n ? amountText(s.token, s.amount) : "" };
   }
@@ -147,7 +148,7 @@ export function CardProvider({ children }: { children: ReactNode }) {
                       const l = summaryLine(s);
                       return (
                         <div key={i}>
-                          <div className={cx("font-semibold", l.warn && "underline")}>{l.title}</div>
+                          <div className={cx("flex items-center gap-1 font-semibold", l.warn && "underline")}>{l.warn && <AlertIcon className="size-4 shrink-0" />}{l.title}</div>
                           {l.detail && <div>{l.detail}</div>}
                         </div>
                       );

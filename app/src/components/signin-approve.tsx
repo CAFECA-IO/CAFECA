@@ -22,7 +22,7 @@ import {
   type SignInResponse,
 } from "@/lib/signin";
 import { CafecaTile } from "./cafeca-logo";
-import { PasskeyIcon } from "./icons";
+import { PasskeyIcon, CheckIcon, XIcon } from "./icons";
 import { useWallet } from "./wallet-provider";
 import { Badge, Button, Notice, Switch, cx, errMsg, short } from "./ui";
 
@@ -273,7 +273,7 @@ export function SignInApprove({ request }: { request: SignInRequest }) {
   if (done) {
     return (
       <div className="space-y-3 text-center" data-testid="signin-done">
-        <div className="text-4xl">{done === "posted" ? "✓" : "✕"}</div>
+        <div className="flex justify-center">{done === "posted" ? <CheckIcon className="size-10 text-ok" /> : <XIcon className="size-10 text-danger" />}</div>
         <div className="text-lg font-semibold">{done === "posted" ? "已登入" : "已拒絕登入"}</div>
         <p className="text-sm text-ink-2">
           {done === "posted" ? `請回到原本的裝置，${host} 會自動完成登入。` : `已通知 ${host}。`}這個頁面可以關閉了。
