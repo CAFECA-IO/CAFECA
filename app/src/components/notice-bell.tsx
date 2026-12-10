@@ -15,7 +15,7 @@ export function NoticeBell({ className, boxed }: { className?: string; /** 聊�
       href="/notices"
       aria-label={notices ? `通知（${notices} 則未讀）` : "通知"}
       title="通知"
-      className={cx("relative grid shrink-0 place-items-center hover:bg-surface-2", boxed ? "size-10 rounded-xl border border-line" : "size-8 rounded-lg", path === "/notices" ? "text-brand" : "text-ink-2", className)}
+      className={cx("relative grid shrink-0 place-items-center hover:bg-surface-2", boxed ? "size-10 rounded-xl border border-line bg-surface" : "size-8 rounded-lg", path === "/notices" ? "text-brand" : boxed ? "text-ink" : "text-ink-2", className)}
       data-testid="notices-bell"
     >
       <BellIcon className="size-5" />

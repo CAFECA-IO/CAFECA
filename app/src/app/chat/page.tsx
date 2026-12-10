@@ -512,7 +512,7 @@ function RoomView({ room, autoAnswer, onBack, onUnlinked }: { room: RoomItem; au
   return (
     <div className="flex min-h-[calc(100dvh-1rem)] flex-col">
       {/* 置頂列（取代 App 標題列）：返回、對方、檔案、通知、通話 */}
-      <div className="sticky top-0 z-40 -mx-4 mb-3 flex items-center gap-2 px-4 pb-2.5 pt-[calc(env(safe-area-inset-top)+0.75rem)] backdrop-blur-md">
+      <div className="sticky top-0 z-40 -mx-4 mb-3 flex items-center gap-2 bg-bg/80 px-4 pb-2.5 pt-[calc(env(safe-area-inset-top)+0.75rem)] backdrop-blur-md">
         <button onClick={onBack} className="-ml-1.5 grid size-9 shrink-0 place-items-center rounded-lg text-brand hover:bg-surface-2" aria-label="返回聊天清單" title="返回">
           <Icon d="M15 5l-7 7 7 7" className="size-5" />
         </button>
@@ -526,7 +526,7 @@ function RoomView({ room, autoAnswer, onBack, onUnlinked }: { room: RoomItem; au
           )}
         </div>
         <button
-          className={cx("relative grid size-10 shrink-0 place-items-center rounded-xl border", tab === "files" ? "border-brand bg-brand-bg text-brand" : "border-line text-ink-2")}
+          className={cx("relative grid size-10 shrink-0 place-items-center rounded-xl border", tab === "files" ? "border-brand bg-brand-bg text-brand" : "border-line bg-surface text-ink")}
           onClick={() => setTab(tab === "files" ? "chat" : "files")}
           aria-label={tab === "files" ? "回到聊天" : files?.length ? `檔案（${files.length} 個）` : "檔案"}
           aria-pressed={tab === "files"}
@@ -542,7 +542,7 @@ function RoomView({ room, autoAnswer, onBack, onUnlinked }: { room: RoomItem; au
         </button>
         <NoticeBell boxed />
         <button
-          className={cx("relative grid size-10 shrink-0 place-items-center rounded-xl border", callCount > 0 ? "border-ok text-ok" : "border-line text-ink-2")}
+          className={cx("relative grid size-10 shrink-0 place-items-center rounded-xl border", callCount > 0 ? "border-ok bg-surface text-ok" : "border-line bg-surface text-ink")}
           onClick={() => setCall(callCount > 0 ? "incoming" : "outgoing")}
           disabled={!joined || joined.call.enabled === false}
           aria-label={callCount > 0 ? "加入通話" : "通話"}
