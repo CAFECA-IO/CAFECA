@@ -136,19 +136,42 @@ function ChatBody({ room, setRoom }: { room: RoomItem | null; setRoom: (r: RoomI
     if (hasNew) loadRooms();
   }, [hasNew, loadRooms]);
 
-  // 進入聊天室時加一筆瀏覽紀錄，讓返回鍵回到清單
+  // 進入聊天室時加一筆瀏覽紀錄（網址帶 ?room=），返回鍵回到清單；從其他頁（通知等）返回時依網址重新開啟聊天室
+  /** 這個聊天室是不是由清單開啟（有自己的瀏覽紀錄可以返回） */
+  const pushed = useRef(false);
   const open = useCallback(
     (r: RoomItem) => {
-      window.history.pushState({ chatRoom: r.id }, "");
+      window.history.pushState({ chatRoom: r.id }, "", `/chat?room=${r.id}`);
+      pushed.current = true;
       setRoom(r);
     },
     [setRoom],
   );
   useEffect(() => {
-    const onPop = () => setRoom(null);
+    const onPop = () => {
+      const rid = new URLSearchParams(window.location.search).get("room");
+      if (!rid) setRoom(null);
+    };
     window.addEventListener("popstate", onPop);
     return () => window.removeEventListener("popstate", onPop);
   }, [setRoom]);
+  // 網址帶 ?room=（重新整理、從通知頁返回）：開啟那間聊天室
+  const wanted = useRef<string | null>(null);
+  useEffect(() => {
+    wanted.current = new URLSearchParams(window.location.search).get("room");
+  }, []);
+  useEffect(() => {
+    const rid = wanted.current;
+    if (!rid || room) return;
+    const r = rooms?.find((x) => x.id === rid) ?? (() => {
+      const x = inbox.rooms.find((y) => y.id === rid);
+      return x ? { id: x.id, peer: x.peer, handle: x.handle, peerLinked: true, lastAt: x.lastMessage?.sentAt ?? 0 } : null;
+    })();
+    if (!r) return;
+    wanted.current = null;
+    pushed.current = false;
+    setRoom(r);
+  }, [rooms, inbox.rooms, room, setRoom]);
   // 接聽來電：開啟那間聊天室（已開著時直接加入通話）
   const { answer, clearAnswer } = inbox;
   useEffect(() => {
@@ -165,8 +188,12 @@ function ChatBody({ room, setRoom }: { room: RoomItem | null; setRoom: (r: RoomI
   }, [answer, clearAnswer, rooms, inbox.rooms, room?.id, open]);
 
   const back = () => {
-    if (window.history.state?.chatRoom) window.history.back();
-    else setRoom(null);
+    if (pushed.current && window.history.state?.chatRoom) window.history.back();
+    else {
+      window.history.replaceState(null, "", "/chat");
+      setRoom(null);
+    }
+    pushed.current = false;
     loadRooms();
   };
 
@@ -219,6 +246,7 @@ function ChatBody({ room, setRoom }: { room: RoomItem | null; setRoom: (r: RoomI
       <RoomView
         room={room}
         autoAnswer={pendingCall?.roomId === room.id ? pendingCall.at : null}
+        onAutoAnswered={() => setPendingCall(null)}
         onBack={back}
         onUnlinked={() => { setRoom(null); setLinked(false); }}
       />
@@ -332,7 +360,7 @@ const ICON = {
 
 // ───────────────────────── 聊天室 ─────────────────────────
 
-function RoomView({ room, autoAnswer, onBack, onUnlinked }: { room: RoomItem; autoAnswer: number | null; onBack: () => void; onUnlinked: () => void }) {
+function RoomView({ room, autoAnswer, onAutoAnswered, onBack, onUnlinked }: { room: RoomItem; autoAnswer: number | null; onAutoAnswered: () => void; onBack: () => void; onUnlinked: () => void }) {
   const toast = useToast();
   const inbox = useInbox();
   const [joined, setJoined] = useState<Joined | null>(null);
@@ -454,11 +482,28 @@ function RoomView({ room, autoAnswer, onBack, onUnlinked }: { room: RoomItem; au
     return () => setActive(null, false);
   }, [room.id, call, setActive]);
 
-  // 從來電畫面接聽
+  // 從來電畫面接聽：只用一次（之前沒清掉，之後再進這間房會自動加入空的通話，房內的來電畫面也因此被當成通話中而不顯示）
   useEffect(() => {
+    if (!autoAnswer) return;
     // eslint-disable-next-line react-hooks/set-state-in-effect
-    if (autoAnswer) setCall("incoming");
-  }, [autoAnswer]);
+    setCall("incoming");
+    onAutoAnswered();
+  }, [autoAnswer, onAutoAnswered]);
+
+  // 檔案：加一筆瀏覽紀錄，返回（按鈕或手勢）回到聊天
+  const openFiles = () => {
+    window.history.pushState({ chatRoom: room.id, files: true }, "", window.location.href);
+    setTab("files");
+  };
+  const closeFiles = () => {
+    if (window.history.state?.files) window.history.back();
+    else setTab("chat");
+  };
+  useEffect(() => {
+    const onPop = () => setTab(window.history.state?.files ? "files" : "chat");
+    window.addEventListener("popstate", onPop);
+    return () => window.removeEventListener("popstate", onPop);
+  }, []);
 
   // 已讀：聊天分頁在前景時，讀到最新一則
   const latest = msgs.length ? msgs[msgs.length - 1].seq : 0;
@@ -513,7 +558,7 @@ function RoomView({ room, autoAnswer, onBack, onUnlinked }: { room: RoomItem; au
     <div className="flex min-h-[calc(100dvh-1rem)] flex-col">
       {/* 置頂列（取代 App 標題列）：返回、對方、檔案、通知、通話 */}
       <div className="sticky top-0 z-40 -mx-4 mb-3 flex items-center gap-2 bg-bg/80 px-4 pb-2.5 pt-[calc(env(safe-area-inset-top)+0.75rem)] backdrop-blur-md">
-        <button onClick={onBack} className="-ml-1.5 grid size-9 shrink-0 place-items-center rounded-lg text-brand hover:bg-surface-2" aria-label="返回聊天清單" title="返回">
+        <button onClick={tab === "files" ? closeFiles : onBack} className="-ml-1.5 grid size-9 shrink-0 place-items-center rounded-lg text-brand hover:bg-surface-2" aria-label="返回聊天清單" title="返回">
           <Icon d="M15 5l-7 7 7 7" className="size-5" />
         </button>
         <Avatar address={peer.address} handle={peer.handle} />
@@ -527,7 +572,7 @@ function RoomView({ room, autoAnswer, onBack, onUnlinked }: { room: RoomItem; au
         </div>
         <button
           className={cx("relative grid size-10 shrink-0 place-items-center rounded-xl border", tab === "files" ? "border-brand bg-brand-bg text-brand" : "border-line bg-surface text-ink")}
-          onClick={() => setTab(tab === "files" ? "chat" : "files")}
+          onClick={() => (tab === "files" ? closeFiles() : openFiles())}
           aria-label={tab === "files" ? "回到聊天" : files?.length ? `檔案（${files.length} 個）` : "檔案"}
           aria-pressed={tab === "files"}
           title={tab === "files" ? "回到聊天" : "檔案"}

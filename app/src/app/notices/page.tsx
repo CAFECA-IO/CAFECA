@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 import { api } from "@/lib/client";
 import { AgentAvatar, AiBadge } from "@/components/agent-ui";
@@ -41,6 +42,17 @@ function Body() {
   const { refreshNotices } = useInbox();
   const [list, setList] = useState<Notice[] | null>(null);
   const [now] = useState(() => Date.now());
+  const router = useRouter();
+  /** 從聊天室或其他頁點鈴鐺進來：顯示返回，回到原本的畫面（聊天室依網址重新開啟） */
+  const [canBack] = useState(() => typeof window !== "undefined" && window.history.length > 1);
+  const backBtn = canBack && (
+    <button onClick={() => router.back()} className="flex items-center gap-1 text-sm text-brand" data-testid="notices-back">
+      <svg viewBox="0 0 24 24" className="size-4" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+        <path d="M15 5l-7 7 7 7" />
+      </svg>
+      返回
+    </button>
+  );
 
   const load = useCallback(async () => {
     const r = await api<{ notices: Notice[] }>("/api/agents/notices?limit=100").catch(() => ({ notices: [] as Notice[] }));
@@ -71,14 +83,18 @@ function Body() {
   if (!list) return <Spinner className="mx-auto mt-10 size-6 text-brand" />;
   if (!list.length)
     return (
+      <>
+      {backBtn}
       <div className="py-16 text-center text-sm text-ink-3">
         沒有通知
         <Link href="/settings/agents" className="mt-2 block text-brand">管理 AI Agent</Link>
       </div>
+      </>
     );
 
   return (
     <>
+      {backBtn}
       <ul className="space-y-2" data-testid="notices">
         {list.map((n) => (
           <li key={n.id} className={cx("rounded-3xl border bg-surface p-4", n.importance === "important" ? "border-warn/60" : "border-line")}>
