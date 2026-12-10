@@ -2,8 +2,8 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { AdminLogin, adminCall } from "@/components/admin-login";
-import { AlertIcon, CheckIcon, XIcon } from "@/components/icons";
-import { Badge, Button, Notice, Spinner, cx, errMsg, inputCls } from "@/components/ui";
+import { AdminFeedback, AdminLoading, AdminPage, AdminSection, AdminStat, CopyValue, StatusDot, useConfirm } from "@/components/admin-ui";
+import { Badge, Button, Panel, cx, errMsg, inputCls } from "@/components/ui";
 
 type Action = "generate" | "rotate" | "edit" | "deploy" | "enable" | "disable";
 type Step = { key: string; title: string; ok: boolean | null; value?: string; detail?: string; source?: string; actions?: Action[]; locked?: string; how: string[] };
@@ -29,6 +29,7 @@ export default function AdminBorgPage() {
   const [err, setErr] = useState<string | null>(null);
   const [msg, setMsg] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
+  const confirm = useConfirm();
 
   const load = useCallback(async () => {
     try {
@@ -60,27 +61,41 @@ export default function AdminBorgPage() {
     }
   };
 
-  const onAction = (s: Step, a: Action) => {
-    if (a === "generate" || a === "rotate") {
-      const rotate = a === "rotate";
-      if (rotate) {
-        const typed = window.prompt(`更換「${s.title}」：${s.key === "issuer" ? "新地址需要 Borg 平台重新認可。" : "舊錢包剩下的 nanite 請先轉回營運金庫。"}\n確認請輸入 ${s.key}`);
-        if (typed !== s.key) return;
-        return act(`${s.key}:${a}`, { action: "generate", key: s.key, confirm: typed }, (r) => (r.address ? `已更換，新地址 ${r.address}` : "已更換"));
-      }
-      if (!window.confirm(`產生「${s.title}」？金鑰在伺服器內產生，不會顯示在畫面上。`)) return;
+  const onAction = async (s: Step, a: Action) => {
+    if (a === "rotate") {
+      const ok = await confirm({
+        title: `更換「${s.title}」？`,
+        body: (
+          <>
+            <p>舊金鑰會立即停用，新金鑰在伺服器或 HSM 內產生，不會顯示在畫面上。</p>
+            <p>{s.key === "issuer" ? "新的發行者地址需要 Borg 平台重新認可，期間無法簽發主人憑證。" : "請先把舊錢包剩下的 nanite 轉回營運金庫。"}</p>
+          </>
+        ),
+        confirmLabel: "更換",
+        tone: "danger",
+        requireText: s.key,
+      });
+      if (ok === false) return;
+      return act(`${s.key}:${a}`, { action: "generate", key: s.key, confirm: s.key }, (r) => (r.address ? `已更換，新地址 ${r.address}` : "已更換"));
+    }
+    if (a === "generate") {
+      const ok = await confirm({ title: `產生「${s.title}」？`, body: "金鑰在伺服器或 HSM 內產生，不會顯示在畫面上；之後只會顯示對應的公開地址。", confirmLabel: "產生" });
+      if (ok === false) return;
       return act(`${s.key}:${a}`, { action: "generate", key: s.key }, (r) => (r.address ? `已產生，地址 ${r.address}` : "已產生"));
     }
     if (a === "deploy") {
-      if (!window.confirm("由代送錢包部署主人合約工廠？部署後地址會自動記錄；有會員使用後就不能更換。")) return;
+      const ok = await confirm({ title: "部署主人合約工廠？", body: "由代送錢包送出部署交易，地址會自動記錄。有會員啟用主人合約後就不能更換工廠。", confirmLabel: "部署" });
+      if (ok === false) return;
       return act("factory", { action: "deploy-factory" }, (r) => `工廠已部署：${r.factory}`);
     }
     if (a === "enable") {
-      if (!window.confirm("對會員開放 Borg drone？請確認條款 2027-01 版已生效、法務確認已完成。")) return;
+      const ok = await confirm({ title: "對會員開放 Borg drone？", body: "開放前請確認條款 2027-01 版已生效、法務確認已完成。會員會在設定頁看到 Borg drone 入口。", confirmLabel: "開放" });
+      if (ok === false) return;
       return act("enabled", { action: "enable" }, () => "已對會員開放");
     }
     if (a === "disable") {
-      if (!window.confirm("關閉 Borg drone？會員將看不到入口，drone 也無法來取訊息。")) return;
+      const ok = await confirm({ title: "關閉 Borg drone？", body: "會員將看不到入口，drone 也無法來取訊息；已存的對話與主人合約不受影響，之後可以再開放。", confirmLabel: "關閉", tone: "danger" });
+      if (ok === false) return;
       return act("enabled", { action: "disable" }, () => "已關閉");
     }
   };
@@ -91,15 +106,12 @@ export default function AdminBorgPage() {
   const done = steps.filter((x) => x.ok === true).length;
 
   return (
-    <div className="space-y-5">
-      <header className="flex flex-wrap items-end justify-between gap-3">
-        <div>
-          <h1 className="text-xl font-semibold">Borg drone 設定</h1>
-          <p className="text-sm text-ink-2">讓會員成為 drone 主人、CAFECA 擔任主人身分發行者（ADR-15）。依序完成以下步驟後再開放。</p>
-        </div>
-        <Button variant="secondary" size="sm" onClick={load}>重新檢查</Button>
-      </header>
-
+    <AdminPage
+      title="Borg drone 設定"
+      description="讓會員成為 drone 主人、CAFECA 擔任主人身分發行者（ADR-15）。依序完成以下步驟後再開放。"
+      actions={<Button variant="secondary" size="sm" onClick={load}>重新檢查</Button>}
+      width="wide"
+    >
       {data && (
         <div className="rounded-2xl border border-line bg-surface p-4">
           <div className="flex items-center justify-between text-sm">
@@ -112,54 +124,50 @@ export default function AdminBorgPage() {
         </div>
       )}
 
-      {err && <Notice tone="danger">{err}</Notice>}
-      {msg && <Notice tone="ok">{msg}</Notice>}
+      <AdminFeedback err={err} msg={msg} />
 
       {!data ? (
-        <Spinner className="size-6 text-brand" />
+        <AdminLoading />
       ) : (
         <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_320px]">
           <div className="space-y-5">
             {data.sections.map((sec) => (
-              <section key={sec.title}>
-                <h2 className="mb-2 text-xs font-medium tracking-wide text-ink-3">{sec.title}</h2>
+              <AdminSection key={sec.title} title={sec.title}>
                 <div className="divide-y divide-line overflow-hidden rounded-2xl border border-line bg-surface">
                   {sec.steps.map((s) => (
                     <StepRow key={s.key} s={s} busy={busy} onAction={onAction} />
                   ))}
                 </div>
-              </section>
+              </AdminSection>
             ))}
           </div>
 
           <aside className="space-y-5">
             <SettingsCard settings={data.settings} busy={busy === "settings"} onSave={(patch) => act("settings", { action: "settings", ...patch }, () => "設定已儲存")} />
 
-            <section className="rounded-2xl border border-line bg-surface p-4">
-              <h2 className="text-sm font-semibold">使用概況</h2>
-              <dl className="mt-3 grid grid-cols-2 gap-2 text-sm">
-                <Stat label="主人合約" value={`${data.stats.deployed} / ${data.stats.owners}`} />
-                <Stat label="drone 已上線" value={data.stats.drones.active} />
-                <Stat label="等待上線" value={data.stats.drones.issued} />
-                <Stat label="已停止" value={data.stats.drones.unlinked} />
-                <Stat label="今日代送" value={data.stats.relaysToday} />
-                <Stat label="今日訊息" value={data.stats.messagesToday} />
-              </dl>
-            </section>
+            <Panel title="使用概況">
+              <div className="grid grid-cols-2 gap-2">
+                <AdminStat compact label="主人合約" value={`${data.stats.deployed} / ${data.stats.owners}`} />
+                <AdminStat compact label="drone 已上線" value={data.stats.drones.active} />
+                <AdminStat compact label="等待上線" value={data.stats.drones.issued} />
+                <AdminStat compact label="已停止" value={data.stats.drones.unlinked} />
+                <AdminStat compact label="今日代送" value={data.stats.relaysToday} />
+                <AdminStat compact label="今日訊息" value={data.stats.messagesToday} />
+              </div>
+            </Panel>
 
-            <section className="rounded-2xl border border-line bg-surface p-4 text-sm text-ink-2">
-              <h2 className="text-sm font-semibold text-ink">金鑰原則</h2>
-              <ul className="mt-2 list-disc space-y-1 pl-4">
+            <Panel title="金鑰原則">
+              <ul className="list-disc space-y-1 pl-4 text-sm text-ink-2">
                 <li>金鑰只在伺服器或 HSM 內產生，畫面、API 與稽核紀錄都不會出現金鑰的值。</li>
                 <li>不提供貼上金鑰：貼上會經過瀏覽器、剪貼簿與擴充功能，也會進入資料庫與備份。</li>
                 <li>要沿用既有的金鑰，請在部署環境以環境變數或 HSM 標籤設定，環境變數優先於後台。</li>
                 <li>正式模式只允許 HSM；開發與測試網才會加密保存在資料庫。</li>
               </ul>
-            </section>
+            </Panel>
           </aside>
         </div>
       )}
-    </div>
+    </AdminPage>
   );
 }
 
@@ -177,7 +185,7 @@ function StepRow({ s, busy, onAction }: { s: Step; busy: string | null; onAction
             {s.source && <Badge>{s.source}</Badge>}
             {s.locked && <Badge tone="warn">已鎖定</Badge>}
           </div>
-          {s.value && <CopyValue value={s.value} />}
+          {s.value && <CopyValue value={s.value} copy={/0x[0-9a-fA-F]{40}/.exec(s.value)?.[0]} />}
           {s.detail && <div className={cx("mt-1 text-xs", s.ok === false ? "text-danger" : "text-ink-3")}>{s.detail}</div>}
           {s.locked && <div className="mt-1 text-xs text-ink-3">{s.locked}</div>}
           <button className="mt-1.5 text-xs text-brand" onClick={() => setOpen((o) => !o)} aria-expanded={open}>
@@ -212,38 +220,6 @@ function StepRow({ s, busy, onAction }: { s: Step; busy: string | null; onAction
   );
 }
 
-function StatusDot({ ok }: { ok: boolean | null }) {
-  return (
-    <span
-      className={cx(
-        "mt-0.5 grid size-6 shrink-0 place-items-center rounded-full",
-        ok === true ? "bg-ok-bg text-ok" : ok === false ? "bg-danger-bg text-danger" : "bg-surface-2 text-ink-3",
-      )}
-      aria-label={ok === true ? "已完成" : ok === false ? "未完成" : "無法檢查"}
-    >
-      {ok === true ? <CheckIcon className="size-3.5" /> : ok === false ? <XIcon className="size-3.5" /> : <AlertIcon className="size-3.5" />}
-    </span>
-  );
-}
-
-function CopyValue({ value }: { value: string }) {
-  const [copied, setCopied] = useState(false);
-  const addr = /0x[0-9a-fA-F]{40}/.exec(value)?.[0] ?? value;
-  return (
-    <button
-      className="mt-1 flex max-w-full items-center gap-2 rounded-lg bg-surface-2 px-2 py-1 text-left font-mono text-xs text-ink-2 hover:text-ink"
-      onClick={() => navigator.clipboard?.writeText(addr).then(() => {
-        setCopied(true);
-        setTimeout(() => setCopied(false), 1500);
-      })}
-      title="複製"
-    >
-      <span className="min-w-0 break-all">{value}</span>
-      <span className="shrink-0 font-sans text-[11px] text-ink-3">{copied ? "已複製" : "複製"}</span>
-    </button>
-  );
-}
-
 function SettingsCard({ settings, busy, onSave }: { settings: Res["settings"]; busy: boolean; onSave: (p: Record<string, string | number>) => void }) {
   const [form, setForm] = useState(() => Object.fromEntries(Object.entries(settings).map(([k, v]) => [k, String(v.value)])) as Record<keyof Res["settings"], string>);
   const FIELDS: { key: keyof Res["settings"]; label: string; numeric?: boolean }[] = [
@@ -254,9 +230,8 @@ function SettingsCard({ settings, busy, onSave }: { settings: Res["settings"]; b
   ];
   const changed = FIELDS.filter((f) => settings[f.key].source !== "env" && form[f.key] !== String(settings[f.key].value));
   return (
-    <section className="rounded-2xl border border-line bg-surface p-4">
-      <h2 className="text-sm font-semibold">設定</h2>
-      <p className="mt-0.5 text-xs text-ink-3">只有非機密的設定可以在這裡修改；環境變數設定的項目會鎖定。</p>
+    <Panel title="設定">
+      <p className="-mt-2 text-xs text-ink-3">只有非機密的設定可以在這裡修改；環境變數設定的項目會鎖定。</p>
       <div className="mt-3 space-y-3">
         {FIELDS.map((f) => {
           const locked = settings[f.key].source === "env";
@@ -286,15 +261,7 @@ function SettingsCard({ settings, busy, onSave }: { settings: Res["settings"]; b
       >
         儲存{changed.length ? `（${changed.length} 項）` : ""}
       </Button>
-    </section>
+    </Panel>
   );
 }
 
-function Stat({ label, value }: { label: string; value: string | number }) {
-  return (
-    <div className="rounded-xl bg-surface-2 px-3 py-2">
-      <dt className="text-xs text-ink-3">{label}</dt>
-      <dd className="text-lg font-semibold">{value}</dd>
-    </div>
-  );
-}

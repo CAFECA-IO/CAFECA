@@ -2,7 +2,8 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { AdminLogin, adminCall } from "@/components/admin-login";
-import { Button, Notice, Panel, Spinner, errMsg, short } from "@/components/ui";
+import { AdminEmpty, AdminFeedback, AdminLoading, AdminPage } from "@/components/admin-ui";
+import { Button, Notice, Panel, errMsg, short } from "@/components/ui";
 
 type Res = {
   policy: {
@@ -39,12 +40,14 @@ export default function PolicyPage() {
   if (needLogin) return <AdminLogin title="時限與保存期限" onDone={load} />;
   const p = data?.policy;
   return (
-    <div className="mx-auto max-w-4xl space-y-4 px-5 py-8">
-      <h1 className="text-2xl font-bold">時限與保存期限</h1>
-      {err && <Notice tone="danger">{err}</Notice>}
-      {msg && <Notice tone="ok">{msg}</Notice>}
+    <AdminPage
+      title="時限與保存期限"
+      description="服務條款版本、各項時限與資料保存期限；數值由環境變數設定，這裡只供檢視。"
+      width="narrow"
+    >
+      <AdminFeedback err={err} msg={msg} />
       {!p ? (
-        <Spinner className="text-brand" />
+        <AdminLoading />
       ) : (
         <>
           {p.approved ? (
@@ -91,7 +94,7 @@ export default function PolicyPage() {
           </Panel>
           <Panel title={`即將清除（${data!.pending.length}）`} action={<Button size="sm" variant="secondary" busy={busy} testId="policy-run" onClick={async () => { setBusy(true); setErr(null); try { const r = await adminCall<{ consentExpired: number; casesPurged: number }>("/api/admin/maintenance", {}); setMsg(`已執行：同意請求逾期 ${r.consentExpired} 件、清除案件 ${r.casesPurged} 件`); await load(); } catch (e) { setErr(errMsg(e)); } finally { setBusy(false); } }}>立即執行</Button>}>
             {data!.pending.length === 0 ? (
-              <p className="text-sm text-ink-3">沒有到期的案件</p>
+              <AdminEmpty>沒有到期的案件</AdminEmpty>
             ) : (
               <ul className="divide-y divide-line text-sm" data-testid="policy-pending">
                 {data!.pending.map((x) => (
@@ -102,6 +105,6 @@ export default function PolicyPage() {
           </Panel>
         </>
       )}
-    </div>
+    </AdminPage>
   );
 }

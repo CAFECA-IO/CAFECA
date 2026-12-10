@@ -2,7 +2,8 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { AdminLogin, adminCall } from "@/components/admin-login";
-import { Badge, Button, Notice, Panel, Spinner, errMsg, inputCls, short } from "@/components/ui";
+import { AdminFeedback, AdminLoading, AdminPage, useConfirm } from "@/components/admin-ui";
+import { Badge, Button, Panel, errMsg, inputCls, short } from "@/components/ui";
 
 type Info =
   | { state: "active"; owner: string }
@@ -34,7 +35,7 @@ export default function HandlesPage() {
   const [err, setErr] = useState<string | null>(null);
   const [msg, setMsg] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const [reason, setReason] = useState("");
+  const confirm = useConfirm();
   const [newHandle, setNewHandle] = useState("");
 
   const load = useCallback(async (query = "") => {
@@ -57,14 +58,26 @@ export default function HandlesPage() {
 
   if (needLogin) return <AdminLogin title="代稱管理" onDone={() => load(q)} />;
 
-  const act = async (body: Record<string, unknown>, done: (r: Record<string, unknown>) => string) => {
+  /** 每個操作都先開確認對話框填寫原因（寫入稽核紀錄並通知當事人） */
+  const act = async (
+    ask: { title: string; body: string; confirmLabel: string; danger?: boolean },
+    body: Record<string, unknown>,
+    done: (r: Record<string, unknown>) => string,
+  ) => {
+    const reason = await confirm({
+      title: ask.title,
+      body: ask.body,
+      confirmLabel: ask.confirmLabel,
+      tone: ask.danger ? "danger" : "default",
+      input: { label: "原因（必填，寫入稽核紀錄；有登記 Email 時會通知當事人）", minLength: 2, multiline: true },
+    });
+    if (reason === false) return;
     setBusy(true);
     setErr(null);
     setMsg(null);
     try {
       const r = await adminCall<Record<string, unknown>>("/api/admin/handles", { ...body, reason });
       setMsg(done(r));
-      setReason("");
       setNewHandle("");
       await load(q);
     } catch (e) {
@@ -76,19 +89,13 @@ export default function HandlesPage() {
   const notified = (r: Record<string, unknown>) => (r.notified ? "，已寄 Email 通知" : "（使用者沒有登記 Email，未通知）");
 
   const r = data?.result;
-  const reasonBox = (
-    <input className={inputCls} placeholder="原因（必填，會寫入稽核紀錄並通知當事人）" value={reason} onChange={(e) => setReason(e.target.value)} data-testid="handle-reason" />
-  );
 
   return (
-    <div className="mx-auto max-w-4xl space-y-4 px-5 py-8">
-      <div>
-        <h1 className="text-2xl font-bold">代稱管理</h1>
-        <p className="text-sm text-ink-3">
-          依服務條款第三條第 3 項，管理者可以變更或移除冒用他人、品牌或官方名義、不雅或違法的代稱，並保留或釋出代稱。被變更或移除的舊代稱改由平台保留，避免被他人立即註冊冒用。
-        </p>
-      </div>
-
+    <AdminPage
+      title="代稱管理"
+      description="依服務條款第三條第 3 項，管理者可以變更或移除冒用他人、品牌或官方名義、不雅或違法的代稱，並保留或釋出代稱。被變更或移除的舊代稱改由平台保留，避免被他人立即註冊冒用。"
+      width="narrow"
+    >
       <form
         className="flex gap-2"
         onSubmit={(e) => {
@@ -100,8 +107,7 @@ export default function HandlesPage() {
         <Button type="submit" variant="secondary">查詢</Button>
       </form>
 
-      {err && <Notice tone="danger">{err}</Notice>}
-      {msg && <Notice tone="ok">{msg}</Notice>}
+      <AdminFeedback err={err} msg={msg} />
 
       {r && (
         <Panel title={r.handle ? `@${r.handle}` : short(r.account ?? "", 6)}>
@@ -116,21 +122,35 @@ export default function HandlesPage() {
             {r.account && r.info.state !== "retired" && (
               <div className="space-y-2 rounded-xl border border-line p-3">
                 <div className="text-sm font-medium">{r.current ? `變更或移除 @${r.current}` : "為這個帳號設定代稱"}</div>
-                {reasonBox}
                 <div className="flex flex-wrap gap-2">
                   <div className="relative min-w-[180px] flex-1">
                     <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-ink-3">@</span>
                     <input className={`${inputCls} pl-7`} placeholder="新代稱" value={newHandle} onChange={(e) => setNewHandle(e.target.value.replace(/^@+/, "").toLowerCase())} />
                   </div>
-                  <Button busy={busy} disabled={!newHandle || reason.trim().length < 2} onClick={() => act({ action: "set", account: r.account, handle: newHandle }, (x) => `已改為 @${x.to}${notified(x)}`)}>
+                  <Button
+                    busy={busy}
+                    disabled={!newHandle}
+                    onClick={() =>
+                      act(
+                        { title: r.current ? `把 @${r.current} 改為 @${newHandle}？` : `為這個帳號設定 @${newHandle}？`, body: r.current ? `舊代稱 @${r.current} 改由平台保留，其他人不能註冊。` : "使用者之後仍可以自行更改代稱。", confirmLabel: "變更代稱", danger: !!r.current },
+                        { action: "set", account: r.account, handle: newHandle },
+                        (x) => `已改為 @${x.to}${notified(x)}`,
+                      )
+                    }
+                  >
                     變更代稱
                   </Button>
                   {r.current && (
                     <Button
                       variant="danger"
                       busy={busy}
-                      disabled={reason.trim().length < 2}
-                      onClick={() => window.confirm(`移除 @${r.current}？舊代稱將由平台保留。`) && act({ action: "remove", account: r.account }, (x) => `已移除 @${x.handle}${notified(x)}`)}
+                      onClick={() =>
+                        act(
+                          { title: `移除 @${r.current}？`, body: "這個帳號將沒有代稱，舊代稱改由平台保留，其他人不能註冊。", confirmLabel: "移除代稱", danger: true },
+                          { action: "remove", account: r.account },
+                          (x) => `已移除 @${x.handle}${notified(x)}`,
+                        )
+                      }
                       testId="handle-remove"
                     >
                       移除代稱
@@ -144,11 +164,10 @@ export default function HandlesPage() {
               <div className="space-y-2 rounded-xl border border-line p-3">
                 <div className="text-sm font-medium">{r.info.state === "free" ? "平台保留這個代稱" : "釋出保留，讓其他人可以註冊"}</div>
                 {r.info.state === "retired" && <p className="text-xs text-ink-3">這是使用者換掉的舊代稱（或已刪除帳號的代稱），原本保留給該使用者。釋出後任何人都可以註冊。</p>}
-                {reasonBox}
                 {r.info.state === "free" ? (
-                  <Button variant="secondary" busy={busy} disabled={reason.trim().length < 2} onClick={() => act({ action: "reserve", handle: r.handle }, () => `已保留 @${r.handle}`)}>平台保留</Button>
+                  <Button variant="secondary" size="sm" busy={busy} onClick={() => act({ title: `平台保留 @${r.handle}？`, body: "保留後任何人都不能註冊這個代稱，直到釋出為止。", confirmLabel: "平台保留" }, { action: "reserve", handle: r.handle }, () => `已保留 @${r.handle}`)}>平台保留</Button>
                 ) : (
-                  <Button variant="secondary" busy={busy} disabled={reason.trim().length < 2} onClick={() => act({ action: "release", handle: r.handle }, () => `已釋出 @${r.handle}`)} testId="handle-release">釋出</Button>
+                  <Button variant="secondary" size="sm" busy={busy} onClick={() => act({ title: `釋出 @${r.handle}？`, body: "釋出後任何人都可以註冊這個代稱。", confirmLabel: "釋出", danger: true }, { action: "release", handle: r.handle }, () => `已釋出 @${r.handle}`)} testId="handle-release">釋出</Button>
                 )}
               </div>
             )}
@@ -158,7 +177,7 @@ export default function HandlesPage() {
 
       <Panel title={`平台保留的代稱（${data?.reserved.length ?? 0}）`}>
         {!data ? (
-          <Spinner className="text-brand" />
+          <AdminLoading />
         ) : data.reserved.length === 0 ? (
           <p className="text-sm text-ink-3">沒有平台保留的代稱。系統保留字（cafeca、admin、support、official 等）不列在這裡，任何人都不能註冊。</p>
         ) : (
@@ -173,6 +192,6 @@ export default function HandlesPage() {
           </ul>
         )}
       </Panel>
-    </div>
+    </AdminPage>
   );
 }

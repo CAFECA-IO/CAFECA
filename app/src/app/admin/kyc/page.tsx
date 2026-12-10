@@ -3,7 +3,8 @@
 import { CheckIcon, XIcon } from "@/components/icons";
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { AdminLogin, adminCall as call } from "@/components/admin-login";
-import { Badge, Button, Notice, Panel, Spinner, cx, errMsg, inputCls, short } from "@/components/ui";
+import { AdminEmpty, AdminFeedback, AdminLoading, AdminPage, useConfirm } from "@/components/admin-ui";
+import { Badge, Button, Notice, Panel, cx, errMsg, inputCls, short } from "@/components/ui";
 
 type Check = { ok: boolean; detail: string };
 type Case = {
@@ -74,11 +75,12 @@ export default function KycReviewPage() {
   if (needLogin) return <AdminLogin title="KYC 人工複核" onDone={load} />;
 
   return (
-    <div className="mx-auto max-w-6xl space-y-4 px-5 py-8">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <h1 className="text-2xl font-bold">KYC 人工複核</h1>
-        <div className="flex items-center gap-2 text-sm">
-          {reviewer && <span className="text-ink-3">複核人：{reviewer}</span>}
+    <AdminPage
+      title="KYC 人工複核"
+      description="自動驗證信心不足的案件由人工比對證件與自拍；核准後寫入 L2 實名證明。"
+      meta={reviewer && <>複核人：{reviewer}</>}
+      actions={
+        <>
           <select className={cx(inputCls, "h-9 w-auto")} value={status} onChange={(e) => { setSel(null); setStatus(e.target.value); }} data-testid="review-filter">
             <option value="review">待複核</option>
             <option value="pending">排隊中</option>
@@ -87,15 +89,17 @@ export default function KycReviewPage() {
             <option value="all">全部</option>
           </select>
           <Button size="sm" variant="secondary" onClick={load}>重新整理</Button>
-        </div>
-      </div>
-      {err && <Notice tone="danger">{err}</Notice>}
+        </>
+      }
+      width="wide"
+    >
+      <AdminFeedback err={err} />
       <div className="grid gap-4 lg:grid-cols-[320px_1fr]">
         <Panel>
           {!cases ? (
-            <Spinner className="text-brand" />
+            <AdminLoading />
           ) : cases.length === 0 ? (
-            <p className="text-sm text-ink-3">沒有案件</p>
+            <AdminEmpty>沒有案件</AdminEmpty>
           ) : (
             <ul className="divide-y divide-line" data-testid="review-list">
               {cases.map((c) => (
@@ -114,9 +118,9 @@ export default function KycReviewPage() {
             </ul>
           )}
         </Panel>
-        {sel ? <Detail key={sel.id} c={sel} onDone={() => { setSel(null); load(); }} /> : <Panel><p className="text-sm text-ink-3">選擇左側案件</p></Panel>}
+        {sel ? <Detail key={sel.id} c={sel} onDone={() => { setSel(null); load(); }} /> : <Panel><AdminEmpty>選擇左側案件</AdminEmpty></Panel>}
       </div>
-    </div>
+    </AdminPage>
   );
 }
 
@@ -171,7 +175,7 @@ function OcrDump({ url }: { url: string }) {
       {open && (
         <div className="mt-2 space-y-2 text-xs" data-testid="ocr-dump">
           {data === null ? (
-            <Spinner className="text-brand" />
+            <AdminLoading />
           ) : data === "none" ? (
             <p className="text-ink-3">這個案件沒有 OCR 診斷資料（較早的案件或已依保存期限清除）</p>
           ) : (
@@ -194,6 +198,7 @@ function OcrDump({ url }: { url: string }) {
 
 function Detail({ c, onDone }: { c: Case; onDone: () => void }) {
   const [note, setNote] = useState("");
+  const confirm = useConfirm();
   const [busy, setBusy] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [form, setForm] = useState<FieldForm>(() => emptyForm(c));
@@ -215,6 +220,14 @@ function Detail({ c, onDone }: { c: Case; onDone: () => void }) {
     }
   };
   const decide = async (decision: "approved" | "rejected") => {
+    const reject = decision === "rejected";
+    const ok = await confirm({
+      title: reject ? "退件這個 KYC 案件？" : "核准並寫入 L2？",
+      body: reject ? `使用者需要重新提交證件。備註：${note.trim() || "（未填寫）"}` : "核准後會在鏈上寫入 L2 實名證明，使用者即可使用需要實名的功能。",
+      confirmLabel: reject ? "退件" : "核准",
+      tone: reject ? "danger" : "default",
+    });
+    if (ok === false) return;
     setBusy(decision);
     setErr(null);
     try {
@@ -264,7 +277,7 @@ function Detail({ c, onDone }: { c: Case; onDone: () => void }) {
                 ))}
               </dl>
             ) : (
-              <p className="text-sm text-ink-3">沒有擷取到欄位</p>
+              <AdminEmpty>沒有擷取到欄位</AdminEmpty>
             )}
             <div className="mt-3 border-t border-line pt-2">
               <OcrDump url={f("ocr")} />

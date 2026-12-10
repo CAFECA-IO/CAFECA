@@ -3,7 +3,8 @@
 import { CheckIcon, XIcon } from "@/components/icons";
 import { useCallback, useEffect, useState } from "react";
 import { AdminLogin, adminCall } from "@/components/admin-login";
-import { Button, Notice, Panel, Spinner, TxLink, errMsg, inputCls } from "@/components/ui";
+import { AdminFeedback, AdminLoading, AdminPage } from "@/components/admin-ui";
+import { Button, Notice, Panel, TxLink, errMsg, inputCls } from "@/components/ui";
 
 type Entry = { seq: number; at: string; who: string; action: string; hash: string; [k: string]: unknown };
 type Anchor = { count: number; head: string; tx: string; block: number; at: number; onchain: boolean; match: boolean };
@@ -47,9 +48,12 @@ export default function AuditPage() {
   if (needLogin) return <AdminLogin title="稽核紀錄" onDone={load} />;
 
   return (
-    <div className="mx-auto max-w-6xl space-y-4 px-5 py-8">
-      <h1 className="text-2xl font-bold">稽核紀錄</h1>
-      {err && <Notice tone="danger">{err}</Notice>}
+    <AdminPage
+      title="稽核紀錄"
+      description="所有管理操作與敏感事件都以 hash 鏈串接，並定期把鏈頭錨定到鏈上。"
+      width="wide"
+    >
+      <AdminFeedback err={err} />
       {data &&
         (data.chain.ok ? (
           <Notice tone="ok"><span data-testid="audit-chain">hash 鏈完整：{data.chain.count} 筆，最新 {data.chain.head.slice(0, 16)}…</span></Notice>
@@ -98,7 +102,7 @@ export default function AuditPage() {
           <Button size="sm" variant="secondary" type="submit">查詢</Button>
         </form>
         {!data ? (
-          <Spinner className="text-brand" />
+          <AdminLoading />
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full text-left text-xs" data-testid="audit-table">
@@ -121,6 +125,6 @@ export default function AuditPage() {
           </div>
         )}
       </Panel>
-    </div>
+    </AdminPage>
   );
 }

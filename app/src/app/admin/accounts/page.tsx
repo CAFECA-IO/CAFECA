@@ -3,7 +3,8 @@
 import { CheckIcon, XIcon } from "@/components/icons";
 import { useCallback, useEffect, useState } from "react";
 import { AdminLogin, adminCall } from "@/components/admin-login";
-import { Badge, Button, Notice, Panel, Spinner, cx, errMsg, inputCls, short } from "@/components/ui";
+import { AdminEmpty, AdminFeedback, AdminLoading, AdminPage, useConfirm } from "@/components/admin-ui";
+import { Badge, Button, Notice, Panel, cx, errMsg, inputCls, short } from "@/components/ui";
 
 type Status = "active" | "inactive" | "scheduled" | "deleted";
 type Deletion = { status: "scheduled" | "cancelled" | "deleted"; scheduledAt: number; dueAt: number; due: boolean; by: string; reason: string; deletedAt: number | null; cancelledAt: number | null; notice: { sent: boolean; reason?: string; at: number } | null } | null;
@@ -83,9 +84,9 @@ export default function AccountsPage() {
   const [err, setErr] = useState<string | null>(null);
   const [msg, setMsg] = useState<string | null>(null);
   const [selected, setSelected] = useState<Set<string>>(new Set());
-  const [reason, setReason] = useState("");
   const [busy, setBusy] = useState(false);
   const [open, setOpen] = useState<string | null>(null);
+  const confirm = useConfirm();
 
   // 由總覽連過來：?status=inactive
   useEffect(() => {
@@ -119,19 +120,25 @@ export default function AccountsPage() {
   const schedule = async () => {
     if (!data || !selected.size) return;
     const noEmail = rows.filter((r) => selected.has(r.id) && !r.email).length;
-    if (
-      !window.confirm(
-        `預定刪除 ${selected.size} 個帳號？\n\n寬限期 ${data.policy.graceDays} 天：期間內使用者只要登入或使用 App 就會自動取消。期滿後仍需在帳號詳情中逐一確認刪除。\n\n已登記 Email 的使用者會收到通知${noEmail ? `；其中 ${noEmail} 個沒有登記 Email，無法事先通知（服務條款第八條）` : ""}。`,
-      )
-    )
-      return;
+    const reason = await confirm({
+      title: `預定刪除 ${selected.size} 個帳號？`,
+      body: (
+        <>
+          <p>寬限期 {data.policy.graceDays} 天：期間內使用者只要登入或使用 App 就會自動取消。期滿後仍需在帳號詳情中逐一確認刪除。</p>
+          <p>已登記 Email 的使用者會收到通知{noEmail ? `；其中 ${noEmail} 個沒有登記 Email，無法事先通知（服務條款第八條）` : ""}。</p>
+        </>
+      ),
+      confirmLabel: "預定刪除",
+      tone: "danger",
+      input: { label: "原因（選填，預設為久未使用）", minLength: 0 },
+    });
+    if (reason === false) return;
     setBusy(true);
     setErr(null);
     try {
       const r = await adminCall<{ scheduled: number; notified: number; skipped: { id: string; why: string }[] }>("/api/admin/accounts", { action: "schedule", ids: [...selected], reason });
       setMsg(`已預定刪除 ${r.scheduled} 個帳號，其中 ${r.notified} 個已寄 Email 通知${r.skipped.length ? `；略過 ${r.skipped.length} 個（${r.skipped.map((x) => x.why).join("、")}）` : ""}`);
       setSelected(new Set());
-      setReason("");
       await load();
     } catch (e) {
       setErr(errMsg(e));
@@ -141,16 +148,11 @@ export default function AccountsPage() {
   };
 
   return (
-    <div className="mx-auto max-w-6xl space-y-4 px-5 py-8">
-      <div>
-        <h1 className="text-2xl font-bold">帳號管理</h1>
-        {data && (
-          <p className="text-sm text-ink-3">
-            超過 {data.policy.inactiveDays} 天未使用視為久未使用（服務條款第八條）；預定刪除後有 {data.policy.graceDays} 天寬限期，使用者再次使用即自動取消。
-          </p>
-        )}
-      </div>
-
+    <AdminPage
+      title="帳號管理"
+      description={data ? `超過 ${data.policy.inactiveDays} 天未使用視為久未使用（服務條款第八條）；預定刪除後有 ${data.policy.graceDays} 天寬限期，使用者再次使用即自動取消。` : "查詢帳號、處理久未使用與終止的帳號。"}
+      width="wide"
+    >
       <div className="flex flex-wrap items-center gap-2">
         <div className="flex gap-1 overflow-x-auto rounded-xl bg-surface-2 p-1 text-sm">
           {TABS.map((t) => (
@@ -171,8 +173,7 @@ export default function AccountsPage() {
         </form>
       </div>
 
-      {err && <Notice tone="danger">{err}</Notice>}
-      {msg && <Notice tone="ok">{msg}</Notice>}
+      <AdminFeedback err={err} msg={msg} />
 
       {tab === "inactive" && selectable.length > 0 && (
         <Panel className="flex flex-wrap items-center gap-3">
@@ -180,7 +181,7 @@ export default function AccountsPage() {
             <input type="checkbox" checked={allSelected} onChange={() => setSelected(allSelected ? new Set() : new Set(selectable.map((r) => r.id)))} />
             全選（{selectable.length}）
           </label>
-          <input className={cx(inputCls, "h-9 min-w-[200px] flex-1")} placeholder="原因（選填，預設為久未使用）" value={reason} onChange={(e) => setReason(e.target.value)} />
+          <span className="flex-1" />
           <Button size="sm" variant="danger" disabled={!selected.size} busy={busy} onClick={schedule} testId="schedule-delete">
             預定刪除（{selected.size}）
           </Button>
@@ -188,9 +189,9 @@ export default function AccountsPage() {
       )}
 
       {!data ? (
-        <div className="py-10"><Spinner className="text-brand" /></div>
+        <AdminLoading />
       ) : rows.length === 0 ? (
-        <Panel><p className="text-sm text-ink-3">沒有符合的帳號</p></Panel>
+        <Panel><AdminEmpty>沒有符合的帳號</AdminEmpty></Panel>
       ) : (
         <Panel className="overflow-hidden p-0">
           <div className="overflow-x-auto">
@@ -268,7 +269,7 @@ export default function AccountsPage() {
           }}
         />
       )}
-    </div>
+    </AdminPage>
   );
 }
 
@@ -276,9 +277,8 @@ function AccountDrawer({ id, onClose, onChanged }: { id: string; onClose: () => 
   const [d, setD] = useState<Detail | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const [confirm, setConfirm] = useState("");
-  const [reason, setReason] = useState("");
-  const [term, setTerm] = useState<{ open: boolean; basis: "request" | "violation"; reason: string; confirm: string }>({ open: false, basis: "request", reason: "", confirm: "" });
+  const [term, setTerm] = useState<{ open: boolean; basis: "request" | "violation"; reason: string }>({ open: false, basis: "request", reason: "" });
+  const confirm = useConfirm();
 
   const load = useCallback(async () => {
     try {
@@ -303,7 +303,7 @@ function AccountDrawer({ id, onClose, onChanged }: { id: string; onClose: () => 
     try {
       await adminCall("/api/admin/accounts", body);
       onChanged(done);
-      setConfirm("");
+      setTerm({ open: false, basis: "request", reason: "" });
       await load();
     } catch (e) {
       setErr(errMsg(e));
@@ -313,6 +313,41 @@ function AccountDrawer({ id, onClose, onChanged }: { id: string; onClose: () => 
   };
 
   const due = d?.status === "scheduled" && !!d.deletion?.due;
+  const last6 = id.slice(-6).toLowerCase();
+
+  const scheduleOne = async () => {
+    const reason = await confirm({
+      title: "預定刪除這個帳號？",
+      body: "進入寬限期，使用者在期間內登入或使用 App 就會自動取消；有登記 Email 時會寄出通知。",
+      confirmLabel: "預定刪除",
+      tone: "danger",
+      input: { label: "原因（選填，預設為久未使用）", minLength: 0 },
+    });
+    if (reason === false) return;
+    await act({ action: "schedule", ids: [id], reason }, "已預定刪除");
+  };
+  const deleteNow = async () => {
+    const ok = await confirm({
+      title: "刪除這個帳號？",
+      body: "刪除無法復原：裝置金鑰失效、代稱與個人檔案移除、DropHere 帳戶與自己建立的聊天室刪除。依法需保存的紀錄會保留。",
+      confirmLabel: "刪除帳號",
+      tone: "danger",
+      requireText: last6,
+    });
+    if (ok === false) return;
+    await act({ action: "delete", id, confirm: last6 }, `已刪除帳號 ${short(id, 6)}`);
+  };
+  const terminate = async () => {
+    const ok = await confirm({
+      title: "終止並刪除這個帳號？",
+      body: `依服務條款第九條第 ${term.basis === "request" ? "1" : "2"} 項立即刪除，不經寬限期，無法復原；有登記 Email 時會寄出最後通知。`,
+      confirmLabel: "終止並刪除",
+      tone: "danger",
+      requireText: last6,
+    });
+    if (ok === false) return;
+    await act({ action: "terminate", id, basis: term.basis, reason: term.reason, confirm: last6 }, `已終止帳號 ${short(id, 6)}`);
+  };
 
   return (
     <div className="fixed inset-0 z-50 flex justify-end bg-black/40" onClick={onClose} role="dialog" aria-modal aria-label="帳號詳情">
@@ -326,9 +361,9 @@ function AccountDrawer({ id, onClose, onChanged }: { id: string; onClose: () => 
         </div>
 
         <div className="space-y-4 p-5">
-          {err && <Notice tone="danger">{err}</Notice>}
+          <AdminFeedback err={err} />
           {!d ? (
-            <Spinner className="text-brand" />
+            <AdminLoading />
           ) : (
             <>
               <div className="flex flex-wrap items-center gap-2">
@@ -374,8 +409,7 @@ function AccountDrawer({ id, onClose, onChanged }: { id: string; onClose: () => 
               {d.status === "inactive" && (
                 <Panel title="預定刪除">
                   <p className="mb-2 text-sm text-ink-2">這個帳號已超過期限未使用。預定刪除後進入寬限期，使用者在期間內登入或使用 App 就會自動取消。</p>
-                  <input className={cx(inputCls, "mb-2")} placeholder="原因（選填）" value={reason} onChange={(e) => setReason(e.target.value)} />
-                  <Button variant="danger" size="sm" busy={busy} onClick={() => act({ action: "schedule", ids: [d.id], reason }, "已預定刪除")}>預定刪除</Button>
+                  <Button variant="danger" size="sm" busy={busy} onClick={scheduleOne}>預定刪除</Button>
                 </Panel>
               )}
 
@@ -411,25 +445,9 @@ function AccountDrawer({ id, onClose, onChanged }: { id: string; onClose: () => 
                       {d.blockers.length > 0 ? (
                         <Notice tone="warn">需要先處理：{d.blockers.join("、")}</Notice>
                       ) : (
-                        <>
-                          <input
-                            className={inputCls}
-                            placeholder={`輸入地址最後 6 碼（${d.id.slice(-6).toLowerCase()}）確認`}
-                            value={confirm}
-                            onChange={(e) => setConfirm(e.target.value)}
-                            data-testid="delete-confirm"
-                          />
-                          <Button
-                            variant="danger"
-                            className="w-full"
-                            busy={busy}
-                            disabled={confirm.trim().toLowerCase() !== d.id.slice(-6).toLowerCase()}
-                            onClick={() => act({ action: "delete", id: d.id, confirm }, `已刪除帳號 ${short(d.id, 6)}`)}
-                            testId="delete-account"
-                          >
-                            刪除帳號
-                          </Button>
-                        </>
+                        <Button variant="danger" size="sm" busy={busy} onClick={deleteNow} testId="delete-account">
+                          刪除帳號
+                        </Button>
                       )}
                     </div>
                   )}
@@ -460,24 +478,18 @@ function AccountDrawer({ id, onClose, onChanged }: { id: string; onClose: () => 
                         onChange={(e) => setTerm({ ...term, reason: e.target.value })}
                       />
                       <p className="text-xs text-ink-3">不經寬限期，處理方式與久未使用的刪除相同；會以聯絡 Email 寄出最後通知（有登記時）。</p>
-                      <input
-                        className={inputCls}
-                        placeholder={`輸入地址最後 6 碼（${d.id.slice(-6).toLowerCase()}）確認`}
-                        value={term.confirm}
-                        onChange={(e) => setTerm({ ...term, confirm: e.target.value })}
-                      />
                       <div className="flex gap-2">
                         <Button
                           variant="danger"
                           size="sm"
                           busy={busy}
-                          disabled={term.reason.trim().length < 4 || term.confirm.trim().toLowerCase() !== d.id.slice(-6).toLowerCase() || d.blockers.length > 0}
-                          onClick={() => act({ action: "terminate", id: d.id, basis: term.basis, reason: term.reason, confirm: term.confirm }, `已終止帳號 ${short(d.id, 6)}`)}
+                          disabled={term.reason.trim().length < 4 || d.blockers.length > 0}
+                          onClick={terminate}
                           testId="terminate-account"
                         >
                           終止並刪除帳號
                         </Button>
-                        <Button size="sm" variant="secondary" onClick={() => setTerm({ open: false, basis: "request", reason: "", confirm: "" })}>取消</Button>
+                        <Button size="sm" variant="secondary" onClick={() => setTerm({ open: false, basis: "request", reason: "" })}>取消</Button>
                       </div>
                       {d.blockers.length > 0 && <Notice tone="warn">需要先處理：{d.blockers.join("、")}</Notice>}
                     </div>

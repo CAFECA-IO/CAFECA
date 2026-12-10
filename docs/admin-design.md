@@ -1,0 +1,78 @@
+# 管理後台設計規範（/admin）
+
+適用：`app/src/app/admin/**`｜共用元件：`app/src/components/admin-ui.tsx`、`ui.tsx`｜外框：`app/admin/layout.tsx`
+
+管理後台是給內部人員處理案件與設定的工具，優先順序是：**看得清楚目前狀態 → 不會誤操作 → 留下紀錄**。所有頁面使用同一套外框、元件與確認方式。
+
+## 1. 頁面外框
+
+每一頁都以 `AdminPage` 包住內容，不自行寫外層容器與標題。
+
+| 項目 | 規則 |
+|---|---|
+| 外框 | `<AdminPage title description? meta? actions? width?>`：左右 `px-5`、上下 `py-8`、區塊間距 `space-y-5` |
+| 寬度 | `narrow`（max-w-3xl）：表單與設定；`default`（max-w-5xl）：一般頁；`wide`（max-w-7xl）：清單＋詳情、寬表格 |
+| 標題 | `h1` 為 `text-2xl font-bold`，用功能名稱（例如「KYC 人工複核」），與側邊選單同名 |
+| 說明 | 標題下一句話：這頁做什麼、依據哪一條條款或政策；不寫操作步驟 |
+| 右上角 | `meta`：複核人、操作人等次要資訊；`actions`：篩選、重新整理、新增，按鈕一律 `size="sm"` |
+| 登入 | 未登入時回傳 `<AdminLogin title=頁面名稱>`，不顯示外框；`/admin/join`（接受邀請）同屬登入畫面，維持置中的窄版 |
+
+## 2. 版面
+
+| 頁面類型 | 版面 |
+|---|---|
+| 案件複核（KYC、法人、資料調閱） | `wide`；左側 320–340px 案件清單（Panel），右側詳情；未選擇時右側顯示「選擇左側…」 |
+| 清單管理（帳號、Agent、依賴方、人員） | `default` 或 `wide`；上方篩選列，下方表格或卡片清單；詳情用右側抽屜 |
+| 設定（政策、Borg drone） | `narrow` 或 `wide`＋右側 320px 輔助欄；依步驟分組，每組用 `AdminSection` |
+| 總覽 | `default`；待辦卡片在前，統計在後 |
+
+## 3. 元件
+
+| 元件 | 用途 | 規則 |
+|---|---|---|
+| `Panel` | 內容區塊 | 圓角 `rounded-3xl`、邊框 `border-line`；標題用 `title` 屬性，右上操作用 `action` |
+| `AdminSection` | 頁內分組 | 標題 `text-sm font-semibold text-ink-2`，可加一行說明 |
+| `AdminFeedback` | 錯誤與成功訊息 | 固定放在標題下方；錯誤 `danger`、成功 `ok`；不使用 toast |
+| `AdminLoading`、`AdminEmpty` | 載入與空狀態 | 空狀態寫明「沒有什麼」，例如「目前沒有待複核的案件」 |
+| `Badge` | 狀態 | 只用五種語氣：`ok` 完成或正常、`warn` 待處理或有風險、`danger` 停用或失敗、`brand` 特殊身分、預設為中性 |
+| `StatusDot` | 檢查項目 | 完成、未完成、無法檢查三種 |
+| `AdminStat` | 統計數字 | 總覽用大卡片（可加連結）；側欄用 `compact` 小方格 |
+| `CopyValue` | 公開值 | 地址、tx hash 等可複製的公開值；不可用於任何機密 |
+| `Button` | 操作 | 主要操作 `primary`、一般 `secondary`、破壞性 `danger`；表格與卡片內用 `size="sm"`；處理中用 `busy`，同時停用其他按鈕 |
+| 表格 | 清單 | 標題列 `text-xs text-ink-3`；每列 `py-2.5`；地址與 ID 用 `font-mono` 並以 `short()` 縮短；數字靠右 |
+| 時間 | 顯示 | `toLocaleString("zh-TW")`；相對時間只用在總覽 |
+| 圖示 | 一律使用 `components/icons.tsx` 的 SVG，不使用 emoji；連結文字不加箭頭 |
+
+## 4. 確認對話框（必須使用）
+
+會改變資料、影響使用者或第三方、或無法復原的操作，一律先以 `useConfirm()` 開啟確認對話框。**不使用 `window.confirm`、`window.prompt`、`window.alert`**：它們無法設定樣式與語氣、不能要求輸入確認文字、在部分瀏覽器會被封鎖，也無法用 Escape 以外的方式控制焦點。
+
+| 操作 | 對話框 |
+|---|---|
+| 核准、退件（KYC、法人、資料調閱） | 核准為一般、退件與資料調閱放行為 `danger`；備註沿用頁面上的欄位，並在對話框內顯示 |
+| 停用、暫停（人員、依賴方、Agent）、移除 Passkey | `danger`；Agent 暫停與恢復都需填原因（API 要求） |
+| 預定刪除、取消預定 | 預定刪除 `danger`，說明寬限期與通知對象 |
+| 刪除帳號、終止帳號 | `danger`＋`requireText`（地址最後 6 碼） |
+| 變更、移除、保留、釋出代稱 | 都需填原因；變更既有代稱、移除、釋出為 `danger` |
+| 產生、更換金鑰；部署合約；對會員開放或關閉 | 更換金鑰 `danger`＋`requireText`（金鑰名稱）；其餘一般 |
+| 不需要確認 | 導覽、篩選、搜尋、重新整理、展開詳情、複製、儲存可以再改的設定、恢復人員或依賴方、取消預定刪除、建立邀請 |
+
+對話框內容的寫法：
+
+- **標題**：動作＋對象，例如「退件這個 KYC 案件？」「停用依賴方「某公司」？」
+- **內文**：發生什麼事、影響誰、能不能復原；不重複標題。
+- **確認按鈕**：用動詞，與觸發按鈕同名（「退件」「停用」），不用「確定」。
+- 需要原因時用 `input`，原因寫入稽核紀錄；需要輸入確認文字時用 `requireText`。
+
+## 5. 文字
+
+- 繁體中文、台灣用語；全形標點；中英數之間不加空格。
+- 按鈕用動詞（「核准」「退件」「停用」）；狀態用名詞或形容詞（「待複核」「已停用」）。
+- 不在畫面上顯示任何金鑰、secret 或完整的證件號碼；地址可顯示，必要時縮短。
+- 錯誤訊息說明原因與下一步，例如「需要先處理：…」。
+
+## 6. 實作
+
+- 確認對話框由 `app/admin/layout.tsx` 的 `ConfirmProvider` 提供；頁面內 `const confirm = useConfirm()`，以 `(await confirm({...})) === false` 判斷取消（有 `input` 時回傳填寫的內容）。
+- 對話框可用 Escape 或點背景取消、焦點留在對話框內，關閉後焦點回到原本的按鈕；在帳號抽屜裡按 Escape 只會關閉對話框。
+- 新增頁面時：外框用 `AdminPage`、回饋用 `AdminFeedback`、載入與空狀態用 `AdminLoading`／`AdminEmpty`，並在 `components/admin-nav.ts` 加入選單項目。

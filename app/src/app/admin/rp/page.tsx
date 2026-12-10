@@ -2,7 +2,8 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { AdminLogin, adminCall } from "@/components/admin-login";
-import { Badge, Button, Notice, Panel, Spinner, errMsg, inputCls } from "@/components/ui";
+import { AdminFeedback, AdminLoading, AdminPage, useConfirm } from "@/components/admin-ui";
+import { Badge, Button, Notice, Panel, errMsg, inputCls } from "@/components/ui";
 
 type Rp = { id: string; name: string; ubn: string | null; domains: string[]; contact: string; active: boolean; createdAt: number; createdBy: string; dpa: { version: string; signedAt: string } | null };
 
@@ -13,6 +14,7 @@ export default function RelyingPartyPage() {
   const [form, setForm] = useState({ name: "", ubn: "", domains: "", contact: "", encJwk: "", dpaVersion: "", dpaSignedAt: "" });
   const [created, setCreated] = useState<{ rp: Rp; apiKey: string } | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
+  const confirm = useConfirm();
   const [err, setErr] = useState<string | null>(null);
 
   const load = useCallback(async () => {
@@ -46,6 +48,10 @@ export default function RelyingPartyPage() {
     }
   };
   const toggle = async (r: Rp) => {
+    if (r.active) {
+      const ok = await confirm({ title: `停用依賴方「${r.name}」？`, body: "停用後這個依賴方的 API 金鑰立即失效，無法再請求驗證或接收資料；之後可以恢復。", confirmLabel: "停用", tone: "danger" });
+      if (ok === false) return;
+    }
     setBusy(r.id);
     try {
       await adminCall("/api/admin/rp", { id: r.id, active: !r.active });
@@ -59,12 +65,13 @@ export default function RelyingPartyPage() {
   const set = (k: keyof typeof form) => (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => setForm({ ...form, [k]: e.target.value });
 
   return (
-    <div className="mx-auto max-w-5xl space-y-4 px-5 py-8">
-      <div className="flex items-center justify-between gap-3">
-        <h1 className="text-2xl font-bold">依賴方登記</h1>
-        {data && <span className="text-sm text-ink-3">操作人：{data.reviewer}</span>}
-      </div>
-      {err && <Notice tone="danger">{err}</Notice>}
+    <AdminPage
+      title="依賴方登記"
+      description="登記使用 CAFECA 實名驗證的公司；建立時發給 API 金鑰，金鑰只顯示一次。"
+      meta={data && <>操作人：{data.reviewer}</>}
+      width="default"
+    >
+      <AdminFeedback err={err} />
       {created && (
         <Notice tone="ok">
           <div className="space-y-1">
@@ -89,7 +96,7 @@ export default function RelyingPartyPage() {
       </Panel>
       <Panel title="已登記">
         {!data ? (
-          <Spinner className="text-brand" />
+          <AdminLoading />
         ) : data.relyingParties.length === 0 ? (
           <p className="text-sm text-ink-3">還沒有依賴方</p>
         ) : (
@@ -113,6 +120,6 @@ export default function RelyingPartyPage() {
           </ul>
         )}
       </Panel>
-    </div>
+    </AdminPage>
   );
 }

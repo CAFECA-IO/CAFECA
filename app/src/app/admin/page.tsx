@@ -2,10 +2,11 @@
 
 import { CheckIcon } from "@/components/icons";
 import Link from "next/link";
-import { useCallback, useEffect, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useState } from "react";
+import { AdminEmpty, AdminFeedback, AdminLoading, AdminPage, AdminSection, AdminStat } from "@/components/admin-ui";
 import { AdminLogin, adminCall } from "@/components/admin-login";
 import { pagesFor } from "@/components/admin-nav";
-import { Notice, Panel, Spinner, cx, errMsg } from "@/components/ui";
+import { Panel, cx, errMsg } from "@/components/ui";
 
 type Overview = {
   me: { who: string; roles: string[] };
@@ -50,7 +51,12 @@ export default function AdminHome() {
   }, [load]);
 
   if (needLogin) return <AdminLogin title="CAFECA 管理後台" onDone={load} />;
-  if (!data) return <div className="p-10">{err ? <Notice tone="danger">{err}</Notice> : <Spinner className="text-brand" />}</div>;
+  if (!data)
+    return (
+      <AdminPage title="總覽">
+        {err ? <AdminFeedback err={err} /> : <AdminLoading />}
+      </AdminPage>
+    );
 
   const todos: { label: string; n: number; href: string; tone?: "warn" | "danger" }[] = [];
   if (data.kyc) {
@@ -65,14 +71,8 @@ export default function AdminHome() {
   const pending = todos.filter((t) => t.n > 0);
 
   return (
-    <div className="mx-auto max-w-5xl space-y-6 px-5 py-8">
-      <div>
-        <h1 className="text-2xl font-bold">總覽</h1>
-        <p className="text-sm text-ink-3">{data.me.who}</p>
-      </div>
-
-      <section className="space-y-2">
-        <h2 className="text-sm font-semibold text-ink-2">待辦事項</h2>
+    <AdminPage title="總覽" meta={data.me.who}>
+      <AdminSection title="待辦事項">
         {pending.length === 0 ? (
           <Panel><p className="flex items-center gap-1.5 text-sm text-ink-3" data-testid="todo-empty"><CheckIcon className="size-4 text-ok" />目前沒有待處理的項目</p></Panel>
         ) : (
@@ -81,53 +81,44 @@ export default function AdminHome() {
               <Link key={t.label} href={t.href} data-testid="todo">
                 <Panel className="h-full transition hover:border-brand">
                   <div className={cx("text-3xl font-bold tabular-nums", t.tone === "danger" ? "text-danger" : "text-warn")}>{t.n}</div>
-                  <div className="text-sm text-ink-2">{t.label} →</div>
+                  <div className="text-sm text-ink-2">{t.label}</div>
                 </Panel>
               </Link>
             ))}
           </div>
         )}
-      </section>
+      </AdminSection>
 
       {data.accounts && (
-        <section className="space-y-2">
-          <div className="flex items-baseline justify-between">
-            <h2 className="text-sm font-semibold text-ink-2">帳號</h2>
-            <Link href="/admin/accounts" className="text-xs text-brand">帳號管理 →</Link>
-          </div>
+        <AdminSection title="帳號" action={<Link href="/admin/accounts" className="text-xs text-brand">帳號管理</Link>}>
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
-            <Stat label="帳號總數" value={data.accounts.total} />
-            <Stat label="30 天內使用" value={data.accounts.active30} />
-            <Stat label="7 天內新增" value={data.accounts.new7} />
-            <Stat label="久未使用" value={data.accounts.inactive} href="/admin/accounts?status=inactive" />
-            <Stat label="預定刪除" value={data.accounts.scheduled} href="/admin/accounts?status=scheduled" sub={data.accounts.due ? `${data.accounts.due} 個已到期` : undefined} />
+            <AdminStat label="帳號總數" value={data.accounts.total} />
+            <AdminStat label="30 天內使用" value={data.accounts.active30} />
+            <AdminStat label="7 天內新增" value={data.accounts.new7} />
+            <AdminStat label="久未使用" value={data.accounts.inactive} href="/admin/accounts?status=inactive" />
+            <AdminStat label="預定刪除" value={data.accounts.scheduled} href="/admin/accounts?status=scheduled" sub={data.accounts.due ? `${data.accounts.due} 個已到期` : undefined} />
           </div>
-        </section>
+        </AdminSection>
       )}
 
       {(data.kyc || data.disclosures) && (
-        <section className="space-y-2">
-          <h2 className="text-sm font-semibold text-ink-2">審核佇列</h2>
+        <AdminSection title="審核佇列">
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
-            {data.kyc && <Stat label="KYC 自動驗證中" value={data.kyc.processing} href="/admin/kyc" />}
-            {data.kyc && <Stat label="KYC 待人工複核" value={data.kyc.review} href="/admin/kyc" />}
-            {data.kyc && <Stat label="法人待複核" value={data.kyc.entityReview} href="/admin/entity" />}
-            {data.disclosures && <Stat label="調閱等待當事人同意" value={data.disclosures.consent} href="/admin/disclosures" />}
-            {data.disclosures && <Stat label="調閱待覆核／放行" value={data.disclosures.review + data.disclosures.approved1} href="/admin/disclosures" />}
+            {data.kyc && <AdminStat label="KYC 自動驗證中" value={data.kyc.processing} href="/admin/kyc" />}
+            {data.kyc && <AdminStat label="KYC 待人工複核" value={data.kyc.review} href="/admin/kyc" />}
+            {data.kyc && <AdminStat label="法人待複核" value={data.kyc.entityReview} href="/admin/entity" />}
+            {data.disclosures && <AdminStat label="調閱等待當事人同意" value={data.disclosures.consent} href="/admin/disclosures" />}
+            {data.disclosures && <AdminStat label="調閱待覆核／放行" value={data.disclosures.review + data.disclosures.approved1} href="/admin/disclosures" />}
           </div>
-        </section>
+        </AdminSection>
       )}
 
       <div className="grid gap-6 lg:grid-cols-2">
         {data.audit && (
-          <section className="space-y-2">
-            <div className="flex items-baseline justify-between">
-              <h2 className="text-sm font-semibold text-ink-2">最近的稽核紀錄</h2>
-              <Link href="/admin/audit" className="text-xs text-brand">全部 →</Link>
-            </div>
+          <AdminSection title="最近的稽核紀錄" action={<Link href="/admin/audit" className="text-xs text-brand">全部</Link>}>
             <Panel>
               {data.audit.length === 0 ? (
-                <p className="text-sm text-ink-3">尚無紀錄</p>
+                <AdminEmpty>尚無紀錄</AdminEmpty>
               ) : (
                 <ul className="divide-y divide-line text-sm">
                   {data.audit.map((e) => (
@@ -141,11 +132,10 @@ export default function AdminHome() {
                 </ul>
               )}
             </Panel>
-          </section>
+          </AdminSection>
         )}
 
-        <section className="space-y-2">
-          <h2 className="text-sm font-semibold text-ink-2">功能</h2>
+        <AdminSection title="功能">
           <div className="grid gap-2">
             {pagesFor(data.me.roles)
               .flatMap((g) => g.pages)
@@ -157,19 +147,9 @@ export default function AdminHome() {
                 </Link>
               ))}
           </div>
-        </section>
+        </AdminSection>
       </div>
-    </div>
+    </AdminPage>
   );
 }
 
-function Stat({ label, value, href, sub }: { label: string; value: number; href?: string; sub?: string }) {
-  const body: ReactNode = (
-    <Panel className={cx("h-full", href && "transition hover:border-brand")}>
-      <div className="text-2xl font-bold tabular-nums">{value.toLocaleString("zh-TW")}</div>
-      <div className="text-xs text-ink-3">{label}</div>
-      {sub && <div className="mt-0.5 text-xs text-danger">{sub}</div>}
-    </Panel>
-  );
-  return href ? <Link href={href}>{body}</Link> : body;
-}

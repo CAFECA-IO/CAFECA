@@ -5,6 +5,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { adminCall, type StaffView } from "@/components/admin-login";
 import { ADMIN_SESSION_EVENT, pagesFor, type AdminPage } from "@/components/admin-nav";
+import { ConfirmProvider } from "@/components/admin-ui";
 import { CafecaTile } from "@/components/cafeca-logo";
 import { Badge, cx } from "@/components/ui";
 
@@ -15,6 +16,15 @@ const ROLE_LABEL: Record<string, string> = { admin: "管理者", kyc: "KYC 複�
  * 未登入時直接顯示頁面（各頁自己的 Passkey 登入畫面）。
  */
 export default function AdminLayout({ children }: { children: ReactNode }) {
+  // 確認對話框：所有後台頁面以 useConfirm() 取代 window.confirm／prompt
+  return (
+    <ConfirmProvider>
+      <AdminShell>{children}</AdminShell>
+    </ConfirmProvider>
+  );
+}
+
+function AdminShell({ children }: { children: ReactNode }) {
   const path = usePathname();
   const router = useRouter();
   const [me, setMe] = useState<StaffView | null>(null);

@@ -2,7 +2,8 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { AdminLogin, adminCall } from "@/components/admin-login";
-import { Badge, Button, Notice, Panel, Spinner, cx, errMsg, inputCls, short } from "@/components/ui";
+import { AdminEmpty, AdminFeedback, AdminLoading, AdminPage, useConfirm } from "@/components/admin-ui";
+import { Badge, Button, Notice, Panel, cx, errMsg, inputCls, short } from "@/components/ui";
 
 type D = {
   id: string;
@@ -55,6 +56,7 @@ export default function DisclosureReviewPage() {
   const [detail, setDetail] = useState<{ disclosure: D; preview: Record<string, unknown> } | null>(null);
   const [fields, setFields] = useState<string[]>([]);
   const [note, setNote] = useState("");
+  const confirm = useConfirm();
   const [busy, setBusy] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
 
@@ -87,6 +89,19 @@ export default function DisclosureReviewPage() {
   };
   const act = async (action: "approve" | "reject") => {
     if (!detail) return;
+    const reject = action === "reject";
+    const second = detail.disclosure.status !== "review";
+    const ok = await confirm({
+      title: reject ? "退件這件資料調閱？" : second ? "放行這件資料調閱？" : "核准這件資料調閱？",
+      body: reject
+        ? `退件後案件結束，不會提供任何資料。原因：${note.trim() || "（未填寫）"}`
+        : second
+          ? `放行後會提供勾選的 ${fields.length} 個欄位給申請機關，並依條款通知當事人。這個動作無法撤回。`
+          : `核准勾選的 ${fields.length} 個欄位，之後還需要另一位複核人放行。`,
+      confirmLabel: reject ? "退件" : second ? "放行" : "核准",
+      tone: reject || second ? "danger" : "default",
+    });
+    if (ok === false) return;
     setBusy(action);
     setErr(null);
     try {
@@ -105,11 +120,12 @@ export default function DisclosureReviewPage() {
   const selfFirst = !!first && first.who === data?.reviewer;
   const allowed = d ? (d.status === "approved1" ? first!.fields : d.fields) : [];
   return (
-    <div className="mx-auto max-w-6xl space-y-4 px-5 py-8">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <h1 className="text-2xl font-bold">資料調閱覆核</h1>
-        <div className="flex items-center gap-2 text-sm">
-          {data && <span className="whitespace-nowrap text-ink-3">複核人：{data.reviewer}</span>}
+    <AdminPage
+      title="資料調閱覆核"
+      description="依法調閱會員資料需兩位複核人：第一位核准欄位，第二位放行；當事人同意期間不能放行。"
+      meta={data && <>複核人：{data.reviewer}</>}
+      actions={
+        <>
           <select className={cx(inputCls, "h-9 w-auto")} value={status} onChange={(e) => { setDetail(null); setStatus(e.target.value); }}>
             <option value="open">進行中</option>
             <option value="released">已放行</option>
@@ -117,15 +133,17 @@ export default function DisclosureReviewPage() {
             <option value="all">全部</option>
           </select>
           <Button size="sm" variant="secondary" onClick={load}>重新整理</Button>
-        </div>
-      </div>
-      {err && <Notice tone="danger">{err}</Notice>}
-      <div className="grid gap-4 lg:grid-cols-[340px_1fr]">
+        </>
+      }
+      width="wide"
+    >
+      <AdminFeedback err={err} />
+      <div className="grid gap-4 lg:grid-cols-[320px_1fr]">
         <Panel>
           {!data ? (
-            <Spinner className="text-brand" />
+            <AdminLoading />
           ) : data.disclosures.length === 0 ? (
-            <p className="text-sm text-ink-3">沒有申請</p>
+            <AdminEmpty>沒有申請</AdminEmpty>
           ) : (
             <ul className="divide-y divide-line" data-testid="disclosure-review-list">
               {data.disclosures.map((x) => (
@@ -148,7 +166,7 @@ export default function DisclosureReviewPage() {
           )}
         </Panel>
         {!d ? (
-          <Panel><p className="text-sm text-ink-3">選擇左側申請</p></Panel>
+          <Panel><AdminEmpty>選擇左側申請</AdminEmpty></Panel>
         ) : (
           <Panel title={`${d.id}`}>
             <div className="space-y-4 text-sm" data-testid="dr-detail">
@@ -197,6 +215,6 @@ export default function DisclosureReviewPage() {
           </Panel>
         )}
       </div>
-    </div>
+    </AdminPage>
   );
 }

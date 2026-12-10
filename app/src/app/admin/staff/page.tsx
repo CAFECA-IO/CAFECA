@@ -2,7 +2,8 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { AdminLogin, adminCall } from "@/components/admin-login";
-import { Badge, Button, Notice, Panel, Spinner, errMsg, inputCls } from "@/components/ui";
+import { AdminFeedback, AdminLoading, AdminPage, useConfirm } from "@/components/admin-ui";
+import { Badge, Button, Notice, Panel, errMsg, inputCls } from "@/components/ui";
 
 type S = {
   id: string;
@@ -25,6 +26,7 @@ export default function StaffPage() {
   const [link, setLink] = useState<{ who: string; url: string } | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
+  const confirm = useConfirm();
 
   const load = useCallback(async () => {
     try {
@@ -58,12 +60,13 @@ export default function StaffPage() {
   };
 
   return (
-    <div className="mx-auto max-w-5xl space-y-4 px-5 py-8">
-      <div className="flex items-center justify-between gap-3">
-        <h1 className="text-2xl font-bold">人員管理</h1>
-        {data && <span className="whitespace-nowrap text-sm text-ink-3">{data.me}</span>}
-      </div>
-      {err && <Notice tone="danger">{err}</Notice>}
+    <AdminPage
+      title="人員管理"
+      description="邀請人員並指派角色；每個人以自己的 Passkey 登入，所有操作寫入稽核紀錄。"
+      meta={data && <>{data.me}</>}
+      width="default"
+    >
+      <AdminFeedback err={err} />
       {link && (
         <Notice tone="ok">
           <div className="space-y-1">
@@ -91,7 +94,7 @@ export default function StaffPage() {
       </Panel>
       <Panel title="人員">
         {!data ? (
-          <Spinner className="text-brand" />
+          <AdminLoading />
         ) : (
           <ul className="divide-y divide-line" data-testid="staff-list">
             {data.staff.map((s) => (
@@ -103,7 +106,10 @@ export default function StaffPage() {
                   </div>
                   <div className="flex gap-2">
                     <Button size="sm" variant="secondary" busy={busy === s.id + "k"} onClick={() => act(s.id + "k", { action: "invite", staffId: s.id })}>新增 Passkey</Button>
-                    <Button size="sm" variant="secondary" busy={busy === s.id} testId={`staff-toggle-${s.id}`} onClick={() => act(s.id, { action: "active", staffId: s.id, active: !s.active })}>{s.active ? "停用" : "恢復"}</Button>
+                    <Button size="sm" variant="secondary" busy={busy === s.id} testId={`staff-toggle-${s.id}`} onClick={async () => {
+                        if (s.active && (await confirm({ title: `停用 ${s.name}？`, body: "停用後這位人員立即登出，不能再登入管理後台；之後可以恢復。", confirmLabel: "停用", tone: "danger" })) === false) return;
+                        await act(s.id, { action: "active", staffId: s.id, active: !s.active });
+                      }}>{s.active ? "停用" : "恢復"}</Button>
                   </div>
                 </div>
                 <div className="flex flex-wrap gap-3">
@@ -125,7 +131,10 @@ export default function StaffPage() {
                     <span key={k.credentialId} className="ml-1">
                       {k.label}
                       {s.passkeys.length > 1 && (
-                        <button className="ml-1 text-danger underline" onClick={() => act(s.id, { action: "removeKey", staffId: s.id, credentialId: k.credentialId })}>移除</button>
+                        <button className="ml-1 text-danger underline" onClick={async () => {
+                          if ((await confirm({ title: `移除 ${s.name} 的這把 Passkey？`, body: "移除後這把 Passkey 不能再登入管理後台。如果這是最後一把，需要重新發邀請連結。", confirmLabel: "移除", tone: "danger" })) === false) return;
+                          await act(s.id, { action: "removeKey", staffId: s.id, credentialId: k.credentialId });
+                        }}>移除</button>
                       )}
                     </span>
                   ))}
@@ -135,6 +144,6 @@ export default function StaffPage() {
           </ul>
         )}
       </Panel>
-    </div>
+    </AdminPage>
   );
 }

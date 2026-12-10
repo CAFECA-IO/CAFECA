@@ -3,7 +3,8 @@
 import { CheckIcon, XIcon } from "@/components/icons";
 import { useCallback, useEffect, useState } from "react";
 import { AdminLogin, adminCall } from "@/components/admin-login";
-import { Badge, Button, Notice, Panel, Spinner, cx, errMsg, inputCls, short } from "@/components/ui";
+import { AdminEmpty, AdminFeedback, AdminLoading, AdminPage, useConfirm } from "@/components/admin-ui";
+import { Badge, Button, Notice, Panel, cx, errMsg, inputCls, short } from "@/components/ui";
 
 type Rec = {
   entity: string;
@@ -37,6 +38,7 @@ export default function EntityReviewPage() {
   const [status, setStatus] = useState("review");
   const [sel, setSel] = useState<Rec | null>(null);
   const [note, setNote] = useState("");
+  const confirm = useConfirm();
   const [busy, setBusy] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
 
@@ -58,6 +60,14 @@ export default function EntityReviewPage() {
 
   const decide = async (decision: "approved" | "rejected") => {
     if (!sel) return;
+    const reject = decision === "rejected";
+    const ok = await confirm({
+      title: reject ? "退件這件法人驗證？" : "核准並簽發法人證明？",
+      body: reject ? `退件原因會顯示給申請人：${note.trim() || "（未填寫）"}` : "核准後會在鏈上簽發法人證明，這家公司可以登記 AI Agent 與依賴方服務。",
+      confirmLabel: reject ? "退件" : "核准並簽發",
+      tone: reject ? "danger" : "default",
+    });
+    if (ok === false) return;
     setBusy(decision);
     setErr(null);
     try {
@@ -74,11 +84,12 @@ export default function EntityReviewPage() {
 
   const a = sel?.application;
   return (
-    <div className="mx-auto max-w-6xl space-y-4 px-5 py-8">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <h1 className="text-2xl font-bold">法人驗證複核</h1>
-        <div className="flex items-center gap-2 text-sm">
-          {data && <span className="text-ink-3">複核人：{data.reviewer}</span>}
+    <AdminPage
+      title="法人驗證複核"
+      description="公司以工商登記與負責人實名申請法人驗證；核准後在鏈上簽發法人證明。"
+      meta={data && <>複核人：{data.reviewer}</>}
+      actions={
+        <>
           <select className={cx(inputCls, "h-9 w-auto")} value={status} onChange={(e) => { setSel(null); setStatus(e.target.value); }}>
             <option value="review">待複核</option>
             <option value="approved">已核准</option>
@@ -86,15 +97,17 @@ export default function EntityReviewPage() {
             <option value="all">全部</option>
           </select>
           <Button size="sm" variant="secondary" onClick={load}>重新整理</Button>
-        </div>
-      </div>
-      {err && <Notice tone="danger">{err}</Notice>}
+        </>
+      }
+      width="wide"
+    >
+      <AdminFeedback err={err} />
       <div className="grid gap-4 lg:grid-cols-[320px_1fr]">
         <Panel>
           {!data ? (
-            <Spinner className="text-brand" />
+            <AdminLoading />
           ) : data.entities.length === 0 ? (
-            <p className="text-sm text-ink-3">沒有申請</p>
+            <AdminEmpty>沒有申請</AdminEmpty>
           ) : (
             <ul className="divide-y divide-line" data-testid="entity-review-list">
               {data.entities.map((r) => (
@@ -112,7 +125,7 @@ export default function EntityReviewPage() {
           )}
         </Panel>
         {!sel || !a ? (
-          <Panel><p className="text-sm text-ink-3">選擇左側申請</p></Panel>
+          <Panel><AdminEmpty>選擇左側申請</AdminEmpty></Panel>
         ) : (
           <Panel title={a.gcis?.name ?? "查無登記"}>
             <div className="space-y-4 text-sm" data-testid="entity-review-detail">
@@ -161,6 +174,6 @@ export default function EntityReviewPage() {
           </Panel>
         )}
       </div>
-    </div>
+    </AdminPage>
   );
 }

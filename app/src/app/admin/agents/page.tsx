@@ -2,7 +2,8 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { AdminLogin, adminCall } from "@/components/admin-login";
-import { Badge, Button, Notice, Panel, Spinner, errMsg, inputCls, short } from "@/components/ui";
+import { AdminEmpty, AdminFeedback, AdminLoading, AdminPage, useConfirm } from "@/components/admin-ui";
+import { Badge, Button, Panel, errMsg, short } from "@/components/ui";
 
 type Agent = {
   id: string;
@@ -32,7 +33,8 @@ export default function AdminAgentsPage() {
   const [needLogin, setNeedLogin] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
-  const [reason, setReason] = useState<Record<string, string>>({});
+  const [msg, setMsg] = useState<string | null>(null);
+  const confirm = useConfirm();
 
   const load = useCallback(async () => {
     try {
@@ -52,10 +54,23 @@ export default function AdminAgentsPage() {
   if (needLogin) return <AdminLogin title="AI Agent 管理" onDone={load} />;
 
   const setStatus = async (a: Agent, status: "active" | "suspended") => {
+    const suspend = status === "suspended";
+    const reason = await confirm({
+      title: suspend ? `暫停 AI Agent「${a.name}」？` : `恢復 AI Agent「${a.name}」？`,
+      body: suspend
+        ? `${a.connections} 位已連結的用戶會立即停止收到這個 Agent 的通知，${a.company.name}的存取權杖也會失效，直到恢復為止。`
+        : "恢復後這個 Agent 可以再次使用 MCP 工具與通知已連結的用戶。請確認檢舉已複核。",
+      confirmLabel: suspend ? "暫停" : "恢復",
+      tone: suspend ? "danger" : "default",
+      input: { label: "原因（寫入稽核紀錄）", minLength: 2, multiline: true },
+    });
+    if (reason === false) return;
     setBusy(a.id);
+    setErr(null);
+    setMsg(null);
     try {
-      await adminCall("/api/admin/agents", { id: a.id, status, reason: reason[a.id] ?? "" });
-      setReason((r) => ({ ...r, [a.id]: "" }));
+      await adminCall("/api/admin/agents", { id: a.id, status, reason });
+      setMsg(suspend ? `已暫停「${a.name}」` : `已恢復「${a.name}」`);
       await load();
     } catch (e) {
       setErr(errMsg(e));
@@ -65,14 +80,16 @@ export default function AdminAgentsPage() {
   };
 
   return (
-    <div className="space-y-4">
-      <h1 className="text-xl font-semibold">AI Agent 管理</h1>
-      <p className="text-sm text-ink-2">由已驗證公司登記的 AI Agent。7 天內 3 位不同用戶檢舉時自動暫停，請複核後恢復或維持暫停。</p>
-      {err && <Notice tone="danger">{err}</Notice>}
+    <AdminPage
+      title="AI Agent 管理"
+      description="由已驗證公司登記的 AI Agent。7 天內 3 位不同用戶檢舉時自動暫停，請複核後恢復或維持暫停。"
+      actions={<Button size="sm" variant="secondary" onClick={load}>重新整理</Button>}
+    >
+      <AdminFeedback err={err} msg={msg} />
       {!list ? (
-        <Spinner className="size-6 text-brand" />
+        <AdminLoading />
       ) : !list.length ? (
-        <div className="text-sm text-ink-3">尚無 AI Agent</div>
+        <Panel><AdminEmpty>尚無 AI Agent</AdminEmpty></Panel>
       ) : (
         list.map((a) => (
           <Panel
@@ -95,18 +112,17 @@ export default function AdminAgentsPage() {
             </div>
             {a.statusReason && <div className="mt-1 text-xs text-ink-3">狀態原因：{a.statusReason}</div>}
             {(a.status === "active" || a.status === "suspended") && (
-              <div className="mt-3 flex gap-2">
-                <input className={inputCls} placeholder="原因（寫入稽核紀錄）" value={reason[a.id] ?? ""} onChange={(e) => setReason((r) => ({ ...r, [a.id]: e.target.value }))} />
+              <div className="mt-3 flex justify-end">
                 {a.status === "active" ? (
-                  <Button variant="danger" busy={busy === a.id} onClick={() => setStatus(a, "suspended")}>暫停</Button>
+                  <Button size="sm" variant="danger" busy={busy === a.id} disabled={!!busy} onClick={() => setStatus(a, "suspended")}>暫停</Button>
                 ) : (
-                  <Button busy={busy === a.id} onClick={() => setStatus(a, "active")}>恢復</Button>
+                  <Button size="sm" busy={busy === a.id} disabled={!!busy} onClick={() => setStatus(a, "active")}>恢復</Button>
                 )}
               </div>
             )}
           </Panel>
         ))
       )}
-    </div>
+    </AdminPage>
   );
 }
