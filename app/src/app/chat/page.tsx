@@ -7,6 +7,7 @@ import { linkDropHere } from "@/lib/drophere-link";
 import { AppShell } from "@/components/app-shell";
 import { CallView, PhoneIcon, fmtDuration } from "@/components/call-view";
 import { MapThumb } from "@/components/map-thumb";
+import { NoticeBell } from "@/components/notice-bell";
 import { preview, previewKind, useInbox } from "@/components/inbox-provider";
 import { ClipIcon, PinIcon } from "@/components/icons";
 import { WhaleHello, WhaleLoading } from "@/components/room-art";
@@ -81,7 +82,7 @@ function kindOf(name: string): Kind {
 export default function ChatPage() {
   const [room, setRoom] = useState<RoomItem | null>(null);
   return (
-    <AppShell title={room ? "聊天室" : "聊天"} hideNav={!!room}>
+    <AppShell title={room ? "聊天室" : "聊天"} hideNav={!!room} hideHeader={!!room}>
       <ChatBody room={room} setRoom={setRoom} />
     </AppShell>
   );
@@ -326,6 +327,7 @@ const ICON = {
   download: "M12 4v11M7 10l5 5 5-5M5 20h14",
   close: "M6 6l12 12M18 6L6 18",
   bell: "M18 16v-5a6 6 0 00-12 0v5l-1.5 2h15zM10 20.5a2 2 0 004 0",
+  folder: "M3 6.5A1.5 1.5 0 014.5 5H9l2 2.5h8.5A1.5 1.5 0 0121 9v9.5a1.5 1.5 0 01-1.5 1.5h-15A1.5 1.5 0 013 18.5z",
 };
 
 // ───────────────────────── 聊天室 ─────────────────────────
@@ -508,16 +510,39 @@ function RoomView({ room, autoAnswer, onBack, onUnlinked }: { room: RoomItem; au
   };
 
   return (
-    <div className="-mt-2 flex min-h-[calc(100dvh-7rem)] flex-col">
-      <div className="mb-3 flex items-center gap-3">
-        <button onClick={onBack} className="text-sm text-brand" aria-label="返回聊天清單">← 返回</button>
+    <div className="flex min-h-[calc(100dvh-1rem)] flex-col">
+      {/* 置頂列（取代 App 標題列）：返回、對方、檔案、通知、通話 */}
+      <div className="sticky top-0 z-40 -mx-4 mb-3 flex items-center gap-2 px-4 pb-2.5 pt-[calc(env(safe-area-inset-top)+0.75rem)] backdrop-blur-md">
+        <button onClick={onBack} className="-ml-1.5 grid size-9 shrink-0 place-items-center rounded-lg text-brand hover:bg-surface-2" aria-label="返回聊天清單" title="返回">
+          <Icon d="M15 5l-7 7 7 7" className="size-5" />
+        </button>
         <Avatar address={peer.address} handle={peer.handle} />
         <div className="min-w-0 flex-1">
           <div className="truncate font-semibold" data-testid="room-peer">{peerName}</div>
-          {callCount > 0 && !call && <div className="text-xs text-ok">通話中 · {callCount} 人</div>}
+          {tab === "files" ? (
+            <div className="text-xs text-ink-3">共享檔案{files?.length ? ` · ${files.length} 個` : ""}</div>
+          ) : (
+            callCount > 0 && !call && <div className="text-xs text-ok">通話中 · {callCount} 人</div>
+          )}
         </div>
         <button
-          className={cx("relative grid size-10 place-items-center rounded-xl border", callCount > 0 ? "border-ok text-ok" : "border-line text-ink-2")}
+          className={cx("relative grid size-10 shrink-0 place-items-center rounded-xl border", tab === "files" ? "border-brand bg-brand-bg text-brand" : "border-line text-ink-2")}
+          onClick={() => setTab(tab === "files" ? "chat" : "files")}
+          aria-label={tab === "files" ? "回到聊天" : files?.length ? `檔案（${files.length} 個）` : "檔案"}
+          aria-pressed={tab === "files"}
+          title={tab === "files" ? "回到聊天" : "檔案"}
+          data-testid="room-files"
+        >
+          <Icon d={ICON.folder} className="size-5" />
+          {!!files?.length && tab !== "files" && (
+            <span className="absolute -right-1.5 -top-1.5 grid h-[18px] min-w-[18px] place-items-center rounded-full bg-surface-2 px-1 text-[10px] font-semibold leading-none text-ink-2 ring-1 ring-line">
+              {files.length > 99 ? "99+" : files.length}
+            </span>
+          )}
+        </button>
+        <NoticeBell boxed />
+        <button
+          className={cx("relative grid size-10 shrink-0 place-items-center rounded-xl border", callCount > 0 ? "border-ok text-ok" : "border-line text-ink-2")}
           onClick={() => setCall(callCount > 0 ? "incoming" : "outgoing")}
           disabled={!joined || joined.call.enabled === false}
           aria-label={callCount > 0 ? "加入通話" : "通話"}
@@ -526,19 +551,6 @@ function RoomView({ room, autoAnswer, onBack, onUnlinked }: { room: RoomItem; au
         >
           <PhoneIcon className="size-5" />
         </button>
-      </div>
-
-      <div className="mb-3 grid grid-cols-2 rounded-xl bg-surface-2 p-1 text-sm">
-        {(
-          [
-            ["chat", "聊天"],
-            ["files", files?.length ? `檔案 ${files.length}` : "檔案"],
-          ] as const
-        ).map(([id, label]) => (
-          <button key={id} className={cx("rounded-lg py-1.5", tab === id ? "bg-surface font-medium shadow-sm" : "text-ink-3")} onClick={() => setTab(id)}>
-            {label}
-          </button>
-        ))}
       </div>
 
       {notice && <Notice tone="warn">{notice}</Notice>}

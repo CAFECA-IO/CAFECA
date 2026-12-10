@@ -6,7 +6,7 @@ import { useEffect, type ReactNode } from "react";
 import { DEPLOYMENT, NETWORK } from "@/lib/config";
 import { useWallet } from "./wallet-provider";
 import { useInbox } from "./inbox-provider";
-import { BellIcon } from "./agent-ui";
+import { NoticeBell } from "./notice-bell";
 import { CafecaTile } from "./cafeca-logo";
 import { TermsGate } from "./terms-gate";
 import { PasskeyIcon, ScanIcon } from "./icons";
@@ -32,12 +32,26 @@ function useAppTheme() {
   }, []);
 }
 
-export function AppShell({ children, title, requireSession = true, hideNav = false }: { children: ReactNode; title: string; requireSession?: boolean; /** 隱藏下方選單（例如進入聊天室時） */ hideNav?: boolean }) {
+export function AppShell({
+  children,
+  title,
+  requireSession = true,
+  hideNav = false,
+  hideHeader = false,
+}: {
+  children: ReactNode;
+  title: string;
+  requireSession?: boolean;
+  /** 隱藏下方選單（例如進入聊天室時） */
+  hideNav?: boolean;
+  /** 隱藏上方標題列（聊天室改以自己的置頂列取代；需解鎖時仍顯示） */
+  hideHeader?: boolean;
+}) {
   const { wallet, hydrated, session, chain, unlock, logout } = useWallet();
   const router = useRouter();
   const path = usePathname();
   const toast = useToast();
-  const { unread, notices } = useInbox();
+  const { unread } = useInbox();
   useAppTheme();
 
   useEffect(() => {
@@ -64,6 +78,7 @@ export function AppShell({ children, title, requireSession = true, hideNav = fal
   return (
     <div className="app-glow min-h-dvh">
     <div className="mx-auto flex min-h-dvh max-w-md flex-col">
+      {!(hideHeader && !needUnlock) && (
       <header className="sticky top-0 z-40 flex items-center justify-between px-4 py-3 backdrop-blur-md">
         <div className="flex items-center gap-2">
           <CafecaTile className="size-8" />
@@ -75,20 +90,7 @@ export function AppShell({ children, title, requireSession = true, hideNav = fal
         <div className="flex items-center gap-1.5">
           {chain.masterMode ? <Badge tone="brand">主金鑰模式</Badge> : <Badge>標準模式</Badge>}
           {chain.level >= 2 ? <Badge tone="ok">L2</Badge> : <Badge>L0</Badge>}
-          <Link
-            href="/notices"
-            aria-label={notices ? `通知（${notices} 則未讀）` : "通知"}
-            title="通知"
-            className={cx("relative ml-1 grid size-8 place-items-center rounded-lg hover:bg-surface-2", path === "/notices" ? "text-brand" : "text-ink-2")}
-            data-testid="notices-bell"
-          >
-            <BellIcon className="size-5" />
-            {notices > 0 && (
-              <span className="absolute -right-0.5 -top-0.5 grid h-4 min-w-4 place-items-center rounded-full bg-danger px-1 text-[10px] font-semibold leading-none text-white">
-                {notices > 99 ? "99+" : notices}
-              </span>
-            )}
-          </Link>
+          <NoticeBell className="ml-1" />
           <button
             onClick={signOut}
             aria-label="登出"
@@ -101,8 +103,9 @@ export function AppShell({ children, title, requireSession = true, hideNav = fal
           </button>
         </div>
       </header>
+      )}
 
-      <main className={cx("flex-1 space-y-4 px-4 pt-4", hideNav ? "pb-4" : "pb-28")}>
+      <main className={cx("flex-1 space-y-4 px-4", hideHeader && !needUnlock ? "pt-0" : "pt-4", hideNav ? "pb-4" : "pb-28")}>
         {!DEPLOYMENT.deployed && <Notice tone="warn">合約尚未部署到測試網：請先執行 npm run deploy。</Notice>}
         {chain.recoveryPending && (
           <Notice tone="danger">
