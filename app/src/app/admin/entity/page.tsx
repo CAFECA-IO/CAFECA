@@ -3,8 +3,8 @@
 import { CheckIcon, XIcon } from "@/components/icons";
 import { useCallback, useEffect, useState } from "react";
 import { AdminLogin, adminCall } from "@/components/admin-login";
-import { AdminEmpty, AdminFeedback, AdminLoading, AdminPage, useConfirm } from "@/components/admin-ui";
-import { Badge, Button, Notice, Panel, cx, errMsg, inputCls, short } from "@/components/ui";
+import { AdminEmpty, AdminLoading, AdminPage, useConfirm, useToast } from "@/components/admin-ui";
+import { Badge, Button, Notice, Panel, cx, inputCls, short } from "@/components/ui";
 
 type Rec = {
   entity: string;
@@ -40,7 +40,7 @@ export default function EntityReviewPage() {
   const [note, setNote] = useState("");
   const confirm = useConfirm();
   const [busy, setBusy] = useState<string | null>(null);
-  const [err, setErr] = useState<string | null>(null);
+  const toast = useToast();
 
   const load = useCallback(async () => {
     try {
@@ -48,9 +48,9 @@ export default function EntityReviewPage() {
       setNeedLogin(false);
     } catch (e) {
       if ((e as { status?: number }).status === 401) setNeedLogin(true);
-      else setErr(errMsg(e));
+      else toast.error(e);
     }
-  }, [status]);
+  }, [status, toast]);
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect
     load();
@@ -69,14 +69,13 @@ export default function EntityReviewPage() {
     });
     if (ok === false) return;
     setBusy(decision);
-    setErr(null);
     try {
       await adminCall("/api/admin/entity", { entity: sel.entity, id: sel.application.id, decision, note });
       setSel(null);
       setNote("");
       await load();
     } catch (e) {
-      setErr(errMsg(e));
+      toast.error(e);
     } finally {
       setBusy(null);
     }
@@ -101,7 +100,6 @@ export default function EntityReviewPage() {
       }
       width="wide"
     >
-      <AdminFeedback err={err} />
       <div className="grid gap-4 lg:grid-cols-[320px_1fr]">
         <Panel>
           {!data ? (

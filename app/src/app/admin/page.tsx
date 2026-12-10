@@ -3,10 +3,10 @@
 import { CheckIcon } from "@/components/icons";
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
-import { AdminEmpty, AdminFeedback, AdminLoading, AdminPage, AdminSection, AdminStat } from "@/components/admin-ui";
+import { AdminEmpty, AdminLoading, AdminPage, AdminSection, AdminStat, useToast } from "@/components/admin-ui";
 import { AdminLogin, adminCall } from "@/components/admin-login";
 import { pagesFor } from "@/components/admin-nav";
-import { Panel, cx, errMsg } from "@/components/ui";
+import { Panel, cx } from "@/components/ui";
 
 type Overview = {
   me: { who: string; roles: string[] };
@@ -34,7 +34,8 @@ const ACTION_LABEL: Record<string, string> = {
 export default function AdminHome() {
   const [data, setData] = useState<Overview | null>(null);
   const [needLogin, setNeedLogin] = useState(false);
-  const [err, setErr] = useState<string | null>(null);
+  const toast = useToast();
+  const [failed, setFailed] = useState(false);
 
   const load = useCallback(async () => {
     try {
@@ -42,9 +43,12 @@ export default function AdminHome() {
       setNeedLogin(false);
     } catch (e) {
       if ((e as { status?: number }).status === 401) setNeedLogin(true);
-      else setErr(errMsg(e));
+      else {
+        toast.error(e);
+        setFailed(true);
+      }
     }
-  }, []);
+  }, [toast]);
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect
     load();
@@ -54,7 +58,7 @@ export default function AdminHome() {
   if (!data)
     return (
       <AdminPage title="總覽">
-        {err ? <AdminFeedback err={err} /> : <AdminLoading />}
+        {failed ? <Panel><AdminEmpty>無法載入總覽，請重新整理頁面</AdminEmpty></Panel> : <AdminLoading />}
       </AdminPage>
     );
 

@@ -3,8 +3,8 @@
 import { CheckIcon, XIcon } from "@/components/icons";
 import { useCallback, useEffect, useState } from "react";
 import { AdminLogin, adminCall } from "@/components/admin-login";
-import { AdminFeedback, AdminLoading, AdminPage } from "@/components/admin-ui";
-import { Button, Notice, Panel, TxLink, errMsg, inputCls } from "@/components/ui";
+import { AdminLoading, AdminPage, useToast } from "@/components/admin-ui";
+import { Button, Notice, Panel, TxLink, inputCls } from "@/components/ui";
 
 type Entry = { seq: number; at: string; who: string; action: string; hash: string; [k: string]: unknown };
 type Anchor = { count: number; head: string; tx: string; block: number; at: number; onchain: boolean; match: boolean };
@@ -28,7 +28,7 @@ export default function AuditPage() {
   const [data, setData] = useState<Res | null>(null);
   const [needLogin, setNeedLogin] = useState(false);
   const [q, setQ] = useState({ action: "", subject: "" });
-  const [err, setErr] = useState<string | null>(null);
+  const toast = useToast();
 
   const load = useCallback(async () => {
     try {
@@ -37,9 +37,9 @@ export default function AuditPage() {
       setNeedLogin(false);
     } catch (e) {
       if ((e as { status?: number }).status === 401) setNeedLogin(true);
-      else setErr(errMsg(e));
+      else toast.error(e);
     }
-  }, [q]);
+  }, [q, toast]);
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect
     load();
@@ -53,7 +53,6 @@ export default function AuditPage() {
       description="所有管理操作與敏感事件都以 hash 鏈串接，並定期把鏈頭錨定到鏈上。"
       width="wide"
     >
-      <AdminFeedback err={err} />
       {data &&
         (data.chain.ok ? (
           <Notice tone="ok"><span data-testid="audit-chain">hash 鏈完整：{data.chain.count} 筆，最新 {data.chain.head.slice(0, 16)}…</span></Notice>
@@ -63,7 +62,7 @@ export default function AuditPage() {
       {data && (
         <Panel
           title="鏈上錨點"
-          action={data.anchors.deployed ? <Button size="sm" variant="secondary" testId="audit-anchor-now" onClick={async () => { try { await adminCall("/api/admin/audit", {}); await load(); } catch (e) { setErr(errMsg(e)); } }}>立即上鏈</Button> : undefined}
+          action={data.anchors.deployed ? <Button size="sm" variant="secondary" testId="audit-anchor-now" onClick={async () => { try { await adminCall("/api/admin/audit", {}); await load(); } catch (e) { toast.error(e); } }}>立即上鏈</Button> : undefined}
         >
           {!data.anchors.deployed ? (
             <p className="text-sm text-ink-3">尚未部署 CafecaAnchor（npm run deploy -- --cafeca-anchor）。</p>

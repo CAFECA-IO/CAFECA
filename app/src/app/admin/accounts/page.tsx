@@ -3,8 +3,8 @@
 import { CheckIcon, XIcon } from "@/components/icons";
 import { useCallback, useEffect, useState } from "react";
 import { AdminLogin, adminCall } from "@/components/admin-login";
-import { AdminEmpty, AdminFeedback, AdminLoading, AdminPage, useConfirm } from "@/components/admin-ui";
-import { Badge, Button, Notice, Panel, cx, errMsg, inputCls, short } from "@/components/ui";
+import { AdminEmpty, AdminLoading, AdminPage, useConfirm, useToast } from "@/components/admin-ui";
+import { Badge, Button, Notice, Panel, cx, inputCls, short } from "@/components/ui";
 
 type Status = "active" | "inactive" | "scheduled" | "deleted";
 type Deletion = { status: "scheduled" | "cancelled" | "deleted"; scheduledAt: number; dueAt: number; due: boolean; by: string; reason: string; deletedAt: number | null; cancelledAt: number | null; notice: { sent: boolean; reason?: string; at: number } | null } | null;
@@ -81,8 +81,7 @@ export default function AccountsPage() {
   const [query, setQuery] = useState("");
   const [data, setData] = useState<ListRes | null>(null);
   const [needLogin, setNeedLogin] = useState(false);
-  const [err, setErr] = useState<string | null>(null);
-  const [msg, setMsg] = useState<string | null>(null);
+  const toast = useToast();
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [busy, setBusy] = useState(false);
   const [open, setOpen] = useState<string | null>(null);
@@ -99,12 +98,11 @@ export default function AccountsPage() {
     try {
       setData(await adminCall<ListRes>(`/api/admin/accounts?status=${tab}&q=${encodeURIComponent(query)}&limit=300`));
       setNeedLogin(false);
-      setErr(null);
     } catch (e) {
       if ((e as { status?: number }).status === 401) setNeedLogin(true);
-      else setErr(errMsg(e));
+      else toast.error(e);
     }
-  }, [tab, query]);
+  }, [tab, query, toast]);
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect
     setSelected(new Set());
@@ -134,14 +132,13 @@ export default function AccountsPage() {
     });
     if (reason === false) return;
     setBusy(true);
-    setErr(null);
     try {
       const r = await adminCall<{ scheduled: number; notified: number; skipped: { id: string; why: string }[] }>("/api/admin/accounts", { action: "schedule", ids: [...selected], reason });
-      setMsg(`已預定刪除 ${r.scheduled} 個帳號，其中 ${r.notified} 個已寄 Email 通知${r.skipped.length ? `；略過 ${r.skipped.length} 個（${r.skipped.map((x) => x.why).join("、")}）` : ""}`);
+      toast.ok(`已預定刪除 ${r.scheduled} 個帳號，其中 ${r.notified} 個已寄 Email 通知${r.skipped.length ? `；略過 ${r.skipped.length} 個（${r.skipped.map((x) => x.why).join("、")}）` : ""}`);
       setSelected(new Set());
       await load();
     } catch (e) {
-      setErr(errMsg(e));
+      toast.error(e);
     } finally {
       setBusy(false);
     }
@@ -173,7 +170,6 @@ export default function AccountsPage() {
         </form>
       </div>
 
-      <AdminFeedback err={err} msg={msg} />
 
       {tab === "inactive" && selectable.length > 0 && (
         <Panel className="flex flex-wrap items-center gap-3">
@@ -264,7 +260,7 @@ export default function AccountsPage() {
           id={open}
           onClose={() => setOpen(null)}
           onChanged={(m) => {
-            setMsg(m);
+            toast.ok(m);
             load();
           }}
         />
@@ -275,7 +271,7 @@ export default function AccountsPage() {
 
 function AccountDrawer({ id, onClose, onChanged }: { id: string; onClose: () => void; onChanged: (msg: string) => void }) {
   const [d, setD] = useState<Detail | null>(null);
-  const [err, setErr] = useState<string | null>(null);
+  const toast = useToast();
   const [busy, setBusy] = useState(false);
   const [term, setTerm] = useState<{ open: boolean; basis: "request" | "violation"; reason: string }>({ open: false, basis: "request", reason: "" });
   const confirm = useConfirm();
@@ -284,9 +280,9 @@ function AccountDrawer({ id, onClose, onChanged }: { id: string; onClose: () => 
     try {
       setD(await adminCall<Detail>(`/api/admin/accounts?id=${id}`));
     } catch (e) {
-      setErr(errMsg(e));
+      toast.error(e);
     }
-  }, [id]);
+  }, [id, toast]);
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect
     load();
@@ -299,14 +295,13 @@ function AccountDrawer({ id, onClose, onChanged }: { id: string; onClose: () => 
 
   const act = async (body: Record<string, unknown>, done: string) => {
     setBusy(true);
-    setErr(null);
     try {
       await adminCall("/api/admin/accounts", body);
       onChanged(done);
       setTerm({ open: false, basis: "request", reason: "" });
       await load();
     } catch (e) {
-      setErr(errMsg(e));
+      toast.error(e);
     } finally {
       setBusy(false);
     }
@@ -361,7 +356,6 @@ function AccountDrawer({ id, onClose, onChanged }: { id: string; onClose: () => 
         </div>
 
         <div className="space-y-4 p-5">
-          <AdminFeedback err={err} />
           {!d ? (
             <AdminLoading />
           ) : (

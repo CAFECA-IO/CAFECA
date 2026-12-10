@@ -3,8 +3,8 @@
 import { CheckIcon, XIcon } from "@/components/icons";
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { AdminLogin, adminCall as call } from "@/components/admin-login";
-import { AdminEmpty, AdminFeedback, AdminLoading, AdminPage, useConfirm } from "@/components/admin-ui";
-import { Badge, Button, Notice, Panel, cx, errMsg, inputCls, short } from "@/components/ui";
+import { AdminEmpty, AdminLoading, AdminPage, useConfirm, useToast } from "@/components/admin-ui";
+import { Badge, Button, Notice, Panel, cx, inputCls, short } from "@/components/ui";
 
 type Check = { ok: boolean; detail: string };
 type Case = {
@@ -53,7 +53,7 @@ export default function KycReviewPage() {
   const [status, setStatus] = useState("review");
   const [cases, setCases] = useState<Case[] | null>(null);
   const [sel, setSel] = useState<Case | null>(null);
-  const [err, setErr] = useState<string | null>(null);
+  const toast = useToast();
 
   const load = useCallback(async () => {
     try {
@@ -63,9 +63,9 @@ export default function KycReviewPage() {
       setNeedLogin(false);
     } catch (e) {
       if ((e as { status?: number }).status === 401) setNeedLogin(true);
-      else setErr(errMsg(e));
+      else toast.error(e);
     }
-  }, [status]);
+  }, [status, toast]);
 
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect
@@ -93,7 +93,6 @@ export default function KycReviewPage() {
       }
       width="wide"
     >
-      <AdminFeedback err={err} />
       <div className="grid gap-4 lg:grid-cols-[320px_1fr]">
         <Panel>
           {!cases ? (
@@ -200,7 +199,7 @@ function Detail({ c, onDone }: { c: Case; onDone: () => void }) {
   const [note, setNote] = useState("");
   const confirm = useConfirm();
   const [busy, setBusy] = useState<string | null>(null);
-  const [err, setErr] = useState<string | null>(null);
+  const toast = useToast();
   const [form, setForm] = useState<FieldForm>(() => emptyForm(c));
   const [correcting, setCorrecting] = useState(false);
   const f = (kind: string) => `/api/admin/kyc/file?account=${c.account}&case=${c.id}&kind=${kind}`;
@@ -209,12 +208,11 @@ function Detail({ c, onDone }: { c: Case; onDone: () => void }) {
   const fieldsReady = !!form.name.trim() && !!form.birthday && (!!c.fields?.idNumberHash || form.idNumber.length === 10);
   const correct = async () => {
     setBusy("correct");
-    setErr(null);
     try {
       await call("/api/admin/kyc", { action: "correct", account: c.account, caseId: c.id, fields: fieldsBody(), note });
       onDone();
     } catch (e) {
-      setErr(errMsg(e));
+      toast.error(e);
     } finally {
       setBusy(null);
     }
@@ -229,12 +227,11 @@ function Detail({ c, onDone }: { c: Case; onDone: () => void }) {
     });
     if (ok === false) return;
     setBusy(decision);
-    setErr(null);
     try {
       await call("/api/admin/kyc", { account: c.account, caseId: c.id, decision, note, ...(decision === "approved" && onboard ? { fields: fieldsBody() } : {}) });
       onDone();
     } catch (e) {
-      setErr(errMsg(e));
+      toast.error(e);
     } finally {
       setBusy(null);
     }
@@ -306,7 +303,6 @@ function Detail({ c, onDone }: { c: Case; onDone: () => void }) {
             <div className="space-y-3">
               <FieldsEditor c={c} v={form} set={setForm} />
               <textarea className={cx(inputCls, "h-16 py-2")} placeholder="更正原因（必填，會寫入稽核紀錄）" value={note} onChange={(e) => setNote(e.target.value)} data-testid="correct-note" />
-              {err && <Notice tone="danger">{err}</Notice>}
               <Button onClick={correct} busy={busy === "correct"} disabled={!!busy || !fieldsReady || !note.trim()} testId="correct-submit">儲存更正</Button>
             </div>
           ) : (
@@ -323,7 +319,6 @@ function Detail({ c, onDone }: { c: Case; onDone: () => void }) {
             </div>
           )}
           <textarea className={cx(inputCls, "h-20 py-2")} placeholder="備註（退件原因會記錄在案件中）" value={note} onChange={(e) => setNote(e.target.value)} data-testid="review-note" />
-          {err && <div className="mt-2"><Notice tone="danger">{err}</Notice></div>}
           <div className="mt-3 grid grid-cols-2 gap-2">
             <Button variant="danger" onClick={() => decide("rejected")} busy={busy === "rejected"} disabled={!!busy} testId="review-reject">退件</Button>
             <Button onClick={() => decide("approved")} busy={busy === "approved"} disabled={!!busy || (onboard && !fieldsReady)} testId="review-approve">核准並寫入 L2</Button>

@@ -2,8 +2,8 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { AdminLogin, adminCall } from "@/components/admin-login";
-import { AdminFeedback, AdminLoading, AdminPage, useConfirm } from "@/components/admin-ui";
-import { Badge, Button, Notice, Panel, errMsg, inputCls } from "@/components/ui";
+import { AdminLoading, AdminPage, useConfirm, useToast } from "@/components/admin-ui";
+import { Badge, Button, Notice, Panel, inputCls } from "@/components/ui";
 
 type Rp = { id: string; name: string; ubn: string | null; domains: string[]; contact: string; active: boolean; createdAt: number; createdBy: string; dpa: { version: string; signedAt: string } | null };
 
@@ -15,7 +15,7 @@ export default function RelyingPartyPage() {
   const [created, setCreated] = useState<{ rp: Rp; apiKey: string } | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const confirm = useConfirm();
-  const [err, setErr] = useState<string | null>(null);
+  const toast = useToast();
 
   const load = useCallback(async () => {
     try {
@@ -23,9 +23,9 @@ export default function RelyingPartyPage() {
       setNeedLogin(false);
     } catch (e) {
       if ((e as { status?: number }).status === 401) setNeedLogin(true);
-      else setErr(errMsg(e));
+      else toast.error(e);
     }
-  }, []);
+  }, [toast]);
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect
     load();
@@ -35,14 +35,13 @@ export default function RelyingPartyPage() {
 
   const create = async () => {
     setBusy("create");
-    setErr(null);
     try {
       const r = await adminCall<{ rp: Rp; apiKey: string }>("/api/admin/rp", { ...form, domains: form.domains.split(/[\s,]+/).filter(Boolean) });
       setCreated(r);
       setForm({ name: "", ubn: "", domains: "", contact: "", encJwk: "", dpaVersion: "", dpaSignedAt: "" });
       await load();
     } catch (e) {
-      setErr(errMsg(e));
+      toast.error(e);
     } finally {
       setBusy(null);
     }
@@ -57,7 +56,7 @@ export default function RelyingPartyPage() {
       await adminCall("/api/admin/rp", { id: r.id, active: !r.active });
       await load();
     } catch (e) {
-      setErr(errMsg(e));
+      toast.error(e);
     } finally {
       setBusy(null);
     }
@@ -71,7 +70,6 @@ export default function RelyingPartyPage() {
       meta={data && <>操作人：{data.reviewer}</>}
       width="default"
     >
-      <AdminFeedback err={err} />
       {created && (
         <Notice tone="ok">
           <div className="space-y-1">

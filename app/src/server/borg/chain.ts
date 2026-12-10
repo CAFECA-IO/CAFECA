@@ -1,5 +1,5 @@
 import "server-only";
-import { createPublicClient, createWalletClient, defineChain, http } from "viem";
+import { BaseError, createPublicClient, createWalletClient, defineChain, formatEther, http } from "viem";
 import { HttpError } from "../session";
 import { borgConfig } from "./config";
 import { relayerAccount } from "./keys";
@@ -30,4 +30,30 @@ export async function borgRelayer() {
   const account = await relayerAccount();
   if (!account) throw new HttpError(503, "代送錢包尚未設定（管理後台 → Borg drone）");
   return createWalletClient({ account, chain: chainOf(c.rpcUrl, c.chainId), transport: http(c.rpcUrl, { timeout: 15_000 }) });
+}
+
+/**
+ * 把 viem 的鏈上錯誤轉成簡短的中文訊息（完整內容只寫到伺服器 log）。
+ * admin：可以說明代送錢包的狀況；member：不透露營運錢包細節。
+ */
+export function chainError(e: unknown, what: string, audience: "admin" | "member" = "member"): HttpError {
+  if (e instanceof HttpError) return e;
+  const b = e instanceof BaseError ? e : null;
+  const text = b ? [b.shortMessage, b.details, ...(b.metaMessages ?? [])].join(" ") : String((e as Error)?.message ?? e);
+  console.error(`[borg] ${what}失敗`, b?.shortMessage ?? text.slice(0, 500));
+  const nanite = (wei: string) => `${Number(formatEther(BigInt(wei))).toPrecision(3)} nanite`;
+  const lack = /LackOfFundForMaxFee \{ fee: (\d+), balance: (\d+)/.exec(text);
+  if (lack || /insufficient funds/i.test(text)) {
+    if (audience === "member") return new HttpError(503, `${what}暫時無法完成：服務代付手續費的額度不足，已通知管理者，請稍後再試`);
+    return new HttpError(
+      409,
+      lack
+        ? `${what}失敗：代送錢包 nanite 不足，需要約 ${nanite(lack[1])}，目前 ${nanite(lack[2])}。請先從營運金庫轉入 nanite。`
+        : `${what}失敗：代送錢包 nanite 不足，請先從營運金庫轉入 nanite。`,
+    );
+  }
+  if (/timed? ?out|HttpRequestError|fetch failed|ECONNREFUSED|ENOTFOUND/i.test(text)) return new HttpError(502, `${what}失敗：無法連線到 BorgChain 節點，請稍後再試`);
+  if (/nonce too low|replacement transaction|already known/i.test(text)) return new HttpError(409, `${what}失敗：前一筆交易還在處理，請稍後再試`);
+  if (/execution reverted/i.test(text)) return new HttpError(400, `${what}失敗：合約拒絕這筆交易${b?.shortMessage ? `（${b.shortMessage.slice(0, 120)}）` : ""}`);
+  return new HttpError(502, `${what}失敗：${(b?.shortMessage ?? text).split("\n")[0].slice(0, 160)}`);
 }

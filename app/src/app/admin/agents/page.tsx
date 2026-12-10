@@ -2,8 +2,8 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { AdminLogin, adminCall } from "@/components/admin-login";
-import { AdminEmpty, AdminFeedback, AdminLoading, AdminPage, useConfirm } from "@/components/admin-ui";
-import { Badge, Button, Panel, errMsg, short } from "@/components/ui";
+import { AdminEmpty, AdminLoading, AdminPage, useConfirm, useToast } from "@/components/admin-ui";
+import { Badge, Button, Panel, short } from "@/components/ui";
 
 type Agent = {
   id: string;
@@ -31,21 +31,19 @@ const STATUS: Record<Agent["status"], { label: string; tone: "ok" | "warn" | "da
 export default function AdminAgentsPage() {
   const [list, setList] = useState<Agent[] | null>(null);
   const [needLogin, setNeedLogin] = useState(false);
-  const [err, setErr] = useState<string | null>(null);
+  const toast = useToast();
   const [busy, setBusy] = useState<string | null>(null);
-  const [msg, setMsg] = useState<string | null>(null);
   const confirm = useConfirm();
 
   const load = useCallback(async () => {
     try {
       setList((await adminCall<{ agents: Agent[] }>("/api/admin/agents")).agents);
       setNeedLogin(false);
-      setErr(null);
     } catch (e) {
       if ((e as { status?: number }).status === 401) setNeedLogin(true);
-      else setErr(errMsg(e));
+      else toast.error(e);
     }
-  }, []);
+  }, [toast]);
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect
     load();
@@ -66,14 +64,12 @@ export default function AdminAgentsPage() {
     });
     if (reason === false) return;
     setBusy(a.id);
-    setErr(null);
-    setMsg(null);
     try {
       await adminCall("/api/admin/agents", { id: a.id, status, reason });
-      setMsg(suspend ? `已暫停「${a.name}」` : `已恢復「${a.name}」`);
+      toast.ok(suspend ? `已暫停「${a.name}」` : `已恢復「${a.name}」`);
       await load();
     } catch (e) {
-      setErr(errMsg(e));
+      toast.error(e);
     } finally {
       setBusy(null);
     }
@@ -85,7 +81,6 @@ export default function AdminAgentsPage() {
       description="由已驗證公司登記的 AI Agent。7 天內 3 位不同用戶檢舉時自動暫停，請複核後恢復或維持暫停。"
       actions={<Button size="sm" variant="secondary" onClick={load}>重新整理</Button>}
     >
-      <AdminFeedback err={err} msg={msg} />
       {!list ? (
         <AdminLoading />
       ) : !list.length ? (

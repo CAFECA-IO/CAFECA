@@ -3,11 +3,11 @@
 import Link from "next/link";
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { AlertIcon, CheckIcon, XIcon } from "./icons";
-import { Button, Notice, Panel, Spinner, cx, inputCls } from "./ui";
+import { Button, Panel, Spinner, cx, errMsg, inputCls } from "./ui";
 
 /**
  * 管理後台共用元件（設計規範見 docs/admin-design.md）。
- * 每一頁都用 AdminPage 作外框；區塊用 AdminSection 或 Panel；回饋用 AdminFeedback；
+ * 每一頁都用 AdminPage 作外框；區塊用 AdminSection 或 Panel；操作結果與錯誤用 useToast；
  * 會改變資料、影響使用者或無法復原的操作一律先經 useConfirm 的確認對話框，不使用 window.confirm／prompt。
  */
 
@@ -72,17 +72,6 @@ export function AdminSection({ title, description, action, children }: { title: 
       </div>
       {children}
     </section>
-  );
-}
-
-/** 錯誤與成功訊息：固定放在標題下方 */
-export function AdminFeedback({ err, msg }: { err?: string | null; msg?: ReactNode }) {
-  if (!err && !msg) return null;
-  return (
-    <div className="space-y-2" aria-live="polite">
-      {err && <Notice tone="danger">{err}</Notice>}
-      {msg && <Notice tone="ok">{msg}</Notice>}
-    </div>
   );
 }
 
@@ -317,6 +306,91 @@ function ConfirmDialog({ o, onClose }: { o: Pending; onClose: (v: string | false
           </div>
         </form>
       </div>
+    </div>
+  );
+}
+
+// ───────────────────────── Toast ─────────────────────────
+
+type ToastTone = "ok" | "danger" | "info";
+type ToastItem = { id: number; tone: ToastTone; text: string };
+type ToastApi = { ok: (text: string) => void; error: (e: unknown) => void; info: (text: string) => void };
+const ToastCtx = createContext<ToastApi | null>(null);
+
+/**
+ * 操作結果與錯誤訊息：`const toast = useToast(); toast.ok("已儲存"); toast.error(e)`。
+ * 成功 4 秒、錯誤 10 秒後自動關閉，滑鼠停留時暫停；一次最多 4 則。
+ * 必須留在畫面上的內容（只顯示一次的金鑰、邀請連結、檢查結果）不要用 toast，改用頁面上的 Notice。
+ */
+export function useToast() {
+  const t = useContext(ToastCtx);
+  if (!t) throw new Error("useToast 需要在 ToastProvider 內使用");
+  return t;
+}
+
+let toastSeq = 0;
+
+export function ToastProvider({ children }: { children: ReactNode }) {
+  const [items, setItems] = useState<ToastItem[]>([]);
+  const push = useCallback((tone: ToastTone, text: string) => {
+    const id = ++toastSeq;
+    setItems((xs) => [...xs.filter((x) => x.text !== text), { id, tone, text }].slice(-4));
+  }, []);
+  const close = useCallback((id: number) => setItems((xs) => xs.filter((x) => x.id !== id)), []);
+  const [api] = useState<ToastApi>(() => ({
+    ok: (text) => push("ok", text),
+    info: (text) => push("info", text),
+    error: (e) => push("danger", typeof e === "string" ? e : errMsg(e)),
+  }));
+  return (
+    <ToastCtx.Provider value={api}>
+      {children}
+      <div className="pointer-events-none fixed inset-x-0 bottom-4 z-[80] flex flex-col items-center gap-2 px-4 sm:inset-x-auto sm:bottom-auto sm:right-5 sm:top-5 sm:items-end" aria-live="polite">
+        {items.map((t) => (
+          <Toast key={t.id} t={t} onClose={() => close(t.id)} />
+        ))}
+      </div>
+    </ToastCtx.Provider>
+  );
+}
+
+function Toast({ t, onClose }: { t: ToastItem; onClose: () => void }) {
+  const [hover, setHover] = useState(false);
+  const [expanded, setExpanded] = useState(false);
+  const long = t.text.length > 160;
+  useEffect(() => {
+    if (hover || expanded) return;
+    const h = setTimeout(onClose, t.tone === "danger" ? 10_000 : 4_000);
+    return () => clearTimeout(h);
+  }, [hover, expanded, onClose, t.tone]);
+  const Icon = t.tone === "ok" ? CheckIcon : AlertIcon;
+  return (
+    <div
+      role={t.tone === "danger" ? "alert" : "status"}
+      className="pointer-events-auto flex w-full max-w-sm items-start gap-3 rounded-2xl border border-line bg-surface p-3 pr-2 text-sm shadow-xl"
+      onMouseEnter={() => setHover(true)}
+      onMouseLeave={() => setHover(false)}
+      data-testid={`toast-${t.tone}`}
+    >
+      <span
+        className={cx(
+          "mt-px grid size-6 shrink-0 place-items-center rounded-full",
+          t.tone === "ok" ? "bg-ok-bg text-ok" : t.tone === "danger" ? "bg-danger-bg text-danger" : "bg-brand-bg text-brand",
+        )}
+      >
+        <Icon className="size-3.5" />
+      </span>
+      <div className="min-w-0 flex-1 py-0.5">
+        <p className={cx("whitespace-pre-wrap break-words text-ink", long && !expanded && "line-clamp-3")}>{t.text}</p>
+        {long && (
+          <button type="button" className="mt-1 text-xs text-brand" onClick={() => setExpanded((x) => !x)}>
+            {expanded ? "收起" : "顯示全部"}
+          </button>
+        )}
+      </div>
+      <button type="button" className="grid size-7 shrink-0 place-items-center rounded-lg text-ink-3 hover:bg-surface-2 hover:text-ink" onClick={onClose} aria-label="關閉">
+        <XIcon className="size-3.5" />
+      </button>
     </div>
   );
 }

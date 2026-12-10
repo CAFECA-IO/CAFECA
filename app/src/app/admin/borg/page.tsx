@@ -2,8 +2,8 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { AdminLogin, adminCall } from "@/components/admin-login";
-import { AdminFeedback, AdminLoading, AdminPage, AdminSection, AdminStat, CopyValue, StatusDot, useConfirm } from "@/components/admin-ui";
-import { Badge, Button, Panel, cx, errMsg, inputCls } from "@/components/ui";
+import { AdminLoading, AdminPage, AdminSection, AdminStat, CopyValue, StatusDot, useConfirm, useToast } from "@/components/admin-ui";
+import { Badge, Button, Panel, cx, inputCls } from "@/components/ui";
 
 type Action = "generate" | "rotate" | "edit" | "deploy" | "enable" | "disable";
 type Step = { key: string; title: string; ok: boolean | null; value?: string; detail?: string; source?: string; actions?: Action[]; locked?: string; how: string[] };
@@ -26,8 +26,7 @@ const SOURCE_LABEL = { env: "環境變數", admin: "後台設定", default: "預
 export default function AdminBorgPage() {
   const [data, setData] = useState<Res | null>(null);
   const [needLogin, setNeedLogin] = useState(false);
-  const [err, setErr] = useState<string | null>(null);
-  const [msg, setMsg] = useState<string | null>(null);
+  const toast = useToast();
   const [busy, setBusy] = useState<string | null>(null);
   const confirm = useConfirm();
 
@@ -35,12 +34,11 @@ export default function AdminBorgPage() {
     try {
       setData(await adminCall<Res>("/api/admin/borg"));
       setNeedLogin(false);
-      setErr(null);
     } catch (e) {
       if ((e as { status?: number }).status === 401) setNeedLogin(true);
-      else setErr(errMsg(e));
+      else toast.error(e);
     }
-  }, []);
+  }, [toast]);
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect
     load();
@@ -48,14 +46,12 @@ export default function AdminBorgPage() {
 
   const act = async (key: string, body: Record<string, unknown>, done: (r: Record<string, unknown>) => string) => {
     setBusy(key);
-    setErr(null);
-    setMsg(null);
     try {
       const r = await adminCall<Record<string, unknown>>("/api/admin/borg", body);
-      setMsg(done(r));
+      toast.ok(done(r));
       await load();
     } catch (e) {
-      setErr(errMsg(e));
+      toast.error(e);
     } finally {
       setBusy(null);
     }
@@ -124,7 +120,6 @@ export default function AdminBorgPage() {
         </div>
       )}
 
-      <AdminFeedback err={err} msg={msg} />
 
       {!data ? (
         <AdminLoading />

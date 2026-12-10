@@ -32,7 +32,7 @@
 |---|---|---|
 | `Panel` | 內容區塊 | 圓角 `rounded-3xl`、邊框 `border-line`；標題用 `title` 屬性，右上操作用 `action` |
 | `AdminSection` | 頁內分組 | 標題 `text-sm font-semibold text-ink-2`，可加一行說明 |
-| `AdminFeedback` | 錯誤與成功訊息 | 固定放在標題下方；錯誤 `danger`、成功 `ok`；不使用 toast |
+| `useToast` | 操作結果與錯誤 | 統一用 toast，見第 5 節之一；頁面上不再放錯誤或成功的 Notice |
 | `AdminLoading`、`AdminEmpty` | 載入與空狀態 | 空狀態寫明「沒有什麼」，例如「目前沒有待複核的案件」 |
 | `Badge` | 狀態 | 只用五種語氣：`ok` 完成或正常、`warn` 待處理或有風險、`danger` 停用或失敗、`brand` 特殊身分、預設為中性 |
 | `StatusDot` | 檢查項目 | 完成、未完成、無法檢查三種 |
@@ -64,6 +64,18 @@
 - **確認按鈕**：用動詞，與觸發按鈕同名（「退件」「停用」），不用「確定」。
 - 需要原因時用 `input`，原因寫入稽核紀錄；需要輸入確認文字時用 `requireText`。
 
+## 5 之一. Toast（必須使用）
+
+所有操作結果與錯誤訊息一律用 `useToast()`：`toast.ok("已儲存")`、`toast.error(e)`、`toast.info(...)`。不在頁面上自行放錯誤或成功的 Notice，也不使用 `window.alert`。
+
+| 項目 | 規則 |
+|---|---|
+| 位置 | 桌面右上角、手機畫面底部置中；最多同時 4 則，相同內容不重複 |
+| 時間 | 成功與提示 4 秒、錯誤 10 秒後自動關閉；滑鼠停留或展開時暫停；都有關閉按鈕 |
+| 長訊息 | 超過 160 字只顯示 3 行，可展開全部 |
+| 錯誤內容 | 說明哪個操作失敗、原因、下一步，例如「部署工廠失敗：代送錢包 nanite 不足，需要約 0.000369 nanite，目前 0。請先從營運金庫轉入 nanite。」伺服器負責把節點、資料庫等原始錯誤轉成這種訊息（Borg 鏈上錯誤由 `server/borg/chain.ts` 的 `chainError` 轉換），原始內容只寫到伺服器 log |
+| 不用 toast | 必須留在畫面上的內容：只顯示一次的 API 金鑰、邀請連結、hash 鏈與政策狀態等檢查結果，以及整頁載入失敗（toast 之外另以空狀態說明） |
+
 ## 5. 文字
 
 - 繁體中文、台灣用語；全形標點；中英數之間不加空格。
@@ -73,6 +85,6 @@
 
 ## 6. 實作
 
-- 確認對話框由 `app/admin/layout.tsx` 的 `ConfirmProvider` 提供；頁面內 `const confirm = useConfirm()`，以 `(await confirm({...})) === false` 判斷取消（有 `input` 時回傳填寫的內容）。
+- 確認對話框與 toast 由 `app/admin/layout.tsx` 的 `ConfirmProvider`、`ToastProvider` 提供；頁面內 `const confirm = useConfirm()`，以 `(await confirm({...})) === false` 判斷取消（有 `input` 時回傳填寫的內容）。
 - 對話框可用 Escape 或點背景取消、焦點留在對話框內，關閉後焦點回到原本的按鈕；在帳號抽屜裡按 Escape 只會關閉對話框。
-- 新增頁面時：外框用 `AdminPage`、回饋用 `AdminFeedback`、載入與空狀態用 `AdminLoading`／`AdminEmpty`，並在 `components/admin-nav.ts` 加入選單項目。
+- 新增頁面時：外框用 `AdminPage`、操作結果與錯誤用 `useToast`、載入與空狀態用 `AdminLoading`／`AdminEmpty`，並在 `components/admin-nav.ts` 加入選單項目。

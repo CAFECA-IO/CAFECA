@@ -3,7 +3,8 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { b64urlDecode, b64urlEncode, registerPasskey } from "@/lib/webauthn";
-import { Button, Notice, Panel, Spinner, errMsg, inputCls } from "./ui";
+import { useToast } from "./admin-ui";
+import { Button, Notice, Panel, Spinner, inputCls } from "./ui";
 import { ADMIN_SESSION_EVENT } from "./admin-nav";
 
 export async function adminCall<T>(url: string, body?: unknown): Promise<T> {
@@ -44,7 +45,7 @@ export function AdminLogin({ title, onDone }: { title: string; onDone: () => voi
   const [bootstrap, setBootstrap] = useState<boolean | null>(null);
   const [token, setToken] = useState("");
   const [name, setName] = useState("");
-  const [err, setErr] = useState<string | null>(null);
+  const toast = useToast();
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
@@ -55,14 +56,13 @@ export function AdminLogin({ title, onDone }: { title: string; onDone: () => voi
 
   const run = async (fn: () => Promise<unknown>) => {
     setBusy(true);
-    setErr(null);
     try {
       await fn();
       // 通知管理後台外框（側邊選單）重新讀取登入的人員
       window.dispatchEvent(new Event(ADMIN_SESSION_EVENT));
       onDone();
     } catch (e) {
-      setErr(errMsg(e));
+      toast.error(e);
     } finally {
       setBusy(false);
     }
@@ -79,7 +79,6 @@ export function AdminLogin({ title, onDone }: { title: string; onDone: () => voi
             <Notice>還沒有任何管理者。以部署時產生的 KYC_REVIEW_TOKEN 建立第一位管理者，並在這台裝置建立你的 Passkey。建立後這個密碼就不能再登入。</Notice>
             <input className={inputCls} placeholder="你的姓名" value={name} onChange={(e) => setName(e.target.value)} data-testid="bootstrap-name" />
             <input className={inputCls} placeholder="KYC_REVIEW_TOKEN" type="password" value={token} onChange={(e) => setToken(e.target.value)} data-testid="bootstrap-token" />
-            {err && <Notice tone="danger">{err}</Notice>}
             <Button
               className="w-full"
               busy={busy}
@@ -91,7 +90,6 @@ export function AdminLogin({ title, onDone }: { title: string; onDone: () => voi
           </div>
         ) : (
           <div className="space-y-3">
-            {err && <Notice tone="danger">{err}</Notice>}
             <Button className="w-full" busy={busy} testId="staff-login" onClick={() => run(staffPasskeyLogin)}>
               以 Passkey 登入
             </Button>

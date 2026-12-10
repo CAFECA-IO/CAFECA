@@ -2,8 +2,8 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { AdminLogin, adminCall } from "@/components/admin-login";
-import { AdminFeedback, AdminLoading, AdminPage, useConfirm } from "@/components/admin-ui";
-import { Badge, Button, Panel, errMsg, inputCls, short } from "@/components/ui";
+import { AdminLoading, AdminPage, useConfirm, useToast } from "@/components/admin-ui";
+import { Badge, Button, Panel, inputCls, short } from "@/components/ui";
 
 type Info =
   | { state: "active"; owner: string }
@@ -32,8 +32,7 @@ export default function HandlesPage() {
   const [q, setQ] = useState("");
   const [data, setData] = useState<Res | null>(null);
   const [needLogin, setNeedLogin] = useState(false);
-  const [err, setErr] = useState<string | null>(null);
-  const [msg, setMsg] = useState<string | null>(null);
+  const toast = useToast();
   const [busy, setBusy] = useState(false);
   const confirm = useConfirm();
   const [newHandle, setNewHandle] = useState("");
@@ -42,12 +41,11 @@ export default function HandlesPage() {
     try {
       setData(await adminCall<Res>(`/api/admin/handles?q=${encodeURIComponent(query)}`));
       setNeedLogin(false);
-      setErr(null);
     } catch (e) {
       if ((e as { status?: number }).status === 401) setNeedLogin(true);
-      else setErr(errMsg(e));
+      else toast.error(e);
     }
-  }, []);
+  }, [toast]);
   // 由帳號詳情連過來：?q=<地址>
   useEffect(() => {
     const init = new URLSearchParams(window.location.search).get("q") ?? "";
@@ -73,15 +71,13 @@ export default function HandlesPage() {
     });
     if (reason === false) return;
     setBusy(true);
-    setErr(null);
-    setMsg(null);
     try {
       const r = await adminCall<Record<string, unknown>>("/api/admin/handles", { ...body, reason });
-      setMsg(done(r));
+      toast.ok(done(r));
       setNewHandle("");
       await load(q);
     } catch (e) {
-      setErr(errMsg(e));
+      toast.error(e);
     } finally {
       setBusy(false);
     }
@@ -107,7 +103,6 @@ export default function HandlesPage() {
         <Button type="submit" variant="secondary">查詢</Button>
       </form>
 
-      <AdminFeedback err={err} msg={msg} />
 
       {r && (
         <Panel title={r.handle ? `@${r.handle}` : short(r.account ?? "", 6)}>

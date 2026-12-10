@@ -2,8 +2,8 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { AdminLogin, adminCall } from "@/components/admin-login";
-import { AdminFeedback, AdminLoading, AdminPage, useConfirm } from "@/components/admin-ui";
-import { Badge, Button, Notice, Panel, errMsg, inputCls } from "@/components/ui";
+import { AdminLoading, AdminPage, useConfirm, useToast } from "@/components/admin-ui";
+import { Badge, Button, Notice, Panel, inputCls } from "@/components/ui";
 
 type S = {
   id: string;
@@ -24,7 +24,7 @@ export default function StaffPage() {
   const [name, setName] = useState("");
   const [roles, setRoles] = useState<string[]>([]);
   const [link, setLink] = useState<{ who: string; url: string } | null>(null);
-  const [err, setErr] = useState<string | null>(null);
+  const toast = useToast();
   const [busy, setBusy] = useState<string | null>(null);
   const confirm = useConfirm();
 
@@ -34,9 +34,9 @@ export default function StaffPage() {
       setNeedLogin(false);
     } catch (e) {
       if ((e as { status?: number }).status === 401) setNeedLogin(true);
-      else setErr(errMsg(e));
+      else toast.error(e);
     }
-  }, []);
+  }, [toast]);
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect
     load();
@@ -45,14 +45,13 @@ export default function StaffPage() {
 
   const act = async (id: string, body: Record<string, unknown>) => {
     setBusy(id);
-    setErr(null);
     try {
       const r = await adminCall<{ code?: string }>("/api/admin/staff", body);
       if (r.code) setLink({ who: String(body.name ?? data?.staff.find((s) => s.id === body.staffId)?.name ?? ""), url: `${location.origin}/admin/join?code=${r.code}` });
       await load();
       return true;
     } catch (e) {
-      setErr(errMsg(e));
+      toast.error(e);
       return false;
     } finally {
       setBusy(null);
@@ -66,7 +65,6 @@ export default function StaffPage() {
       meta={data && <>{data.me}</>}
       width="default"
     >
-      <AdminFeedback err={err} />
       {link && (
         <Notice tone="ok">
           <div className="space-y-1">

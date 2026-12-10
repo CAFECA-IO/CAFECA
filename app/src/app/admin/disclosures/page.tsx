@@ -2,8 +2,8 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { AdminLogin, adminCall } from "@/components/admin-login";
-import { AdminEmpty, AdminFeedback, AdminLoading, AdminPage, useConfirm } from "@/components/admin-ui";
-import { Badge, Button, Notice, Panel, cx, errMsg, inputCls, short } from "@/components/ui";
+import { AdminEmpty, AdminLoading, AdminPage, useConfirm, useToast } from "@/components/admin-ui";
+import { Badge, Button, Notice, Panel, cx, inputCls, short } from "@/components/ui";
 
 type D = {
   id: string;
@@ -58,7 +58,7 @@ export default function DisclosureReviewPage() {
   const [note, setNote] = useState("");
   const confirm = useConfirm();
   const [busy, setBusy] = useState<string | null>(null);
-  const [err, setErr] = useState<string | null>(null);
+  const toast = useToast();
 
   const load = useCallback(async () => {
     try {
@@ -66,9 +66,9 @@ export default function DisclosureReviewPage() {
       setNeedLogin(false);
     } catch (e) {
       if ((e as { status?: number }).status === 401) setNeedLogin(true);
-      else setErr(errMsg(e));
+      else toast.error(e);
     }
-  }, [status]);
+  }, [status, toast]);
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect
     load();
@@ -77,14 +77,13 @@ export default function DisclosureReviewPage() {
   if (needLogin) return <AdminLogin title="資料調閱覆核" onDone={load} />;
 
   const open = async (id: string) => {
-    setErr(null);
     try {
       const r = await adminCall<{ disclosure: D; preview: Record<string, unknown> }>(`/api/admin/disclosures?id=${id}`);
       setDetail(r);
       setFields(r.disclosure.approvals[0]?.fields ?? r.disclosure.fields);
       setNote("");
     } catch (e) {
-      setErr(errMsg(e));
+      toast.error(e);
     }
   };
   const act = async (action: "approve" | "reject") => {
@@ -103,13 +102,12 @@ export default function DisclosureReviewPage() {
     });
     if (ok === false) return;
     setBusy(action);
-    setErr(null);
     try {
       await adminCall("/api/admin/disclosures", { id: detail.disclosure.id, action, fields, note, reason: note });
       await open(detail.disclosure.id);
       await load();
     } catch (e) {
-      setErr(errMsg(e));
+      toast.error(e);
     } finally {
       setBusy(null);
     }
@@ -137,7 +135,6 @@ export default function DisclosureReviewPage() {
       }
       width="wide"
     >
-      <AdminFeedback err={err} />
       <div className="grid gap-4 lg:grid-cols-[320px_1fr]">
         <Panel>
           {!data ? (

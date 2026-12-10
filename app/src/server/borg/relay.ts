@@ -5,7 +5,7 @@ import { cafecaBorgOwnerAbi, cafecaBorgOwnerFactoryAbi } from "@/lib/contracts/a
 import { writeAudit } from "../audit";
 import { HttpError } from "../session";
 import { read, update, type BorgOwner } from "../store";
-import { borgPublic, borgRelayer } from "./chain";
+import { chainError, borgPublic, borgRelayer } from "./chain";
 import { requireBorg } from "./config";
 import { ownerOf, prepareOwner } from "./owner";
 
@@ -58,12 +58,16 @@ export async function enableOwner(account: string, keyId?: string): Promise<Borg
   }
   await checkQuota(account);
   const w = await borgRelayer();
-  const hash = await w.writeContract({
-    address: rec.factory as Address,
-    abi: cafecaBorgOwnerFactoryAbi,
-    functionName: "deploy",
-    args: [rec.salt as Hex, rec.qx as Hex, rec.qy as Hex, rec.rpIdHash as Hex],
-  });
+  const hash = await w
+    .writeContract({
+      address: rec.factory as Address,
+      abi: cafecaBorgOwnerFactoryAbi,
+      functionName: "deploy",
+      args: [rec.salt as Hex, rec.qx as Hex, rec.qy as Hex, rec.rpIdHash as Hex],
+    })
+    .catch((e) => {
+      throw chainError(e, "啟用 drone 主人");
+    });
   await recordRelay(account, "deploy", hash);
   const receipt = await (await borgPublic()).waitForTransactionReceipt({ hash, timeout: 60_000 });
   if (receipt.status !== "success" || !(await isDeployed(rec.owner))) throw new HttpError(502, "主人合約部署失敗，請稍後再試");
@@ -184,7 +188,9 @@ export async function submitExecute(account: string, id: string, keyId: Hex, sig
     const msg = (e as Error).message;
     throw new HttpError(400, /BadSignature/.test(msg) ? "簽章不被主人合約接受：請使用啟用 drone 主人時的裝置，或先把這台裝置加入主人合約" : `主人合約拒絕這筆操作：${msg.slice(0, 160)}`);
   }
-  const hash = await w.writeContract({ address: p.owner, abi: cafecaBorgOwnerAbi, functionName: "execute", args });
+  const hash = await w.writeContract({ address: p.owner, abi: cafecaBorgOwnerAbi, functionName: "execute", args }).catch((e) => {
+    throw chainError(e, "送出操作");
+  });
   await recordRelay(account, "execute", hash);
   const receipt = await pub.waitForTransactionReceipt({ hash, timeout: 60_000 });
   if (receipt.status !== "success") throw new HttpError(502, "鏈上執行失敗");

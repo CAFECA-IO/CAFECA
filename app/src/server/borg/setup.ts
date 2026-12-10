@@ -6,7 +6,7 @@ import { backendName, pairwiseMac } from "../keys";
 import { productionMode } from "../mode";
 import { HttpError } from "../session";
 import { read, update, type BorgSettings } from "../store";
-import { borgPublic, borgRelayer } from "./chain";
+import { chainError, borgPublic, borgRelayer } from "./chain";
 import { borgConfig, borgConfigDetail, type Source } from "./config";
 import { generateKey, issuerSigner, keySource, relayerAccount, saltMac, type BorgKey } from "./keys";
 
@@ -66,6 +66,7 @@ export async function borgSetup() {
   const issuerAddr = await issuerSigner().then((x) => x?.address() ?? null).catch(() => null);
   const relayer = await relayerAccount().catch(() => null);
   const relayerBal = relayer && chainOk ? await pub.getBalance({ address: relayer.address }).then(formatEther).catch(() => null) : null;
+  const relayerReady = !!relayer && relayerBal !== null && Number(relayerBal) > 0;
   const recognized = issuerAddr && chainOk ? await pub.readContract({ address: cfg.protocol, abi: ISSUER_ABI, functionName: "isIssuer", args: [issuerAddr] }).catch(() => null) : null;
   let factoryOk: boolean | null = null;
   if (cfg.ownerFactory && chainOk) factoryOk = await pub.getCode({ address: cfg.ownerFactory }).then((c) => !!c && c !== "0x").catch(() => null);
@@ -131,8 +132,8 @@ export async function borgSetup() {
       ok: factoryOk,
       value: cfg.ownerFactory,
       source: SRC[d.ownerFactory.source],
-      detail: cfg.ownerFactory && factoryOk === false ? "這個地址在鏈上沒有合約" : undefined,
-      actions: d.ownerFactory.source === "env" || ownersExist ? undefined : ["deploy"],
+      detail: cfg.ownerFactory && factoryOk === false ? "這個地址在鏈上沒有合約" : !cfg.ownerFactory && !relayerReady ? "部署需要代送錢包先有 nanite" : undefined,
+      actions: d.ownerFactory.source === "env" || ownersExist || !relayerReady ? undefined : ["deploy"],
       locked: ownersExist ? "已有會員的主人合約由它建立，不能更換" : undefined,
       how: ["代送錢包有 nanite 後按「部署」，由代送錢包部署並自動記錄地址。", "也可以 npm run borg:factory 部署後設定 BORG_OWNER_FACTORY。"],
     },
@@ -248,9 +249,22 @@ export async function adminDeployFactory(by: string) {
   const art = factoryArtifact as { bytecode: Hex };
   const w = await borgRelayer();
   const pub = await borgPublic();
-  const hash = await w.sendTransaction({ data: (art.bytecode + encodeAbiParameters([{ type: "address" }], [cfg.protocol]).slice(2)) as Hex });
-  const r = await pub.waitForTransactionReceipt({ hash, timeout: 90_000 });
-  if (r.status !== "success" || !r.contractAddress) throw new HttpError(502, "部署失敗");
+  const data = (art.bytecode + encodeAbiParameters([{ type: "address" }], [cfg.protocol]).slice(2)) as Hex;
+  // 先確認代送錢包有 nanite，避免把節點的原始錯誤丟給管理者
+  const bal = await pub.getBalance({ address: w.account.address }).catch((e) => {
+    throw chainError(e, "部署工廠", "admin");
+  });
+  if (bal === 0n) throw new HttpError(409, `代送錢包 ${w.account.address} 沒有 nanite：請先從營運金庫轉入 nanite，再部署工廠。`);
+  let hash: Hex;
+  try {
+    hash = await w.sendTransaction({ data });
+  } catch (e) {
+    throw chainError(e, "部署工廠", "admin");
+  }
+  const r = await pub.waitForTransactionReceipt({ hash, timeout: 90_000 }).catch((e) => {
+    throw chainError(e, "等待部署交易", "admin");
+  });
+  if (r.status !== "success" || !r.contractAddress) throw new HttpError(502, `部署交易失敗（${hash}）`);
   const factory = getAddress(r.contractAddress);
   await update((s) => {
     s.borgSettings = { ...(s.borgSettings ?? {}), ownerFactory: factory, updatedAt: Date.now(), updatedBy: by };
