@@ -49,15 +49,15 @@ export default function AdminAgentsPage() {
     load();
   }, [load]);
 
-  if (needLogin) return <AdminLogin title="AI Agent 管理" onDone={load} />;
+  if (needLogin) return <AdminLogin title="智能代理管理" onDone={load} />;
 
   const setStatus = async (a: Agent, status: "active" | "suspended") => {
     const suspend = status === "suspended";
     const reason = await confirm({
-      title: suspend ? `暫停 AI Agent「${a.name}」？` : `恢復 AI Agent「${a.name}」？`,
+      title: suspend ? `暫停智能代理「${a.name}」？` : `恢復智能代理「${a.name}」？`,
       body: suspend
-        ? `${a.connections} 位已連結的用戶會立即停止收到這個 Agent 的通知，${a.company.name}的存取權杖也會失效，直到恢復為止。`
-        : "恢復後這個 Agent 可以再次使用 MCP 工具與通知已連結的用戶。請確認檢舉已複核。",
+        ? `${a.connections} 位已連結的用戶會立即停止收到這個智能代理的通知，${a.company.name}的存取權杖也會失效，直到恢復為止。`
+        : "恢復後這個智能代理可以再次使用 MCP 工具與通知已連結的用戶。請確認檢舉已複核。",
       confirmLabel: suspend ? "暫停" : "恢復",
       tone: suspend ? "danger" : "default",
       input: { label: "原因（寫入稽核紀錄）", minLength: 2, multiline: true },
@@ -77,14 +77,14 @@ export default function AdminAgentsPage() {
 
   return (
     <AdminPage
-      title="AI Agent 管理"
-      description="由已驗證公司登記的 AI Agent。7 天內 3 位不同用戶檢舉時自動暫停，請複核後恢復或維持暫停。"
+      title="智能代理管理"
+      description="由已驗證公司登記的智能代理。7 天內 3 位不同用戶檢舉時自動暫停，請複核後恢復或維持暫停。"
       actions={<Button size="sm" variant="secondary" onClick={load}>重新整理</Button>}
     >
       {!list ? (
         <AdminLoading />
       ) : !list.length ? (
-        <Panel><AdminEmpty>尚無 AI Agent</AdminEmpty></Panel>
+        <Panel><AdminEmpty>尚無智能代理</AdminEmpty></Panel>
       ) : (
         list.map((a) => (
           <Panel

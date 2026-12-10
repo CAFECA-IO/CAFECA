@@ -80,31 +80,36 @@ export default function AdminBorgPage() {
       return act(`${s.key}:${a}`, { action: "generate", key: s.key }, (r) => (r.address ? `已產生，地址 ${r.address}` : "已產生"));
     }
     if (a === "deploy") {
-      const ok = await confirm({ title: "部署主人合約工廠？", body: "由代送錢包送出部署交易，地址會自動記錄。有會員啟用主人合約後就不能更換工廠。", confirmLabel: "部署" });
+      const again = s.ok === true;
+      const ok = await confirm(
+        again
+          ? { title: "重新部署主人合約工廠？", body: "目前的工廠在鏈上正常運作，通常不需要重新部署。重新部署會改用新的工廠地址並花費代送錢包的 nanite；有會員啟用主人合約後就不能再更換。", confirmLabel: "重新部署", tone: "danger" }
+          : { title: "部署主人合約工廠？", body: "由代送錢包送出部署交易，地址會自動記錄。有會員啟用主人合約後就不能更換工廠。", confirmLabel: "部署" },
+      );
       if (ok === false) return;
       return act("factory", { action: "deploy-factory" }, (r) => `工廠已部署：${r.factory}`);
     }
     if (a === "enable") {
-      const ok = await confirm({ title: "對會員開放 Borg drone？", body: "開放前請確認條款 2027-01 版已生效、法務確認已完成。會員會在設定頁看到 Borg drone 入口。", confirmLabel: "開放" });
+      const ok = await confirm({ title: "對會員開放區塊鏈智能代理？", body: "開放前請確認條款 2027-01 版已生效、法務確認已完成。會員會在設定頁看到區塊鏈智能代理入口。", confirmLabel: "開放" });
       if (ok === false) return;
       return act("enabled", { action: "enable" }, () => "已對會員開放");
     }
     if (a === "disable") {
-      const ok = await confirm({ title: "關閉 Borg drone？", body: "會員將看不到入口，drone 也無法來取訊息；已存的對話與主人合約不受影響，之後可以再開放。", confirmLabel: "關閉", tone: "danger" });
+      const ok = await confirm({ title: "關閉區塊鏈智能代理？", body: "會員將看不到入口，區塊鏈智能代理也無法來取訊息；已存的對話與主人合約不受影響，之後可以再開放。", confirmLabel: "關閉", tone: "danger" });
       if (ok === false) return;
       return act("enabled", { action: "disable" }, () => "已關閉");
     }
   };
 
-  if (needLogin) return <AdminLogin title="Borg drone 設定" onDone={load} />;
+  if (needLogin) return <AdminLogin title="區塊鏈智能代理設定" onDone={load} />;
 
   const steps = data?.sections.flatMap((x) => x.steps) ?? [];
   const done = steps.filter((x) => x.ok === true).length;
 
   return (
     <AdminPage
-      title="Borg drone 設定"
-      description="讓會員成為 drone 主人、CAFECA 擔任主人身分發行者（ADR-15）。依序完成以下步驟後再開放。"
+      title="區塊鏈智能代理設定"
+      description="讓會員成為區塊鏈智能代理主人、CAFECA 擔任主人身分發行者（ADR-15）。依序完成以下步驟後再開放。"
       actions={<Button variant="secondary" size="sm" onClick={load}>重新檢查</Button>}
       width="wide"
     >
@@ -143,7 +148,7 @@ export default function AdminBorgPage() {
             <Panel title="使用概況">
               <div className="grid grid-cols-2 gap-2">
                 <AdminStat compact label="主人合約" value={`${data.stats.deployed} / ${data.stats.owners}`} />
-                <AdminStat compact label="drone 已上線" value={data.stats.drones.active} />
+                <AdminStat compact label="已上線" value={data.stats.drones.active} />
                 <AdminStat compact label="等待上線" value={data.stats.drones.issued} />
                 <AdminStat compact label="已停止" value={data.stats.drones.unlinked} />
                 <AdminStat compact label="今日代送" value={data.stats.relaysToday} />
@@ -156,7 +161,7 @@ export default function AdminBorgPage() {
                 <li>金鑰只在伺服器或 HSM 內產生，畫面、API 與稽核紀錄都不會出現金鑰的值。</li>
                 <li>不提供貼上金鑰：貼上會經過瀏覽器、剪貼簿與擴充功能，也會進入資料庫與備份。</li>
                 <li>要沿用既有的金鑰，請在部署環境以環境變數或 HSM 標籤設定，環境變數優先於後台。</li>
-                <li>正式模式只允許 HSM；開發與測試網才會加密保存在資料庫。</li>
+                <li>正式模式只允許 HSM；非正式模式才會加密保存在資料庫。</li>
               </ul>
             </Panel>
           </aside>
@@ -200,12 +205,12 @@ function StepRow({ s, busy, onAction }: { s: Step; busy: string | null; onAction
               <Button
                 key={a}
                 size="sm"
-                variant={a === "disable" || a === "rotate" ? "secondary" : "primary"}
+                variant={a === "disable" || a === "rotate" || (a === "deploy" && s.ok === true) ? "secondary" : "primary"}
                 busy={busy === `${s.key}:${a}` || (a === "deploy" && busy === "factory") || ((a === "enable" || a === "disable") && busy === "enabled")}
                 disabled={!!busy}
                 onClick={() => onAction(s, a)}
               >
-                {LABEL[a]}
+                {a === "deploy" && s.ok === true ? "重新部署" : LABEL[a]}
               </Button>
             ))}
           </div>

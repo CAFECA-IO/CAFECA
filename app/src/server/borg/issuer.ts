@@ -6,7 +6,7 @@ import { pairwiseId } from "../kyc-credential";
 import { HttpError } from "../session";
 import { read, update } from "../store";
 import { requireBorg } from "./config";
-import { kycOf, prepareOwner } from "./owner";
+import { kycOf, ownerOf } from "./owner";
 
 /**
  * CAFECA 擔任 Borg 主人身分憑證的發行者（ADR-15；Borg CHAIN.md §4.3 的 OwnerRegistry）。
@@ -33,7 +33,7 @@ export async function issuerAddress(): Promise<Address | null> {
 
 async function nullifierOf(account: string): Promise<Hex> {
   const { l2, idHash } = kycOf(await read(), account);
-  if (!l2 || !idHash) throw new HttpError(403, "成為 drone 主人需先完成實名驗證（L2）");
+  if (!l2 || !idHash) throw new HttpError(403, "成為區塊鏈智能代理主人需先完成實名驗證（L2）");
   const n = await pairwiseId(idHash, AUDIENCE);
   if (!n) throw new HttpError(503, "缺少 pairwise 金鑰（KYC_PAIRWISE_KEY），暫時無法簽發主人身分憑證");
   return n;
@@ -43,18 +43,20 @@ const DAY = 24 * 3600 * 1000;
 
 export async function issueOwnerCredential(account: string, droneInput: string) {
   const cfg = await requireBorg();
-  if (!isAddress(droneInput)) throw new HttpError(400, "drone 地址格式錯誤（droned key 印出的 0x 地址）");
+  if (!isAddress(droneInput)) throw new HttpError(400, "區塊鏈智能代理地址格式錯誤（droned key 印出的 0x 地址）");
   const drone = getAddress(droneInput);
   const signer = await issuerSigner();
   if (!signer) throw new HttpError(503, "缺少發行者金鑰（BORG_ISSUER_KEY）");
-  const owner = await prepareOwner(account);
+  // 主人合約要先由會員以這台裝置的 Passkey 建立；不在這裡自動建立（避免綁到不在手邊的金鑰）
+  const owner = await ownerOf(account);
+  if (!owner) throw new HttpError(409, "請先建立主人合約，再為區塊鏈智能代理申請主人身分憑證");
   const nullifier = await nullifierOf(account);
 
   const s = await read();
   const prev = s.borgDrones?.[lower(drone)];
-  if (prev && prev.account !== lower(account)) throw new HttpError(409, "這個 drone 已由其他會員申請過主人身分憑證");
+  if (prev && prev.account !== lower(account)) throw new HttpError(409, "這個區塊鏈智能代理已由其他會員申請過主人身分憑證");
   const today = Object.values(s.borgDrones ?? {}).filter((d) => d.account === lower(account) && d.issuedAt > Date.now() - DAY && d.drone !== lower(drone));
-  if (today.length >= cfg.credentialsPerDay) throw new HttpError(429, `每天最多為 ${cfg.credentialsPerDay} 個 drone 申請主人身分憑證`);
+  if (today.length >= cfg.credentialsPerDay) throw new HttpError(429, `每天最多為 ${cfg.credentialsPerDay} 個區塊鏈智能代理申請主人身分憑證`);
 
   const digest = credentialDigest(cfg.chainId, drone, owner.owner as Address, nullifier);
   const credential = await signer.signDigest(digest);

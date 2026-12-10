@@ -106,7 +106,7 @@ export function AppShell({
       )}
 
       <main className={cx("flex-1 space-y-4 px-4", hideHeader && !needUnlock ? "pt-0" : "pt-4", hideNav ? "pb-4" : "pb-28")}>
-        {!DEPLOYMENT.deployed && <Notice tone="warn">合約尚未部署到測試網：請先執行 npm run deploy。</Notice>}
+        {!DEPLOYMENT.deployed && <Notice tone="warn">合約尚未部署：請先執行 npm run deploy。</Notice>}
         {chain.recoveryPending && (
           <Notice tone="danger">
             身分有進行中的恢復請求。如果不是你本人發起，請到「設定 → 登入方式與裝置」立即取消。

@@ -377,7 +377,7 @@ export function FaceLiveness({ onDone }: { onDone: (r: LivenessResult | null) =>
         </Button>
       )}
       {SIMULATE && running && (
-        <Button className="w-full" variant="ghost" onClick={() => simRef.current()}>模擬完成此動作（測試網）</Button>
+        <Button className="w-full" variant="ghost" onClick={() => simRef.current()}>模擬完成此動作</Button>
       )}
     </div>
   );

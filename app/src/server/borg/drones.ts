@@ -54,7 +54,7 @@ async function cachedChainOwner(drone: string) {
 
 function myDrone(s: Store, account: string, drone: string): BorgDrone {
   const d = s.borgDrones?.[lower(drone)];
-  if (!d || d.account !== lower(account) || d.status === "unlinked") throw new HttpError(404, "找不到這個 drone");
+  if (!d || d.account !== lower(account) || d.status === "unlinked") throw new HttpError(404, "找不到這個區塊鏈智能代理");
   return d;
 }
 
@@ -137,7 +137,7 @@ export async function unlinkDrone(drone: string, reason: string) {
     return { ...r };
   });
   if (d) {
-    await addMessage({ drone: d.drone, account: d.account, from: "system", text: `已停止與這個 drone 對話：${reason}`, alert: true });
+    await addMessage({ drone: d.drone, account: d.account, from: "system", text: `已停止與這個區塊鏈智能代理對話：${reason}`, alert: true });
     await writeAudit({ who: "system", action: "borg.drone.unlink", drone: d.drone, account: d.account, reason });
   }
 }
@@ -149,10 +149,10 @@ async function droneRecord(drone: Address): Promise<BorgDrone> {
   await requireBorg();
   const s = await read();
   const d = s.borgDrones?.[lower(drone)];
-  if (!d || d.status === "unlinked") throw new HttpError(403, "這個 drone 沒有在 CAFECA 登記主人，或已停止對話");
+  if (!d || d.status === "unlinked") throw new HttpError(403, "這個區塊鏈智能代理沒有在 CAFECA 登記主人，或已停止對話");
   const owner = await cachedChainOwner(lower(drone)).catch(() => undefined);
-  if (owner === undefined) throw new HttpError(503, "暫時無法讀取 BorgChain，請稍後再試");
-  if (owner !== lower(d.owner)) throw new HttpError(403, "這個 drone 在 BorgChain 上的主人不是 CAFECA 會員的主人合約（請先以 CAFECA 簽發的憑證登記）");
+  if (owner === undefined) throw new HttpError(503, "暫時無法讀取區塊鏈，請稍後再試");
+  if (owner !== lower(d.owner)) throw new HttpError(403, "這個區塊鏈智能代理在鏈上的主人不是 CAFECA 會員的主人合約（請先以 CAFECA 簽發的憑證登記）");
   if (d.status === "issued" || !d.lastSeenAt || d.lastSeenAt < Date.now() - MIN) {
     const first = d.status === "issued";
     await update((st) => {
@@ -162,7 +162,7 @@ async function droneRecord(drone: Address): Promise<BorgDrone> {
       x.lastSeenAt = Date.now();
     });
     if (first) {
-      await addMessage({ drone: d.drone, account: d.account, from: "system", text: "drone 已上線，可以開始對話" });
+      await addMessage({ drone: d.drone, account: d.account, from: "system", text: "區塊鏈智能代理已上線，可以開始對話" });
       await writeAudit({ who: `drone:${d.drone}`, action: "borg.drone.online", account: d.account });
     }
   }

@@ -2,6 +2,8 @@ import type { Metadata, Viewport } from "next";
 import "./globals.css";
 import { Providers } from "@/components/providers";
 import { deploymentSnapshot } from "@/lib/config";
+import { TestnetRibbon } from "@/components/testnet-ribbon";
+import { siteFlags } from "@/server/site";
 
 // 部署位址在執行時注入（每個環境各自的合約；見 src/lib/config.ts），所以每次請求都要重新產生
 export const dynamic = "force-dynamic";
@@ -17,7 +19,9 @@ export const viewport: Viewport = {
   themeColor: "#8e3fa0",
 };
 
-export default function RootLayout({ children }: LayoutProps<"/">) {
+export default async function RootLayout({ children }: LayoutProps<"/">) {
+  // 測試網緞帶由後台「網站設定」控制；讀不到設定時不顯示
+  const { testnet } = await siteFlags().catch(() => ({ testnet: false }));
   return (
     <html lang="zh-Hant" className="h-full antialiased">
       <head>
@@ -28,6 +32,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
       </head>
       <body className="min-h-full">
         <Providers>{children}</Providers>
+        {testnet && <TestnetRibbon />}
       </body>
     </html>
   );

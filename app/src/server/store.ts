@@ -122,6 +122,8 @@ export type Store = {
   borgRelays?: { account: string; kind: "deploy" | "execute"; tx: string; at: number }[];
   /** Borg 的後台設定（非機密值與金鑰的保存位置；server/borg/config.ts、keys.ts） */
   borgSettings?: BorgSettings;
+  /** 全站顯示設定（後台 → 網站設定） */
+  siteSettings?: { testnet?: boolean; updatedAt?: number; updatedBy?: string };
   /** 主人與 drone 的對話（存在 CAFECA）：id → 訊息 */
   borgMessages?: Record<string, BorgMessage>;
 };

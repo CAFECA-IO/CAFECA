@@ -21,13 +21,13 @@ export const GET = handle(async (req: Request) => {
       ...out.notices,
       ...alerts.map((a) => ({
         id: a.id,
-        title: "drone 需要你處理",
+        title: "區塊鏈智能代理需要你處理",
         body: a.text,
         url: null,
         importance: "important" as const,
         createdAt: a.at,
         read: !!a.readAt,
-        agent: { id: `drone:${a.drone}`, name: `drone ${a.drone.slice(0, 6)}…${a.drone.slice(-4)}`, company: "你自己的 Borg drone" },
+        agent: { id: `drone:${a.drone}`, name: `區塊鏈智能代理 ${a.drone.slice(0, 6)}…${a.drone.slice(-4)}`, company: "你自己的區塊鏈智能代理" },
       })),
     ]
       .sort((x, y) => y.createdAt - x.createdAt)

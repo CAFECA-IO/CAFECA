@@ -63,7 +63,7 @@ export default function EntityReviewPage() {
     const reject = decision === "rejected";
     const ok = await confirm({
       title: reject ? "退件這件法人驗證？" : "核准並簽發法人證明？",
-      body: reject ? `退件原因會顯示給申請人：${note.trim() || "（未填寫）"}` : "核准後會在鏈上簽發法人證明，這家公司可以登記 AI Agent 與依賴方服務。",
+      body: reject ? `退件原因會顯示給申請人：${note.trim() || "（未填寫）"}` : "核准後會在鏈上簽發法人證明，這家公司可以登記智能代理與依賴方服務。",
       confirmLabel: reject ? "退件" : "核准並簽發",
       tone: reject ? "danger" : "default",
     });

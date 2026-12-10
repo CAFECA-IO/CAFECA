@@ -22,7 +22,7 @@ const DAYS: { v: number | null; label: string }[] = [
 /** AI Agent 連結頁：用戶從 Agent 的連結或 QR code 開啟，逐項勾選權限後連結 */
 export default function AgentConnectPage() {
   return (
-    <AppShell title="連結 AI Agent" hideNav>
+    <AppShell title="連結智能代理" hideNav>
       <Suspense fallback={<Spinner className="mx-auto mt-10 size-6 text-brand" />}>
         <ConnectBody />
       </Suspense>
@@ -78,7 +78,7 @@ function ConnectBody() {
     }
   };
   const block = async () => {
-    if (!window.confirm(`封鎖「${agent.name}」？封鎖後它無法再通知你，也無法再請你連結。可以在「設定 → AI Agent」解除。`)) return;
+    if (!window.confirm(`封鎖「${agent.name}」？封鎖後它無法再通知你，也無法再請你連結。可以在「設定 → 智能代理」解除。`)) return;
     setBusy("block");
     try {
       await api(`/api/agents/connections/${agent.id}`, { action: "block" });
@@ -99,7 +99,7 @@ function ConnectBody() {
             <CheckIcon className="size-6" />
           </span>
           <div className="text-lg font-semibold">已連結「{agent.name}」</div>
-          <p className="text-sm text-ink-2">它的通知會出現在 CAFECA 的通知中，並標示 AI 與負責公司。你可以隨時在「設定 → AI Agent」撤銷或封鎖。</p>
+          <p className="text-sm text-ink-2">它的通知會出現在 CAFECA 的通知中，並標示 AI 與負責公司。你可以隨時在「設定 → 智能代理」撤銷或封鎖。</p>
           <div className="flex w-full gap-2 pt-2">
             {agent.homepage && (
               <a href={agent.homepage} className="flex-1" rel="noopener noreferrer">
@@ -107,7 +107,7 @@ function ConnectBody() {
               </a>
             )}
             <Link href="/settings/agents" className="flex-1">
-              <Button className="w-full">管理 AI Agent</Button>
+              <Button className="w-full">管理智能代理</Button>
             </Link>
           </div>
         </div>
@@ -132,9 +132,9 @@ function ConnectBody() {
       </Notice>
 
       {connection?.blocked ? (
-        <Notice tone="warn">你已封鎖這個 AI Agent。要連結請先到「設定 → AI Agent」解除封鎖。</Notice>
+        <Notice tone="warn">你已封鎖這個智能代理。要連結請先到「設定 → 智能代理」解除封鎖。</Notice>
       ) : !agent.active ? (
-        <Notice tone="warn">這個 AI Agent 目前停用或暫停中，暫時無法連結。</Notice>
+        <Notice tone="warn">這個智能代理目前停用或暫停中，暫時無法連結。</Notice>
       ) : (
         <Panel title={connected ? "你已連結，可以調整授權" : "要授權的項目"}>
           <ul className="space-y-2">
@@ -156,14 +156,14 @@ function ConnectBody() {
           <div className="mt-4 space-y-2">
             <Option
               title="提供我的 @代稱"
-              desc={info.hasHandle ? "讓 Agent 知道你在 CAFECA 的代稱；不勾選時它只會拿到專屬代號" : "你還沒有設定代稱"}
+              desc={info.hasHandle ? "讓智能代理知道你在 CAFECA 的代稱；不勾選時它只會拿到專屬代號" : "你還沒有設定代稱"}
               checked={shareHandle}
               disabled={!info.hasHandle}
               onChange={setShareHandle}
             />
             <Option
               title="重要通知也寄到 Email"
-              desc={info.hasEmail ? "由 CAFECA 轉寄，Agent 拿不到你的 Email" : "你還沒有登記聯絡 Email"}
+              desc={info.hasEmail ? "由 CAFECA 轉寄，智能代理拿不到你的 Email" : "你還沒有登記聯絡 Email"}
               checked={emailImportant}
               disabled={!info.hasEmail}
               onChange={setEmailImportant}
@@ -194,7 +194,7 @@ function ConnectBody() {
 
       {!connection?.blocked && (
         <button onClick={block} disabled={!!busy} className="mx-auto block text-sm text-ink-3 hover:text-danger" data-testid="agent-block">
-          我不認識這個 Agent，封鎖它
+          我不認識這個智能代理，封鎖它
         </button>
       )}
     </>

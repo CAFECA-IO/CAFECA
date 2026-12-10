@@ -87,7 +87,7 @@ function Body() {
       {backBtn}
       <div className="py-16 text-center text-sm text-ink-3">
         沒有通知
-        <Link href="/settings/agents" className="mt-2 block text-brand">管理 AI Agent</Link>
+        <Link href="/settings/agents" className="mt-2 block text-brand">管理智能代理</Link>
       </div>
       </>
     );
@@ -102,7 +102,7 @@ function Body() {
               <AgentAvatar name={n.agent?.name ?? "?"} className="size-9 text-base" />
               <div className="min-w-0 flex-1">
                 <div className="flex items-center gap-1.5 text-xs text-ink-3">
-                  <span className="truncate font-medium text-ink-2">{n.agent?.name ?? "已刪除的 Agent"}</span>
+                  <span className="truncate font-medium text-ink-2">{n.agent?.name ?? "已刪除的智能代理"}</span>
                   <AiBadge />
                   <span className="ml-auto shrink-0" suppressHydrationWarning>{when(n.createdAt, now)}</span>
                 </div>
@@ -124,7 +124,7 @@ function Body() {
             </div>
             {n.agent?.id.startsWith("drone:") ? (
               <div className="mt-2 flex justify-end text-xs">
-                <Link href={`/borg/${n.agent.id.slice(6)}`} className="text-brand">開啟 drone 對話</Link>
+                <Link href={`/borg/${n.agent.id.slice(6)}`} className="text-brand">開啟區塊鏈智能代理對話</Link>
               </div>
             ) : (
               n.agent && (
@@ -137,7 +137,7 @@ function Body() {
           </li>
         ))}
       </ul>
-      <p className="px-1 text-center text-xs text-ink-3">AI Agent 的通知不是 CAFECA 官方訊息。請勿依通知內容提供密碼、驗證碼或金鑰。</p>
+      <p className="px-1 text-center text-xs text-ink-3">智能代理的通知不是 CAFECA 官方訊息。請勿依通知內容提供密碼、驗證碼或金鑰。</p>
     </>
   );
 }

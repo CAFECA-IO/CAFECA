@@ -1,13 +1,17 @@
 import "server-only";
 import { randomBytes } from "crypto";
-import { encodeAbiParameters, encodeFunctionData, getAddress, isAddress, keccak256, parseEther, formatEther, type Address, type Hex } from "viem";
+import { encodeAbiParameters, encodeFunctionData, getAddress, hexToBytes, isAddress, keccak256, parseEther, formatEther, type Address, type Hex } from "viem";
 import { cafecaBorgOwnerAbi, cafecaBorgOwnerFactoryAbi } from "@/lib/contracts/abis";
 import { writeAudit } from "../audit";
 import { HttpError } from "../session";
 import { read, update, type BorgOwner } from "../store";
 import { chainError, borgPublic, borgRelayer } from "./chain";
 import { requireBorg } from "./config";
-import { ownerOf, prepareOwner } from "./owner";
+import { ownerOf, prepareOwner, type RootKey } from "./owner";
+import { directoryOf } from "../passkey-auth/key-directory";
+import { isKeyRevoked, rootKeyIdOf, upsertKeyFromChain } from "../passkey-auth/identities";
+import { verifyWebAuthn, type WebAuthnSig } from "../passkey-auth/webauthn-verify";
+import { accountsOfKey } from "../indexer";
 
 /**
  * 主人合約的部署與代送（ADR-15）。
@@ -45,9 +49,27 @@ async function isDeployed(owner: string) {
   return !!code && code !== "0x";
 }
 
-/** 建立（必要時部署）主人合約；keyId＝這台裝置的 Passkey，成為主人合約的根 Passkey */
-export async function enableOwner(account: string, keyId?: string): Promise<BorgOwner> {
-  const rec = await prepareOwner(account, keyId);
+const ownerChallenges = () => ((globalThis as unknown as { cafecaBorgOwnerCh?: Map<string, { challenge: Hex; exp: number }> }).cafecaBorgOwnerCh ??= new Map());
+
+/** 建立主人合約前的 challenge：會員以這台裝置的 Passkey 簽署，證明持有將成為根 Passkey 的金鑰 */
+export async function ownerChallenge(account: string) {
+  await requireBorg();
+  const challenge = keccak256(encodeAbiParameters([{ type: "string" }, { type: "address" }, { type: "bytes32" }], ["cafeca-borg-owner-enable", getAddress(account), `0x${randomBytes(32).toString("hex")}`]));
+  ownerChallenges().set(lower(account), { challenge, exp: Date.now() + 5 * 60_000 });
+  return { challenge };
+}
+
+export type EnableProof = { challenge: Hex; passkey: { keyId: Hex; qx: Hex; qy: Hex }; sig: WebAuthnSig };
+
+/**
+ * 建立（必要時部署）主人合約。根 Passkey＝會員剛簽署 challenge 的這把金鑰：
+ * - 簽章以 WebAuthn 驗證，rpIdHash 取自簽章的 authenticatorData（不信任前端提供的值）；
+ * - 這把金鑰必須屬於這個身分：資料庫的裝置金鑰、鏈下金鑰目錄或鏈上 Keyring 任一處有效即可（與登入的判斷相同），
+ *   只在鏈上或目錄的金鑰會補進資料庫。
+ */
+export async function enableOwner(account: string, proof?: EnableProof): Promise<BorgOwner> {
+  const existing = await ownerOf(account);
+  const rec = existing ?? (await prepareOwner(account, await provenRootKey(account, proof)));
   if (rec.deployedAt) return rec;
   if (await isDeployed(rec.owner)) {
     return update((s) => {
@@ -66,7 +88,7 @@ export async function enableOwner(account: string, keyId?: string): Promise<Borg
       args: [rec.salt as Hex, rec.qx as Hex, rec.qy as Hex, rec.rpIdHash as Hex],
     })
     .catch((e) => {
-      throw chainError(e, "啟用 drone 主人");
+      throw chainError(e, "啟用區塊鏈智能代理主人");
     });
   await recordRelay(account, "deploy", hash);
   const receipt = await (await borgPublic()).waitForTransactionReceipt({ hash, timeout: 60_000 });
@@ -121,17 +143,17 @@ export async function prepareExecute(account: string, action: ExecAction) {
   switch (action.kind) {
     case "fund":
     case "reclaim": {
-      if (!isAddress(action.drone)) throw new HttpError(400, "drone 地址格式錯誤");
+      if (!isAddress(action.drone)) throw new HttpError(400, "區塊鏈智能代理地址格式錯誤");
       const drone = getAddress(action.drone);
       const amount = nanite(action.amount);
       target = cfg.protocol;
       if (action.kind === "fund") {
         value = amount;
         data = encodeFunctionData({ abi: PROTOCOL_ABI, functionName: "fund", args: [drone] });
-        summary = `撥 ${formatEther(amount)} nanite 給 drone ${drone}`;
+        summary = `撥 ${formatEther(amount)} nanite 給區塊鏈智能代理 ${drone}`;
       } else {
         data = encodeFunctionData({ abi: PROTOCOL_ABI, functionName: "transferFrom", args: [drone, owner, amount] });
-        summary = `從 drone ${drone} 收回 ${formatEther(amount)} nanite 到主人合約`;
+        summary = `從區塊鏈智能代理 ${drone} 收回 ${formatEther(amount)} nanite 到主人合約`;
       }
       break;
     }
@@ -145,7 +167,7 @@ export async function prepareExecute(account: string, action: ExecAction) {
   }
   const pub = await borgPublic();
   const ok = await pub.readContract({ address: owner, abi: cafecaBorgOwnerAbi, functionName: "allowed", args: [target, value, data] });
-  if (!ok) throw new HttpError(403, action.kind === "fund" || action.kind === "reclaim" ? "只能撥款給、或收回自己是主人的 drone" : "主人合約不允許這個操作");
+  if (!ok) throw new HttpError(403, action.kind === "fund" || action.kind === "reclaim" ? "只能撥款給、或收回自己是主人的區塊鏈智能代理" : "主人合約不允許這個操作");
   if (value > 0n) {
     const bal = await pub.getBalance({ address: owner });
     if (bal < value) throw new HttpError(409, `主人合約餘額不足（目前 ${formatEther(bal)} nanite）`);
@@ -186,7 +208,7 @@ export async function submitExecute(account: string, id: string, keyId: Hex, sig
     await pub.simulateContract({ address: p.owner, abi: cafecaBorgOwnerAbi, functionName: "execute", args, account: w.account });
   } catch (e) {
     const msg = (e as Error).message;
-    throw new HttpError(400, /BadSignature/.test(msg) ? "簽章不被主人合約接受：請使用啟用 drone 主人時的裝置，或先把這台裝置加入主人合約" : `主人合約拒絕這筆操作：${msg.slice(0, 160)}`);
+    throw new HttpError(400, /BadSignature/.test(msg) ? "簽章不被主人合約接受：請使用啟用區塊鏈智能代理主人時的裝置，或先把這台裝置加入主人合約" : `主人合約拒絕這筆操作：${msg.slice(0, 160)}`);
   }
   const hash = await w.writeContract({ address: p.owner, abi: cafecaBorgOwnerAbi, functionName: "execute", args }).catch((e) => {
     throw chainError(e, "送出操作");
@@ -201,4 +223,34 @@ export async function submitExecute(account: string, id: string, keyId: Hex, sig
 /** 主人合約的 nanite 餘額 */
 export async function ownerBalance(owner: string) {
   return formatEther(await (await borgPublic()).getBalance({ address: owner as Address }));
+}
+
+async function provenRootKey(account: string, proof?: EnableProof): Promise<RootKey> {
+  if (!proof?.passkey || !proof.sig || !proof.challenge) throw new HttpError(400, "請以這台裝置的 Passkey 確認後再建立主人合約");
+  const ch = ownerChallenges().get(lower(account));
+  ownerChallenges().delete(lower(account));
+  if (!ch || ch.exp < Date.now() || ch.challenge.toLowerCase() !== proof.challenge.toLowerCase()) throw new HttpError(409, "確認已逾時，請再按一次建立主人合約");
+  const { keyId, qx, qy } = proof.passkey;
+  if (rootKeyIdOf(qx, qy).toLowerCase() !== keyId.toLowerCase()) throw new HttpError(400, "Passkey 公鑰與 keyId 不符");
+  const ad = proof.sig.authenticatorData;
+  if (!/^0x[0-9a-fA-F]{74,}$/.test(ad)) throw new HttpError(400, "Passkey 簽章格式錯誤");
+  const rpIdHash = ad.slice(0, 66).toLowerCase() as Hex;
+  if (!verifyWebAuthn(hexToBytes(proof.challenge), proof.sig, rpIdHash, qx, qy)) throw new HttpError(401, "Passkey 簽章驗證失敗，請再試一次");
+
+  // 這把金鑰是否屬於這個身分（與登入相同的三個來源）
+  const s = await read();
+  const id = lower(account);
+  const dbKey = s.identityKeys?.[id]?.[keyId.toLowerCase()];
+  let known = !!dbKey && !dbKey.revokedAt && dbKey.qx.toLowerCase() === qx.toLowerCase() && dbKey.qy.toLowerCase() === qy.toLowerCase();
+  if (!known && !dbKey?.revokedAt) {
+    const dir = directoryOf(s)[id]?.[keyId.toLowerCase()];
+    const inDir = !!dir && dir.qx.toLowerCase() === qx.toLowerCase() && dir.qy.toLowerCase() === qy.toLowerCase();
+    const onChain = inDir || (await accountsOfKey(keyId).catch(() => [] as Address[])).some((a) => lower(a) === id);
+    if (onChain && !(await isKeyRevoked(getAddress(account), keyId))) {
+      await upsertKeyFromChain(getAddress(account), keyId, { qx, qy, rpIdHash, keyClass: dir?.keyClass ?? 1, addedAt: Math.floor(Date.now() / 1000) });
+      known = true;
+    }
+  }
+  if (!known) throw new HttpError(403, "這把 Passkey 不屬於目前登入的帳號，或已從帳號移除");
+  return { keyId, qx, qy, rpIdHash };
 }

@@ -34,7 +34,7 @@ const SRC: Record<string, string> = {
   env: "環境變數",
   "hsm-env": "HSM（環境變數指定標籤）",
   "admin-hsm": "HSM（後台產生）",
-  "admin-sealed": "伺服器產生、加密保存（開發與測試網）",
+  "admin-sealed": "伺服器產生、加密保存（非正式模式）",
   admin: "後台設定",
   default: "預設值",
   none: "尚未設定",
@@ -72,7 +72,7 @@ export async function borgSetup() {
   if (cfg.ownerFactory && chainOk) factoryOk = await pub.getCode({ address: cfg.ownerFactory }).then((c) => !!c && c !== "0x").catch(() => null);
   else if (!cfg.ownerFactory) factoryOk = false;
   const keyGen = (src: { source: string }) => (src.source === "env" || src.source === "hsm-env" ? undefined : src.source === "none" ? (["generate"] as const) : (["rotate"] as const));
-  const genHow = hsm ? "按「產生」在 HSM 內產生（不可匯出），後台只記錄標籤。" : prod ? "正式模式需要 HSM（KEY_BACKEND=pkcs11）才能在後台產生。" : "按「產生」由伺服器產生並加密保存（開發與測試網）；正式環境請改用 HSM。";
+  const genHow = hsm ? "按「產生」在 HSM 內產生（不可匯出），後台只記錄標籤。" : prod ? "正式模式需要 HSM（KEY_BACKEND=pkcs11）才能在後台產生。" : "按「產生」由伺服器產生並加密保存（非正式模式）；正式模式請改用 HSM。";
 
   const connection: Step[] = [
     {
@@ -155,7 +155,7 @@ export async function borgSetup() {
       source: SRC[d.enabled.source],
       actions: d.enabled.source === "env" ? undefined : cfg.enabled ? ["disable"] : ready ? ["enable"] : undefined,
       detail: !cfg.enabled && !ready ? "以上全部完成後才能開放" : undefined,
-      how: ["條款 2027-01 版已生效、法務確認完成後再開放。", "關閉時會員看不到 Borg drone 的入口，drone 也無法來取訊息。"],
+      how: ["條款 2027-01 版已生效、法務確認完成後再開放。", "關閉時會員看不到區塊鏈智能代理的入口，區塊鏈智能代理也無法來取訊息。"],
     },
   ];
 
@@ -168,7 +168,7 @@ export async function borgSetup() {
       { title: "合約與 Borg 平台", steps: chain },
       { title: "開放", steps: release },
     ],
-    keyBackend: hsm ? "HSM（pkcs11）" : "本機（開發與測試網）",
+    keyBackend: hsm ? "HSM（pkcs11）" : "本機（非正式模式）",
     production: prod,
     settings: {
       rpcUrl: { value: cfg.rpcUrl, source: d.rpcUrl.source },

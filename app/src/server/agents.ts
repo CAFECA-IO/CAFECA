@@ -90,7 +90,7 @@ function entityName(s: Store, entity: string) {
 }
 
 async function requireEntityAdmin(me: Address, entity: string) {
-  if ((await roleOf(me, getAddress(entity)).catch(() => Role.NONE)) !== Role.ADMIN) throw new HttpError(403, "只有公司帳戶的管理者可以管理 AI Agent");
+  if ((await roleOf(me, getAddress(entity)).catch(() => Role.NONE)) !== Role.ADMIN) throw new HttpError(403, "只有公司帳戶的管理者可以管理智能代理");
 }
 
 type AgentInput = { name?: string; purpose?: string; homepage?: string; redirectUris?: string[]; scopes?: string[] };
@@ -175,12 +175,12 @@ export async function registerAgent(me: Address, entity: string, p: AgentInput) 
   const input = cleanInput(p, false);
   const secret = newSecret();
   const agent = await update((s) => {
-    if (!entityUsable(s, entity)) throw new HttpError(403, "公司帳戶需先通過商工登記驗證，才能登記 AI Agent");
+    if (!entityUsable(s, entity)) throw new HttpError(403, "公司帳戶需先通過商工登記驗證，才能登記智能代理");
     s.aiAgents ??= {};
     const mine = Object.values(s.aiAgents).filter((a) => a.entity === lower(entity) && a.status !== "revoked");
-    if (mine.length >= QUOTA.agentsPerEntity()) throw new HttpError(409, `每個公司帳戶最多登記 ${QUOTA.agentsPerEntity()} 個 AI Agent`);
+    if (mine.length >= QUOTA.agentsPerEntity()) throw new HttpError(409, `每個公司帳戶最多登記 ${QUOTA.agentsPerEntity()} 個智能代理`);
     if (Object.values(s.aiAgents).some((a) => a.status !== "revoked" && a.name.toLowerCase() === input.name!.toLowerCase()))
-      throw new HttpError(409, "這個名稱已經有其他 Agent 使用");
+      throw new HttpError(409, "這個名稱已經有其他智能代理使用");
     const id = "agt_" + b64url(randomBytes(12));
     const now = Date.now();
     const a: AiAgent = {
@@ -206,7 +206,7 @@ export async function registerAgent(me: Address, entity: string, p: AgentInput) 
 
 async function ownAgent(me: Address, agentId: string) {
   const a = (await read()).aiAgents?.[agentId];
-  if (!a || a.status === "revoked") throw new HttpError(404, "找不到這個 AI Agent");
+  if (!a || a.status === "revoked") throw new HttpError(404, "找不到這個智能代理");
   await requireEntityAdmin(me, a.entity);
   return a;
 }
@@ -229,10 +229,10 @@ export async function updateAgent(me: Address, agentId: string, p: AgentInput & 
   const out = await update((s) => {
     const a = s.aiAgents![agentId];
     if (input.name && Object.values(s.aiAgents!).some((x) => x.id !== agentId && x.status !== "revoked" && x.name.toLowerCase() === input.name!.toLowerCase()))
-      throw new HttpError(409, "這個名稱已經有其他 Agent 使用");
+      throw new HttpError(409, "這個名稱已經有其他智能代理使用");
     Object.assign(a, input, { updatedAt: Date.now() });
     if (p.status) {
-      if (a.status === "suspended") throw new HttpError(409, "這個 Agent 已被平台暫停，需由 CAFECA 複核後恢復");
+      if (a.status === "suspended") throw new HttpError(409, "這個智能代理已被平台暫停，需由 CAFECA 複核後恢復");
       a.status = p.status;
       a.statusAt = Date.now();
       a.statusReason = p.status === "disabled" ? "公司停用" : undefined;
@@ -275,7 +275,7 @@ export async function deleteAgent(me: Address, agentId: string) {
 export async function staffSetAgentStatus(by: string, agentId: string, status: "active" | "suspended", reason: string) {
   const out = await update((s) => {
     const a = s.aiAgents?.[agentId];
-    if (!a || a.status === "revoked") throw new HttpError(404, "找不到這個 AI Agent");
+    if (!a || a.status === "revoked") throw new HttpError(404, "找不到這個智能代理");
     a.status = status;
     a.statusAt = Date.now();
     a.statusReason = reason || (status === "suspended" ? "管理者暫停" : undefined);
@@ -318,9 +318,9 @@ export async function authenticateClient(clientId: string, secret: string): Prom
 }
 
 function assertAgentUsable(s: Store, a: AiAgent) {
-  if (a.status === "revoked") throw new OAuthError("invalid_client", "這個 Agent 已刪除", 401);
-  if (a.status === "suspended") throw new OAuthError("unauthorized_client", `這個 Agent 已被平台暫停：${a.statusReason ?? "待複核"}`, 403);
-  if (a.status === "disabled") throw new OAuthError("unauthorized_client", "這個 Agent 已被公司停用", 403);
+  if (a.status === "revoked") throw new OAuthError("invalid_client", "這個智能代理已刪除", 401);
+  if (a.status === "suspended") throw new OAuthError("unauthorized_client", `這個智能代理已被平台暫停：${a.statusReason ?? "待複核"}`, 403);
+  if (a.status === "disabled") throw new OAuthError("unauthorized_client", "這個智能代理已被公司停用", 403);
   if (!entityUsable(s, a.entity)) throw new OAuthError("unauthorized_client", "負責的公司帳戶目前不是已驗證狀態", 403);
 }
 
@@ -505,7 +505,7 @@ const connStatus = (c: AiAgentConnection, now = Date.now()) =>
 export async function connectInfo(agentId: string, me: Address | null) {
   const s = await read();
   const a = s.aiAgents?.[agentId];
-  if (!a || a.status === "revoked") throw new HttpError(404, "找不到這個 AI Agent");
+  if (!a || a.status === "revoked") throw new HttpError(404, "找不到這個智能代理");
   const c = me ? s.aiAgentConnections?.[connKey(agentId, me)] : undefined;
   return {
     agent: publicAgent(s, a),
@@ -540,14 +540,14 @@ export async function connectAgent(me: Address, p: { agentId: string; scopes: st
   if (days !== null && ![30, 90, 365].includes(days)) throw new HttpError(400, "有效期只能是 30、90、365 天或不設期限");
   const out = await update((s) => {
     const a = s.aiAgents?.[p.agentId];
-    if (!a || a.status === "revoked") throw new HttpError(404, "找不到這個 AI Agent");
-    if (a.status !== "active" || !entityUsable(s, a.entity)) throw new HttpError(409, "這個 AI Agent 目前無法連結");
+    if (!a || a.status === "revoked") throw new HttpError(404, "找不到這個智能代理");
+    if (a.status !== "active" || !entityUsable(s, a.entity)) throw new HttpError(409, "這個智能代理目前無法連結");
     const scopes = [...new Set(p.scopes)].filter((x): x is AgentScope => a.scopes.includes(x as AgentScope) && AVAILABLE_SCOPES.includes(x as AgentScope));
     if (!scopes.length) throw new HttpError(400, "請至少勾選一項權限");
     s.aiAgentConnections ??= {};
     const key = connKey(a.id, me);
     const cur = s.aiAgentConnections[key];
-    if (cur?.blockedAt) throw new HttpError(409, "你已封鎖這個 AI Agent，請先在「設定 → AI Agent」解除封鎖");
+    if (cur?.blockedAt) throw new HttpError(409, "你已封鎖這個智能代理，請先在「設定 → 智能代理」解除封鎖");
     const now = Date.now();
     const c: AiAgentConnection = {
       agentId: a.id,
@@ -592,7 +592,7 @@ export async function changeConnection(me: Address, agentId: string, action: "re
   const key = connKey(agentId, me);
   const result = await update((s) => {
     const a = s.aiAgents?.[agentId];
-    if (!a) throw new HttpError(404, "找不到這個 AI Agent");
+    if (!a) throw new HttpError(404, "找不到這個智能代理");
     s.aiAgentConnections ??= {};
     const now = Date.now();
     let c = s.aiAgentConnections[key];
@@ -600,7 +600,7 @@ export async function changeConnection(me: Address, agentId: string, action: "re
       // 沒連結過也可以封鎖或檢舉（例如從別人轉傳的連結頁）
       c = s.aiAgentConnections[key] = { agentId, account: lower(me), sub: subOf(agentId, me), scopes: [], shareHandle: false, emailImportant: false, createdAt: now, updatedAt: now, expiresAt: null, revokedAt: now };
     }
-    if (!c) throw new HttpError(404, "你沒有連結這個 AI Agent");
+    if (!c) throw new HttpError(404, "你沒有連結這個智能代理");
     let suspended = false;
     if (action === "revoke") c.revokedAt ??= now;
     if (action === "block") {
@@ -703,7 +703,7 @@ export async function notifyUser(agent: AiAgent, p: { user_id: string; title: st
   const res = await update((s) => {
     const c = findConnection(s, agent.id, p.user_id);
     const now = Date.now();
-    if (!c || !connActive(c, now) || !c.scopes.includes("notify")) throw new HttpError(404, "這位用戶沒有連結這個 Agent、已撤銷授權，或沒有授權傳送通知");
+    if (!c || !connActive(c, now) || !c.scopes.includes("notify")) throw new HttpError(404, "這位用戶沒有連結這個智能代理、已撤銷授權，或沒有授權傳送通知");
     s.aiAgentNotices ??= {};
     for (const [k, n] of Object.entries(s.aiAgentNotices)) if (n.createdAt < now - NOTICE_KEEP) delete s.aiAgentNotices[k];
     const mine = Object.values(s.aiAgentNotices).filter((n) => n.agentId === agent.id);
@@ -715,7 +715,7 @@ export async function notifyUser(agent: AiAgent, p: { user_id: string; title: st
     const wait = (list: AiAgentNotice[], span: number) => Math.max(1, Math.ceil((Math.min(...list.map((n) => n.createdAt)) + span - now) / 1000));
     if (hour.length >= QUOTA.notifyPerUserHour()) throw new QuotaError(`對同一位用戶每小時最多 ${QUOTA.notifyPerUserHour()} 則通知`, wait(hour, HOUR));
     if (day.length >= QUOTA.notifyPerUserDay()) throw new QuotaError(`對同一位用戶每日最多 ${QUOTA.notifyPerUserDay()} 則通知`, wait(day, DAY));
-    if (total.length >= perDay) throw new QuotaError(`這個 Agent 每日最多 ${perDay} 則通知`, wait(total, DAY));
+    if (total.length >= perDay) throw new QuotaError(`這個智能代理每日最多 ${perDay} 則通知`, wait(total, DAY));
     const id = "ntc_" + b64url(randomBytes(12));
     const n: AiAgentNotice = { id, agentId: agent.id, account: c.account, title, body, url, importance, createdAt: now };
     s.aiAgentNotices[id] = n;
@@ -734,7 +734,7 @@ export async function notifyUser(agent: AiAgent, p: { user_id: string; title: st
     email = await mail.notify(
       res.notice.account,
       `[AI] ${agent.name}：${title}`,
-      `${body}${url ? `\n\n${url}` : ""}\n\n這則通知由 AI Agent「${agent.name}」（負責公司：${res.companyName}）透過 CAFECA 送出，不是 CAFECA 官方訊息。\n你可以在 CAFECA「設定 → AI Agent」撤銷、封鎖或檢舉這個 Agent。`,
+      `${body}${url ? `\n\n${url}` : ""}\n\n這則通知由智能代理「${agent.name}」（負責公司：${res.companyName}）透過 CAFECA 送出，不是 CAFECA 官方訊息。\n你可以在 CAFECA「設定 → 智能代理」撤銷、封鎖或檢舉這個智能代理。`,
     );
     await update((s) => {
       const n = s.aiAgentNotices?.[res.notice.id];

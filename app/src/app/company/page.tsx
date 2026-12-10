@@ -221,8 +221,8 @@ function EntityCard({ e, open, onToggle, onChanged }: { e: Entity; open: boolean
       {admin && e.verified && !["suspended", "revoked"].includes(e.monitor?.status ?? "") && (
         <Link href={`/company/agents?entity=${e.entity}`} className="mt-2 flex items-center justify-between rounded-xl border border-line px-3 py-2 text-sm hover:bg-surface-2" data-testid="entity-agents">
           <span>
-            <span className="block font-medium">AI Agent</span>
-            <span className="block text-xs text-ink-3">以公司身分登記 AI Agent，透過 MCP 聯絡同意的用戶</span>
+            <span className="block font-medium">智能代理</span>
+            <span className="block text-xs text-ink-3">以公司身分登記智能代理，透過 MCP 聯絡同意的用戶</span>
           </span>
           <span className="text-ink-3" aria-hidden>›</span>
         </Link>

@@ -28,7 +28,7 @@ const time = (t: number) => new Date(t).toLocaleString("zh-TW", { month: "numeri
 /** 設定 → AI Agent：每個 Agent 的權限與最近動作，可隨時撤銷、封鎖或檢舉 */
 export default function AgentSettingsPage() {
   return (
-    <AppShell title="AI Agent">
+    <AppShell title="智能代理">
       <Body />
     </AppShell>
   );
@@ -68,10 +68,10 @@ function Body() {
   return (
     <>
       <Notice>
-        AI Agent 由已驗證的公司登記並負責。它們找不到你：只有你從 Agent 的連結頁同意後，才能在你勾選的範圍內聯絡你；每個 Agent 拿到的代號都不同，無法互相比對。
+        智能代理由已驗證的公司登記並負責。它們找不到你：只有你從智能代理的連結頁同意後，才能在你勾選的範圍內聯絡你；每個智能代理拿到的代號都不同，無法互相比對。
       </Notice>
 
-      {!list.length && <div className="py-10 text-center text-sm text-ink-3">還沒有連結任何 AI Agent</div>}
+      {!list.length && <div className="py-10 text-center text-sm text-ink-3">還沒有連結任何智能代理</div>}
 
       {active.map((c) => (
         <Panel key={c.agentId}>
@@ -165,7 +165,7 @@ function Body() {
         </section>
       )}
 
-      <Link href="/notices" className="block text-center text-sm text-brand">查看 AI Agent 的通知</Link>
+      <Link href="/notices" className="block text-center text-sm text-brand">查看智能代理的通知</Link>
     </>
   );
 }

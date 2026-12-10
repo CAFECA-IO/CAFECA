@@ -25,7 +25,7 @@ const OPEN = ["notify"];
 /** 公司帳戶 → AI Agent：登記 Agent、取得 MCP 憑證、停用或刪除 */
 export default function CompanyAgentsPage() {
   return (
-    <AppShell title="公司的 AI Agent">
+    <AppShell title="公司的智能代理">
       <Suspense fallback={<Spinner className="mx-auto mt-10 size-6 text-brand" />}>
         <Body />
       </Suspense>
@@ -60,7 +60,7 @@ function Body() {
   const act = async (a: Agent, what: "rotate" | "toggle" | "delete") => {
     try {
       if (what === "rotate") {
-        if (!window.confirm("重新產生 client secret？舊的立即失效，使用中的 Agent 需要更新設定。")) return;
+        if (!window.confirm("重新產生 client secret？舊的立即失效，使用中的智能代理需要更新設定。")) return;
         const r = await api<{ clientSecret: string }>(`/api/company/agents/${a.id}`, { action: "rotate-secret" });
         setSecret({ agent: a.name, secret: r.clientSecret });
       } else if (what === "toggle") {
@@ -80,7 +80,7 @@ function Body() {
   return (
     <>
       <Link href="/company" className="text-sm text-ink-3 hover:text-ink-2">‹ 公司帳戶</Link>
-      {!data.usable && <Notice tone="warn">公司帳戶需先通過商工登記驗證（且未暫停），才能登記或使用 AI Agent。</Notice>}
+      {!data.usable && <Notice tone="warn">公司帳戶需先通過商工登記驗證（且未暫停），才能登記或使用智能代理。</Notice>}
 
       {secret && (
         <Panel title="請立即保存 client secret">
@@ -103,7 +103,7 @@ function Body() {
         />
       ) : (
         data.usable && (
-          <Button className="w-full" onClick={() => setEditing("new")} testId="agent-new">登記新的 AI Agent</Button>
+          <Button className="w-full" onClick={() => setEditing("new")} testId="agent-new">登記新的智能代理</Button>
         )
       )}
 
@@ -146,7 +146,7 @@ function Body() {
       ))}
 
       <p className="px-1 text-xs text-ink-3">
-        登記與使用都不收費，以配額防止濫用。Agent 不能搜尋用戶，只能聯絡主動從連結頁同意的用戶；公司對 Agent 的行為負責，詳見服務條款「AI Agent」一節。
+        登記與使用都不收費，以配額防止濫用。智能代理不能搜尋用戶，只能聯絡主動從連結頁同意的用戶；公司對智能代理的行為負責，詳見服務條款「智能代理」一節。
         <Link href="/agent-docs" className="ml-1 text-brand">開發文件</Link>
       </p>
     </>
@@ -205,7 +205,7 @@ function AgentForm({ entity, agent, onCancel, onSaved }: { entity: string; agent
   };
 
   return (
-    <Panel title={agent ? `編輯「${agent.name}」` : "登記新的 AI Agent"}>
+    <Panel title={agent ? `編輯「${agent.name}」` : "登記新的智能代理"}>
       <div className="space-y-3">
         <Field label="名稱（2–40 字；用戶會看到並標示 AI）">
           <input className={inputCls} value={name} onChange={(e) => setName(e.target.value)} maxLength={40} data-testid="agent-name" />

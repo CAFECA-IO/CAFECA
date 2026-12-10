@@ -350,7 +350,7 @@ function DroneConversations() {
   }, []);
   if (!list.length) return null;
   return (
-    <Panel title="Borg drone">
+    <Panel title="區塊鏈智能代理">
       <ul className="divide-y divide-line">
         {list.map((c) => (
           <li key={c.drone}>
@@ -361,7 +361,7 @@ function DroneConversations() {
                   <span className="font-mono">{short(c.drone, 6)}</span>
                   <AiBadge />
                 </span>
-                <span className="block truncate text-xs text-ink-3">{c.last?.text ?? (c.status === "active" ? "還沒有訊息" : "等待 drone 上線")}</span>
+                <span className="block truncate text-xs text-ink-3">{c.last?.text ?? (c.status === "active" ? "還沒有訊息" : "等待區塊鏈智能代理上線")}</span>
               </span>
               {c.unread > 0 && <span className="grid h-5 min-w-5 place-items-center rounded-full bg-danger px-1.5 text-[11px] font-semibold text-white">{c.unread}</span>}
             </Link>

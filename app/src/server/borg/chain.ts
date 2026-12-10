@@ -28,7 +28,7 @@ export async function borgPublic() {
 export async function borgRelayer() {
   const c = await borgConfig();
   const account = await relayerAccount();
-  if (!account) throw new HttpError(503, "代送錢包尚未設定（管理後台 → Borg drone）");
+  if (!account) throw new HttpError(503, "代送錢包尚未設定（管理後台 → 區塊鏈智能代理）");
   return createWalletClient({ account, chain: chainOf(c.rpcUrl, c.chainId), transport: http(c.rpcUrl, { timeout: 15_000 }) });
 }
 
@@ -52,7 +52,7 @@ export function chainError(e: unknown, what: string, audience: "admin" | "member
         : `${what}失敗：代送錢包 nanite 不足，請先從營運金庫轉入 nanite。`,
     );
   }
-  if (/timed? ?out|HttpRequestError|fetch failed|ECONNREFUSED|ENOTFOUND/i.test(text)) return new HttpError(502, `${what}失敗：無法連線到 BorgChain 節點，請稍後再試`);
+  if (/timed? ?out|HttpRequestError|fetch failed|ECONNREFUSED|ENOTFOUND/i.test(text)) return new HttpError(502, `${what}失敗：無法連線到區塊鏈節點，請稍後再試`);
   if (/nonce too low|replacement transaction|already known/i.test(text)) return new HttpError(409, `${what}失敗：前一筆交易還在處理，請稍後再試`);
   if (/execution reverted/i.test(text)) return new HttpError(400, `${what}失敗：合約拒絕這筆交易${b?.shortMessage ? `（${b.shortMessage.slice(0, 120)}）` : ""}`);
   return new HttpError(502, `${what}失敗：${(b?.shortMessage ?? text).split("\n")[0].slice(0, 160)}`);

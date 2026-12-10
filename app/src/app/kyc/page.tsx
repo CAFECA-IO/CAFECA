@@ -246,7 +246,7 @@ function KycBody() {
     <>
       {reverify && !pending && (
         <Notice tone="warn">
-          <span data-testid="kyc-reverify">CAFECA 已改用正式的實名驗證流程，測試期間的驗證結果已經失效。請重新完成下方驗證，網站看到的實名等級才會恢復。</span>
+          <span data-testid="kyc-reverify">CAFECA 已更新實名驗證流程，先前的驗證結果已經失效。請重新完成下方驗證，網站看到的實名等級才會恢復。</span>
         </Notice>
       )}
       {chain.identityStatus === IdentityStatus.SUSPENDED && (
@@ -280,7 +280,7 @@ function KycBody() {
         </>
       )}
 
-      <Panel title="證件與臉部影像" action={<Badge tone="warn">測試網</Badge>}>
+      <Panel title="證件與臉部影像">
         <p className="mb-4 text-xs text-ink-3">不需要輸入任何資料：姓名、生日與身分證字號會由系統從證件自動辨識。只能用相機即時拍攝，不能選擇相簿裡的照片。</p>
         <KycCapture onChange={onEvidence} />
       </Panel>

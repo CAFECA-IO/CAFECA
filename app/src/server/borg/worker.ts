@@ -19,7 +19,7 @@ async function checkOwners() {
     const onChain = await chainOwnerOf(d.drone).catch(() => undefined);
     if (onChain === undefined) continue; // 鏈暫時無法讀取：下次再查
     if (!owner || !onChain || onChain.toLowerCase() !== owner.owner.toLowerCase()) {
-      await unlinkDrone(d.drone, "BorgChain 上這個 drone 的主人已不是你的主人合約（改派、撤銷或封禁）");
+      await unlinkDrone(d.drone, "這個區塊鏈智能代理在鏈上的主人已不是你的主人合約（改派、撤銷或封禁）");
       continue;
     }
     await update((st) => void (st.borgDrones![d.drone].lastCheckAt = Date.now()));

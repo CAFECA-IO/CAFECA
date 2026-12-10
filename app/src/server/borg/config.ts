@@ -61,7 +61,7 @@ export type BorgConfig = Awaited<ReturnType<typeof borgConfig>>;
 
 export async function requireBorg() {
   const c = await borgConfig();
-  if (!c.enabled) throw new HttpError(404, "Borg drone 功能尚未開放");
+  if (!c.enabled) throw new HttpError(404, "區塊鏈智能代理功能尚未開放");
   if (!c.ownerFactory) throw new HttpError(503, "主人合約工廠尚未部署");
   return c as BorgConfig & { ownerFactory: Address };
 }

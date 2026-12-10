@@ -14,7 +14,7 @@ type Data = { drone: string; status: string; lastSeenAt: number | null; messages
 /** 與自己的 Borg drone 對話：訊息存在 CAFECA，drone 定期來取並回覆 */
 export default function DroneChatPage() {
   return (
-    <AppShell title="drone 對話" hideNav>
+    <AppShell title="區塊鏈智能代理對話" hideNav>
       <Body />
     </AppShell>
   );
@@ -73,10 +73,10 @@ function Body() {
         <Link href="/settings/borg" className="text-sm text-brand" aria-label="返回">‹</Link>
         <span className="font-mono text-sm">{short(data.drone, 6)}</span>
         <AiBadge />
-        <span className="ml-auto text-xs text-ink-3">{data.lastSeenAt ? `${time(data.lastSeenAt)} 來取過訊息` : "drone 尚未上線"}</span>
+        <span className="ml-auto text-xs text-ink-3">{data.lastSeenAt ? `${time(data.lastSeenAt)} 來取過訊息` : "區塊鏈智能代理尚未上線"}</span>
       </div>
       <div className="flex-1 space-y-2 pb-28">
-        {!data.messages.length && <p className="py-10 text-center text-sm text-ink-3">傳一則訊息給你的 drone，它下次來取時就會收到</p>}
+        {!data.messages.length && <p className="py-10 text-center text-sm text-ink-3">傳一則訊息給你的區塊鏈智能代理，它下次來取時就會收到</p>}
         {data.messages.map((m) =>
           m.from === "system" || (m.from === "drone" && m.alert) ? (
             <div key={m.id} className="flex justify-center">
@@ -88,7 +88,7 @@ function Body() {
                 <span className="whitespace-pre-wrap [overflow-wrap:anywhere]">{m.text}</span>
                 <div className={cx("mt-0.5 text-[10px]", m.from === "owner" ? "text-white/70" : "text-ink-3")}>
                   {time(m.at)}
-                  {m.from === "owner" && (m.delivered ? " · drone 已收到" : " · 等待 drone 來取")}
+                  {m.from === "owner" && (m.delivered ? " · 區塊鏈智能代理已收到" : " · 等待區塊鏈智能代理來取")}
                 </div>
               </div>
             </div>
@@ -98,7 +98,7 @@ function Body() {
       </div>
       <div className="fixed inset-x-0 bottom-0 z-40 mx-auto max-w-md px-4 pb-[max(env(safe-area-inset-bottom),12px)] pt-2 backdrop-blur-md">
         {data.status === "unlinked" ? (
-          <Notice>這個 drone 已停止對話。</Notice>
+          <Notice>這個區塊鏈智能代理已停止對話。</Notice>
         ) : (
           <div className="flex items-end gap-2">
             <textarea
@@ -106,7 +106,7 @@ function Body() {
               value={text}
               maxLength={4000}
               onChange={(e) => setText(e.target.value)}
-              placeholder="傳訊息給 drone…"
+              placeholder="傳訊息給區塊鏈智能代理…"
               className="max-h-40 min-h-11 flex-1 resize-none rounded-2xl border border-line bg-surface px-3 py-2.5 text-base"
               data-testid="drone-input"
             />
@@ -121,7 +121,7 @@ function Body() {
             </button>
           </div>
         )}
-        <p className="mt-1 text-center text-[10px] text-ink-3">你傳給 drone 的內容依你的主人指令處理，可能送到公開的推論節點。</p>
+        <p className="mt-1 text-center text-[10px] text-ink-3">你傳給區塊鏈智能代理的內容依你的主人指令處理，可能送到公開的推論節點。</p>
       </div>
     </div>
   );

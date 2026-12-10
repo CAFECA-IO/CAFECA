@@ -53,7 +53,7 @@ function Body() {
       <Panel>
         <AgentTitle agent={check.agent} />
         <p className="mt-3 text-sm text-ink-2">
-          一個 MCP 用戶端要求以這個 AI Agent 的身分連線 CAFECA。核准後，它可以使用 Agent 的所有 MCP 工具（例如通知已連結的用戶），直到你在公司帳戶換掉 client secret。
+          一個 MCP 用戶端要求以這個智能代理的身分連線 CAFECA。核准後，它可以使用智能代理的所有 MCP 工具（例如通知已連結的用戶），直到你在公司帳戶換掉 client secret。
         </p>
         <div className="mt-3 rounded-xl bg-surface-2 px-3 py-2 text-xs">
           <span className="text-ink-3">授權後導向：</span>

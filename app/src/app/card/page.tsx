@@ -121,7 +121,7 @@ function CardBody() {
       </div>
 
       <Notice tone="warn">
-        測試網以瀏覽器內的「卡片模擬器」代替實體卡：金鑰是不可匯出的 P-256，簽章格式與 CTXD 協定和實體卡相同。
+        目前以瀏覽器內的「卡片模擬器」代替實體卡：金鑰是不可匯出的 P-256，簽章格式與 CTXD 協定和實體卡相同。
       </Notice>
 
       {chain.level < 2 ? (

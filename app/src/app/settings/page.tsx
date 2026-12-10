@@ -41,10 +41,10 @@ function SettingsBody() {
         <Item href="/company" title="公司帳戶" desc="以商工登記驗證公司，和同事以公司身分登入" />
       </Group>
 
-      <Group title="AI Agent">
-        <Item href="/settings/agents" title="AI Agent" desc="已連結的 AI Agent、權限與最近動作，可撤銷或封鎖" />
-        <Item href="/notices" title="通知" desc="AI Agent 送來的通知" />
-        <Item href="/settings/borg" title="Borg drone" desc="成為 drone 主人、撥 nanite、與自己的 drone 對話" />
+      <Group title="智能代理">
+        <Item href="/settings/agents" title="智能代理" desc="已連結的智能代理、權限與最近動作，可撤銷或封鎖" />
+        <Item href="/notices" title="通知" desc="智能代理送來的通知" />
+        <Item href="/settings/borg" title="區塊鏈智能代理" desc="成為區塊鏈智能代理主人、撥 nanite、與自己的區塊鏈智能代理對話" />
       </Group>
 
       <Group title="其他">
