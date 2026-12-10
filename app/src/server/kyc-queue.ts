@@ -9,6 +9,7 @@ import { guardianSigner } from "./guardian";
 import { attestIdentity, claimsRootOf } from "./identity";
 import { runPipeline, sameSubject } from "./kyc-pipeline";
 import { read, update, type KycCase } from "./store";
+import { addSystemNotice } from "./system-notices";
 
 /**
  * KYC 驗證工作佇列：收件後立刻回應，驗證在背景依序執行（模型推論約 10–30 秒）。
@@ -26,13 +27,32 @@ export async function findCase(account: string, id: string): Promise<KycCase | u
 }
 
 export async function saveCase(account: string, c: KycCase, patch?: (rec: NonNullable<Awaited<ReturnType<typeof read>>["kyc"][string]>) => void) {
-  await update((s) => {
+  const prev = await update((s) => {
     const k = keyOf(s, account) ?? getAddress(account);
     const rec = (s.kyc[k] ??= { level: 0, ts: Date.now(), cases: [] });
+    const before = rec.cases?.find((x) => x.id === c.id)?.status;
     rec.cases = [...(rec.cases ?? []).filter((x) => x.id !== c.id), c];
     rec.ts = Date.now();
     patch?.(rec);
+    return before;
   });
+  // 系統通知（小鈴鐺）：審核結果確定時通知會員
+  if (prev !== c.status && (c.status === "approved" || c.status === "rejected")) {
+    const recover = c.purpose === "recover";
+    await addSystemNotice(
+      account,
+      c.status === "approved"
+        ? recover
+          ? { title: "恢復身分的本人驗證已通過", body: "CAFECA 已確認你與開戶時是同一人，會以平臺備援金鑰發起恢復；時間鎖到期後就能用新裝置登入。", url: "/recover", importance: "important" }
+          : { title: "實名驗證已通過", body: "你的實名等級已提升為 L2，並已可啟用平臺備援金鑰。", url: "/kyc" }
+        : {
+            title: recover ? "恢復身分的本人驗證未通過" : "實名驗證未通過",
+            body: `原因：${c.review?.note?.trim() || "證件或臉部影像未通過檢查"}。請依說明重新拍攝後再送出。`,
+            url: recover ? "/recover" : "/kyc",
+            importance: "important",
+          },
+    ).catch(() => undefined);
+  }
 }
 
 export function enqueue(account: string, id: string) {

@@ -6,7 +6,7 @@ import { BellIcon } from "./agent-ui";
 import { useInbox } from "./inbox-provider";
 import { cx } from "./ui";
 
-/** 通知鈴鐺：開啟「通知」頁，顯示 AI Agent 通知的未讀數（標題列與聊天室上方共用） */
+/** 通知鈴鐺：只用於 CAFECA 的系統通知，開啟「通知」頁並顯示未讀數（標題列與聊天室上方共用）；智能代理的訊息在聊天 */
 export function NoticeBell({ className, boxed }: { className?: string; /** 聊天室置頂列的外框樣式（與通話、檔案按鈕一致） */ boxed?: boolean }) {
   const { notices } = useInbox();
   const path = usePathname();

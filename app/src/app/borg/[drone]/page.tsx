@@ -4,6 +4,8 @@ import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "@/lib/client";
+import { nearEnd, scrollToEnd } from "@/lib/scroll";
+import { useInbox } from "@/components/inbox-provider";
 import { AiBadge } from "@/components/agent-ui";
 import { AppShell } from "@/components/app-shell";
 import { Notice, Spinner, cx, errMsg, short, useToast } from "@/components/ui";
@@ -29,7 +31,6 @@ function Body() {
   const [error, setError] = useState<string | null>(null);
   const [text, setText] = useState("");
   const [sending, setSending] = useState(false);
-  const bottom = useRef<HTMLDivElement>(null);
 
   const load = useCallback(async () => {
     try {
@@ -44,10 +45,20 @@ function Body() {
     const t = setInterval(() => document.visibilityState === "visible" && load(), 5000);
     return () => clearInterval(t);
   }, [load]);
+  // 第一次載入捲到最底；之後在底部附近時跟著新訊息捲動
   const count = data?.messages.length ?? 0;
+  const first = useRef(true);
   useEffect(() => {
-    bottom.current?.scrollIntoView({ block: "end" });
+    if (!count) return;
+    if (first.current || nearEnd()) scrollToEnd(!first.current);
+    first.current = false;
   }, [count]);
+  // 進來即已讀：更新「聊天」徽章
+  const { refreshNotices } = useInbox();
+  const loaded = !!data;
+  useEffect(() => {
+    if (loaded) refreshNotices();
+  }, [loaded, count, refreshNotices]);
 
   const send = async () => {
     const t = text.trim();
@@ -57,6 +68,8 @@ function Body() {
       await api(`/api/borg/drones/${drone}/messages`, { text: t });
       setText("");
       await load();
+      // 自己送出後一律捲到最底部
+      scrollToEnd();
     } catch (e) {
       toast(errMsg(e), "danger");
     } finally {
@@ -70,7 +83,7 @@ function Body() {
   return (
     <div className="flex min-h-[calc(100dvh-8rem)] flex-col">
       <div className="mb-3 flex items-center gap-2">
-        <Link href="/settings/borg" className="text-sm text-brand" aria-label="返回">‹</Link>
+        <Link href="/chat" className="text-sm text-brand" aria-label="返回聊天">‹</Link>
         <span className="font-mono text-sm">{short(data.drone, 6)}</span>
         <AiBadge />
         <span className="ml-auto text-xs text-ink-3">{data.lastSeenAt ? `${time(data.lastSeenAt)} 來取過訊息` : "區塊鏈智能代理尚未上線"}</span>
@@ -94,7 +107,6 @@ function Body() {
             </div>
           ),
         )}
-        <div ref={bottom} />
       </div>
       <div className="fixed inset-x-0 bottom-0 z-40 mx-auto max-w-md px-4 pb-[max(env(safe-area-inset-bottom),12px)] pt-2 backdrop-blur-md">
         {data.status === "unlinked" ? (

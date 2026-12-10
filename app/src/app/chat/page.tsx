@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import { getAddress, isAddress, type Address } from "viem";
 import { api } from "@/lib/client";
+import { nearEnd, scrollToEnd } from "@/lib/scroll";
 import { linkDropHere } from "@/lib/drophere-link";
 import { AppShell } from "@/components/app-shell";
 import { AgentAvatar, AiBadge } from "@/components/agent-ui";
@@ -285,9 +286,7 @@ function ChatBody({ room, setRoom }: { room: RoomItem | null; setRoom: (r: RoomI
         </button>
       )}
 
-      <DroneConversations />
-
-      <Panel>
+      <Panel title="用戶">
         {rooms === null ? (
           <div className="flex justify-center py-4"><Spinner className="size-5 text-brand" /></div>
         ) : rooms.length === 0 ? (
@@ -331,16 +330,45 @@ function ChatBody({ room, setRoom }: { room: RoomItem | null; setRoom: (r: RoomI
           </ul>
         )}
       </Panel>
+
+      <AgentConversations fmtTime={fmtTime} />
     </>
   );
 }
 
-/** 與自己的 Borg drone 的對話（ADR-15；功能關閉或沒有 drone 時不顯示） */
-function DroneConversations() {
-  const [list, setList] = useState<{ drone: string; status: string; last: { text: string; at: number } | null; unread: number }[]>([]);
+type AgentRow = { key: string; href: string; name: string; mono?: boolean; sub: string; last: string; at: number; unread: number };
+
+/**
+ * 智能代理（與一般用戶分開列出）：
+ * - 公司登記的智能代理傳來的通知，每個智能代理一個對話
+ * - 自己的區塊鏈智能代理（ADR-15；功能關閉或沒有時不列）
+ */
+function AgentConversations({ fmtTime }: { fmtTime: (t: number) => string }) {
+  const [rows, setRows] = useState<AgentRow[] | null>(null);
   useEffect(() => {
     let alive = true;
-    const load = () => api<{ conversations: typeof list }>("/api/borg/conversations").then((r) => alive && setList(r.conversations), () => undefined);
+    const load = async () => {
+      const [threads, drones] = await Promise.all([
+        api<{ threads: { agent: { id: string; name: string; company: string }; last: { title: string; at: number }; unread: number }[] }>("/api/agents/notices?threads=1").then((r) => r.threads, () => []),
+        api<{ conversations: { drone: string; status: string; last: { text: string; at: number } | null; unread: number }[] }>("/api/borg/conversations").then((r) => r.conversations, () => []),
+      ]);
+      if (!alive) return;
+      setRows(
+        [
+          ...threads.map((t) => ({ key: t.agent.id, href: `/chat/agent/${t.agent.id}`, name: t.agent.name, sub: t.agent.company ? `負責公司：${t.agent.company}` : "", last: t.last.title, at: t.last.at, unread: t.unread })),
+          ...drones.map((c) => ({
+            key: c.drone,
+            href: `/borg/${c.drone}`,
+            name: short(c.drone, 6),
+            mono: true,
+            sub: "你的區塊鏈智能代理",
+            last: c.last?.text ?? (c.status === "active" ? "還沒有訊息" : "等待區塊鏈智能代理上線"),
+            at: c.last?.at ?? 0,
+            unread: c.unread,
+          })),
+        ].sort((a, b) => b.at - a.at),
+      );
+    };
     load();
     const t = setInterval(load, 30_000);
     return () => {
@@ -348,22 +376,27 @@ function DroneConversations() {
       clearInterval(t);
     };
   }, []);
-  if (!list.length) return null;
+  if (!rows?.length) return null;
   return (
-    <Panel title="區塊鏈智能代理">
-      <ul className="divide-y divide-line">
-        {list.map((c) => (
-          <li key={c.drone}>
-            <Link href={`/borg/${c.drone}`} className="flex items-center gap-3 py-2.5">
-              <AgentAvatar name="D" className="size-10" />
+    <Panel title={<span className="flex items-center gap-1.5">智能代理 <AiBadge /></span>}>
+      <ul className="divide-y divide-line" data-testid="agent-conversations">
+        {rows.map((r) => (
+          <li key={r.key}>
+            <Link href={r.href} className="flex min-w-0 items-center gap-3 py-3">
+              <AgentAvatar name={r.mono ? "D" : r.name} className="size-10 text-base" />
               <span className="min-w-0 flex-1">
-                <span className="flex items-center gap-1.5 text-sm font-medium">
-                  <span className="font-mono">{short(c.drone, 6)}</span>
-                  <AiBadge />
+                <span className="flex items-baseline gap-2">
+                  <span className={cx("min-w-0 flex-1 truncate", r.mono && "font-mono", r.unread ? "font-semibold" : "font-medium")}>{r.name}</span>
+                  {r.at > 0 && <span className="shrink-0 text-[11px] text-ink-3">{fmtTime(r.at)}</span>}
                 </span>
-                <span className="block truncate text-xs text-ink-3">{c.last?.text ?? (c.status === "active" ? "還沒有訊息" : "等待區塊鏈智能代理上線")}</span>
+                {r.sub && <span className="block truncate text-[11px] text-ink-3">{r.sub}</span>}
+                <span className="flex items-center gap-2">
+                  <span className={cx("min-w-0 flex-1 truncate text-sm", r.unread ? "text-ink" : "text-ink-3")}>{r.last}</span>
+                  {r.unread > 0 && (
+                    <span className="grid h-5 min-w-5 shrink-0 place-items-center rounded-full bg-brand px-1.5 text-[11px] font-semibold text-white">{r.unread > 99 ? "99+" : r.unread}</span>
+                  )}
+                </span>
               </span>
-              {c.unread > 0 && <span className="grid h-5 min-w-5 place-items-center rounded-full bg-danger px-1.5 text-[11px] font-semibold text-white">{c.unread}</span>}
             </Link>
           </li>
         ))}
@@ -419,7 +452,6 @@ function RoomView({ room, autoAnswer, onAutoAnswered, onBack, onUnlinked }: { ro
   const [composerH, setComposerH] = useState(64);
   const lastSeq = useRef<number | null>(null);
   const tokenRef = useRef<string>("");
-  const bottom = useRef<HTMLDivElement>(null);
   const stick = useRef(true);
 
   const fail = useCallback(
@@ -512,8 +544,20 @@ function RoomView({ room, autoAnswer, onAutoAnswered, onBack, onUnlinked }: { ro
     loadFiles();
   }, [loadFiles]);
 
+  // 捲動：第一次載入直接到底；在底部附近時跟著新訊息捲動；自己送出後一律捲到最底部
+  const forceUntil = useRef(0);
+  const firstScroll = useRef(true);
   useEffect(() => {
-    if (tab === "chat" && stick.current) bottom.current?.scrollIntoView({ behavior: "smooth", block: "end" });
+    const onScroll = () => {
+      if (Date.now() > forceUntil.current) stick.current = nearEnd();
+    };
+    window.addEventListener("scroll", onScroll, { passive: true });
+    return () => window.removeEventListener("scroll", onScroll);
+  }, []);
+  useEffect(() => {
+    if (tab !== "chat" || !msgs.length) return;
+    if (firstScroll.current || stick.current || Date.now() < forceUntil.current) scrollToEnd(!firstScroll.current);
+    firstScroll.current = false;
   }, [msgs.length, tab, composerH]);
 
   // 收件匣：這間房開著（通話中時不再顯示來電）
@@ -572,7 +616,10 @@ function RoomView({ room, autoAnswer, onAutoAnswered, onBack, onUnlinked }: { ro
 
   const post = useCallback(
     async (body: Record<string, unknown>) => {
+      // 自己送出：接下來幾秒內新訊息（含串流送回的這則）都捲到最底部
       stick.current = true;
+      forceUntil.current = Date.now() + 5000;
+      scrollToEnd();
       const r = await fetch(`/api/rooms/${room.id}/chat`, {
         method: "POST",
         headers: { "content-type": "application/json", "x-chat-token": tokenRef.current },
@@ -580,6 +627,8 @@ function RoomView({ room, autoAnswer, onAutoAnswered, onBack, onUnlinked }: { ro
       });
       const j = (await r.json().catch(() => ({}))) as { error?: string };
       if (!r.ok) throw new Error(j.error ?? "送出失敗");
+      forceUntil.current = Date.now() + 5000;
+      scrollToEnd();
     },
     [room.id],
   );
@@ -695,7 +744,6 @@ function RoomView({ room, autoAnswer, onAutoAnswered, onBack, onUnlinked }: { ro
               <WhaleHello className="size-48" />
             </div>
           )}
-          <div ref={bottom} />
         </div>
       ) : (
         <FilesTab files={files} nameOf={nameOfAddress} onOpen={(f) => setViewing({ key: f.key, name: f.name })} roomId={room.id} onError={fail} />
@@ -770,14 +818,16 @@ function Composer({
   const area = useRef<HTMLTextAreaElement>(null);
   const keyboard = useKeyboardInset();
 
-  // 回報高度給聊天室保留空間
+  // 回報高度給聊天室保留空間（含螢幕鍵盤遮住的高度，捲到底時最後一則才不會被擋住）
   useEffect(() => {
     const el = bar.current;
     if (!el) return;
-    const ro = new ResizeObserver(() => onHeight(el.offsetHeight));
+    const report = () => onHeight(el.offsetHeight + keyboard);
+    report();
+    const ro = new ResizeObserver(report);
     ro.observe(el);
     return () => ro.disconnect();
-  }, [onHeight]);
+  }, [onHeight, keyboard]);
 
   // 輸入框隨內容自動長高（上限由 CSS max-height 決定，超過時在框內捲動）
   useEffect(() => {

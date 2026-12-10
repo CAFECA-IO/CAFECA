@@ -43,7 +43,7 @@ function SettingsBody() {
 
       <Group title="智能代理">
         <Item href="/settings/agents" title="智能代理" desc="已連結的智能代理、權限與最近動作，可撤銷或封鎖" />
-        <Item href="/notices" title="通知" desc="智能代理送來的通知" />
+        <Item href="/notices" title="通知" desc="CAFECA 的系統通知：帳號、代稱、實名驗證等" />
         <Item href="/settings/borg" title="區塊鏈智能代理" desc="成為區塊鏈智能代理主人、撥 nanite、與自己的區塊鏈智能代理對話" />
       </Group>
 

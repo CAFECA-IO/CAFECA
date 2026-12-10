@@ -2,6 +2,7 @@ import "server-only";
 import { randomBytes } from "crypto";
 import { getAddress, type Address } from "viem";
 import { writeAudit } from "../audit";
+import { addSystemNotice } from "../system-notices";
 import { HttpError } from "../session";
 import { read, update, type BorgDrone, type BorgMessage, type Store } from "../store";
 import { borgPublic } from "./chain";
@@ -120,14 +121,6 @@ export async function conversations(account: string) {
     .sort((a, b) => (b.last?.at ?? 0) - (a.last?.at ?? 0));
 }
 
-/** drone 的警戒（列入「通知」） */
-export async function droneAlerts(account: string) {
-  const s = await read();
-  return Object.values(s.borgMessages ?? {})
-    .filter((m) => m.account === lower(account) && m.alert)
-    .sort((a, b) => b.at - a.at);
-}
-
 export async function unlinkDrone(drone: string, reason: string) {
   const d = await update((s) => {
     const r = s.borgDrones?.[lower(drone)];
@@ -139,6 +132,7 @@ export async function unlinkDrone(drone: string, reason: string) {
   if (d) {
     await addMessage({ drone: d.drone, account: d.account, from: "system", text: `已停止與這個區塊鏈智能代理對話：${reason}`, alert: true });
     await writeAudit({ who: "system", action: "borg.drone.unlink", drone: d.drone, account: d.account, reason });
+    await addSystemNotice(d.account, { title: "已停止與區塊鏈智能代理對話", body: `區塊鏈智能代理 ${getAddress(d.drone)}：${reason}`, url: "/settings/borg", importance: "important" }).catch(() => undefined);
   }
 }
 

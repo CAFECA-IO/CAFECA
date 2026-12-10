@@ -751,10 +751,10 @@ export async function notifyUser(agent: AiAgent, p: { user_id: string; title: st
 
 // ───────────────────────── 用戶收件匣 ─────────────────────────
 
-export async function myNotices(me: Address, limit = 50) {
+export async function myNotices(me: Address, limit = 50, agentId?: string) {
   const s = await read();
   const list = Object.values(s.aiAgentNotices ?? {})
-    .filter((n) => n.account === lower(me))
+    .filter((n) => n.account === lower(me) && (!agentId || n.agentId === agentId))
     .sort((x, y) => y.createdAt - x.createdAt);
   return {
     unread: list.filter((n) => !n.readAt).length,
@@ -774,12 +774,13 @@ export async function myNotices(me: Address, limit = 50) {
   };
 }
 
-export async function readNotices(me: Address, ids: string[] | "all") {
+export async function readNotices(me: Address, ids: string[] | "all", agentId?: string) {
   return update((s) => {
     const now = Date.now();
     let n = 0;
     for (const x of Object.values(s.aiAgentNotices ?? {})) {
       if (x.account !== lower(me) || x.readAt) continue;
+      if (agentId && x.agentId !== agentId) continue;
       if (ids === "all" || ids.includes(x.id)) {
         x.readAt = now;
         n++;
@@ -787,6 +788,31 @@ export async function readNotices(me: Address, ids: string[] | "all") {
     }
     return n;
   });
+}
+
+/** 聊天頁的智能代理清單：每個傳過通知的智能代理一列（最後一則、未讀數） */
+export async function agentThreads(me: Address) {
+  const s = await read();
+  const by = new Map<string, { last: AiAgentNotice; unread: number }>();
+  for (const n of Object.values(s.aiAgentNotices ?? {})) {
+    if (n.account !== lower(me)) continue;
+    const cur = by.get(n.agentId);
+    if (!cur) by.set(n.agentId, { last: n, unread: n.readAt ? 0 : 1 });
+    else {
+      if (n.createdAt > cur.last.createdAt) cur.last = n;
+      if (!n.readAt) cur.unread++;
+    }
+  }
+  return [...by.entries()]
+    .map(([id, t]) => {
+      const a = s.aiAgents?.[id];
+      return {
+        agent: a ? { id: a.id, name: a.name, company: entityName(s, a.entity) } : { id, name: "已刪除的智能代理", company: "" },
+        last: { title: t.last.title, at: t.last.createdAt },
+        unread: t.unread,
+      };
+    })
+    .sort((x, y) => y.last.at - x.last.at);
 }
 
 /** 帳號刪除時清掉這位用戶的 Agent 授權與通知 */

@@ -99,7 +99,7 @@ function ConnectBody() {
             <CheckIcon className="size-6" />
           </span>
           <div className="text-lg font-semibold">已連結「{agent.name}」</div>
-          <p className="text-sm text-ink-2">它的通知會出現在 CAFECA 的通知中，並標示 AI 與負責公司。你可以隨時在「設定 → 智能代理」撤銷或封鎖。</p>
+          <p className="text-sm text-ink-2">它的通知會出現在 CAFECA 的聊天中，與一般用戶分開列在「智能代理」，並標示 AI 與負責公司。你可以隨時在「設定 → 智能代理」撤銷或封鎖。</p>
           <div className="flex w-full gap-2 pt-2">
             {agent.homepage && (
               <a href={agent.homepage} className="flex-1" rel="noopener noreferrer">

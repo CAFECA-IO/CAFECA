@@ -61,8 +61,10 @@ type Ctx = {
   /** 使用者在來電畫面按下接聽：聊天頁開啟這間房並加入通話 */
   answer: { roomId: string; at: number } | null;
   clearAnswer: () => void;
-  /** AI Agent 通知的未讀數 */
+  /** 系統通知（小鈴鐺）的未讀數 */
   notices: number;
+  /** 聊天裡智能代理與區塊鏈智能代理的未讀數（計入「聊天」徽章） */
+  agentUnread: number;
   refreshNotices: () => void;
 };
 
@@ -76,6 +78,7 @@ const InboxCtx = createContext<Ctx>({
   answer: null,
   clearAnswer: () => {},
   notices: 0,
+  agentUnread: 0,
   refreshNotices: () => {},
 });
 
@@ -251,8 +254,9 @@ export function InboxProvider({ children }: { children: ReactNode }) {
 
   const setActive = useCallback((roomId: string | null, inCall: boolean) => setActiveState({ roomId, inCall }), []);
 
-  // AI Agent 通知：開啟時、回到前景時與每分鐘讀一次未讀數
+  // 系統通知（小鈴鐺）與聊天裡智能代理的未讀數：開啟時、回到前景時與每分鐘讀一次
   const [notices, setNotices] = useState(0);
+  const [agentUnread, setAgentUnread] = useState(0);
   const [noticeGen, setNoticeGen] = useState(0);
   const refreshNotices = useCallback(() => setNoticeGen((n) => n + 1), []);
   useEffect(() => {
@@ -260,9 +264,13 @@ export function InboxProvider({ children }: { children: ReactNode }) {
     let stop = false;
     const load = () => {
       if (document.visibilityState !== "visible") return;
-      api<{ unread: number }>("/api/agents/notices?limit=0")
+      api<{ unread: number }>("/api/notices?limit=0")
         .then((r) => !stop && setNotices(r.unread))
         .catch(() => undefined);
+      Promise.all([
+        api<{ unread: number }>("/api/agents/notices?threads=1").then((r) => r.unread, () => 0),
+        api<{ conversations: { unread: number }[] }>("/api/borg/conversations").then((r) => r.conversations.reduce((n, c) => n + c.unread, 0), () => 0),
+      ]).then(([a, b]) => !stop && setAgentUnread(a + b));
     };
     load();
     const t = setInterval(load, 60_000);
@@ -291,8 +299,8 @@ export function InboxProvider({ children }: { children: ReactNode }) {
   }, [unread, enabled, path]);
 
   const ctx = useMemo<Ctx>(
-    () => ({ linked, rooms: list, unread, refresh, markRead, setActive, answer, clearAnswer, notices: enabled ? notices : 0, refreshNotices }),
-    [linked, list, unread, refresh, markRead, setActive, answer, clearAnswer, enabled, notices, refreshNotices],
+    () => ({ linked, rooms: list, unread, refresh, markRead, setActive, answer, clearAnswer, notices: enabled ? notices : 0, agentUnread: enabled ? agentUnread : 0, refreshNotices }),
+    [linked, list, unread, refresh, markRead, setActive, answer, clearAnswer, enabled, notices, agentUnread, refreshNotices],
   );
 
   return (

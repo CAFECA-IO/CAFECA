@@ -4,6 +4,7 @@ import { getAddress, type Address } from "viem";
 import { writeAudit } from "./audit";
 import { env } from "./env";
 import { sendMail } from "./mail";
+import { addSystemNotice } from "./system-notices";
 import { HttpError } from "./session";
 import { read, update } from "./store";
 
@@ -109,8 +110,18 @@ export async function removeEmail(me: Address) {
   if (had) await writeAudit({ who: `user:${getAddress(me)}`, action: "email.remove", email: maskEmail(had) });
 }
 
-/** 寄通知給已驗證的 Email；沒有登記或寄送失敗時回傳原因（不丟錯，不影響主流程） */
-export async function notify(account: string, subject: string, text: string): Promise<{ sent: boolean; reason?: string }> {
+/**
+ * CAFECA 的系統通知：放進小鈴鐺，並寄到已驗證的 Email（有登記時）。
+ * 沒有登記或寄送失敗時回傳原因（不丟錯，不影響主流程）。
+ * bell: false 只寄 Email（例如帳號刪除後的最後通知，帳號已經不在了）。
+ */
+export async function notify(
+  account: string,
+  subject: string,
+  text: string,
+  opts: { bell?: boolean; url?: string; importance?: "normal" | "important" } = {},
+): Promise<{ sent: boolean; reason?: string }> {
+  if (opts.bell !== false) await addSystemNotice(account, { title: subject.replace(/^CAFECA\s*/, ""), body: text, url: opts.url, importance: opts.importance ?? "important" }).catch(() => undefined);
   const to = await verifiedEmailOf(account);
   if (!to) return { sent: false, reason: "no-email" };
   try {

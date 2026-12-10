@@ -51,7 +51,9 @@ export function AppShell({
   const router = useRouter();
   const path = usePathname();
   const toast = useToast();
-  const { unread } = useInbox();
+  const { unread: roomUnread, agentUnread } = useInbox();
+  // 「聊天」徽章：一般用戶的未讀＋智能代理的未讀
+  const unread = roomUnread + agentUnread;
   useAppTheme();
 
   useEffect(() => {

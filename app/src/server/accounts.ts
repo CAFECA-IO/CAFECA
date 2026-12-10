@@ -2,6 +2,7 @@ import "server-only";
 import { getAddress, type Address } from "viem";
 import { writeAudit } from "./audit";
 import { removeAgentData } from "./agents";
+import { removeSystemNotices } from "./system-notices";
 import { deleteDropHereAccount } from "./drophere";
 import { maskEmail, notify } from "./email";
 import { policy } from "./policy";
@@ -298,7 +299,7 @@ export async function deleteAccount(by: string, id: string, confirm: string, opt
 
   const removed = await update((s) => {
     const now = Date.now();
-    const n = { devices: 0, handles: 0, profile: 0, chatRooms: 0, tickets: 0, pairings: 0, chatKey: 0, agents: 0, borg: 0 };
+    const n = { devices: 0, handles: 0, profile: 0, chatRooms: 0, tickets: 0, pairings: 0, chatKey: 0, agents: 0, borg: 0, notices: 0 };
     const i = s.identities![k];
     i.closedAt = now;
     i.closedBy = by;
@@ -347,6 +348,8 @@ export async function deleteAccount(by: string, id: string, confirm: string, opt
     }
     // AI Agent 的授權與通知（Agent 之後查不到這位用戶）
     n.agents = removeAgentData(s, k);
+    // 系統通知（小鈴鐺）
+    n.notices = removeSystemNotices(s, k);
     // Borg drone（服務條款第六條之二第 7 項）：刪除對話、停止對話與主人合約的代為操作；鏈上的主人合約與憑證無法刪除
     for (const [id, m] of Object.entries(s.borgMessages ?? {}))
       if (m.account === k) {
@@ -385,6 +388,7 @@ export async function deleteAccount(by: string, id: string, confirm: string, opt
     k,
     "CAFECA 帳號已刪除",
     `你的 CAFECA 帳號（${handle ? `@${handle}，` : ""}${address}）${why}。\n\n如需繼續使用 CAFECA，請以新的 Passkey 重新建立數位身分。依隱私權告知需保存的紀錄（實名驗證、條款同意、資料調閱與稽核紀錄），會在帳號終止後保存 5 年。\n如有疑問，請來信 contact@cafeca.io。`,
+    { bell: false },
   );
   await update((s) => {
     delete s.emails?.[k];

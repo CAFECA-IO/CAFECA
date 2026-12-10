@@ -110,6 +110,8 @@ export type Store = {
   aiAgentConnections?: Record<string, AiAgentConnection>;
   /** Agent 送給用戶的通知（收件匣） */
   aiAgentNotices?: Record<string, AiAgentNotice>;
+  /** CAFECA 的系統通知（小鈴鐺）：帳號、代稱、實名驗證等由 CAFECA 發出的通知 */
+  systemNotices?: Record<string, SystemNotice>;
   /** OAuth 授權碼與 refresh token（只存 SHA-256） */
   aiAgentGrants?: Record<string, AiAgentGrant>;
   /** 用戶檢舉 Agent */
@@ -161,7 +163,7 @@ export type BorgMessage = {
   /** drone 已取走（owner 的訊息） */
   deliveredAt?: number;
   readAt?: number;
-  /** 需要主人處理的警戒（生存紅色、需要確認、停止對話），同時列入「通知」 */
+  /** 需要主人處理的警戒（生存紅色、需要確認、停止對話），在聊天的對話中醒目顯示 */
   alert?: boolean;
 };
 
@@ -308,6 +310,18 @@ export type IdentityRecord = {
   closedAt?: number;
   closedBy?: string;
   closedReason?: string;
+};
+
+export type SystemNotice = {
+  id: string;
+  account: string;
+  title: string;
+  body: string;
+  /** App 內的連結（相對路徑） */
+  url?: string;
+  importance: "normal" | "important";
+  createdAt: number;
+  readAt?: number;
 };
 
 export type IdentityKey = {

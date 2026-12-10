@@ -1,57 +1,27 @@
-import { myNotices, readNotices } from "@/server/agents";
-import { borgConfig } from "@/server/borg/config";
+import { agentThreads, myNotices, readNotices } from "@/server/agents";
 import { handle, requireSession } from "@/server/session";
 
 /**
- * AI Agent 的通知（收件匣）
- * GET → { unread, notices }
- * POST { ids: string[] | "all" } → 標為已讀
+ * 智能代理的通知（在聊天裡顯示，不進小鈴鐺）
+ * GET ?threads=1 → { unread, threads }：聊天頁的智能代理清單
+ * GET ?agent=&limit= → { unread, notices }：單一智能代理的對話
+ * POST { agent?, ids: string[] | "all" } → 標為已讀
  */
 export const GET = handle(async (req: Request) => {
   const me = await requireSession();
-  const raw = new URL(req.url).searchParams.get("limit");
-  const limit = raw === null ? 50 : Math.max(0, Math.round(Number(raw)) || 0);
-  const out = await myNotices(me, limit);
-  if ((await borgConfig()).enabled) {
-    // Borg drone 的警戒（生存紅色、需要確認、停止對話）也列在「通知」
-    const { droneAlerts } = await import("@/server/borg/drones");
-    const alerts = await droneAlerts(me);
-    out.unread += alerts.filter((a) => !a.readAt).length;
-    out.notices = [
-      ...out.notices,
-      ...alerts.map((a) => ({
-        id: a.id,
-        title: "區塊鏈智能代理需要你處理",
-        body: a.text,
-        url: null,
-        importance: "important" as const,
-        createdAt: a.at,
-        read: !!a.readAt,
-        agent: { id: `drone:${a.drone}`, name: `區塊鏈智能代理 ${a.drone.slice(0, 6)}…${a.drone.slice(-4)}`, company: "你自己的區塊鏈智能代理" },
-      })),
-    ]
-      .sort((x, y) => y.createdAt - x.createdAt)
-      .slice(0, Math.max(limit, 0));
+  const q = new URL(req.url).searchParams;
+  if (q.get("threads")) {
+    const threads = await agentThreads(me);
+    return Response.json({ unread: threads.reduce((n, t) => n + t.unread, 0), threads }, { headers: { "cache-control": "no-store" } });
   }
-  return Response.json(out, { headers: { "cache-control": "no-store" } });
+  const raw = q.get("limit");
+  const limit = raw === null ? 50 : Math.max(0, Math.round(Number(raw)) || 0);
+  return Response.json(await myNotices(me, limit, q.get("agent") ?? undefined), { headers: { "cache-control": "no-store" } });
 });
 
 export const POST = handle(async (req: Request) => {
   const me = await requireSession();
-  const b = (await req.json().catch(() => ({}))) as { ids?: string[] | "all" };
+  const b = (await req.json().catch(() => ({}))) as { ids?: string[] | "all"; agent?: string };
   const ids = b.ids === "all" ? "all" : Array.isArray(b.ids) ? b.ids.map(String) : [];
-  let n = await readNotices(me, ids);
-  if ((await borgConfig()).enabled) {
-    const { update } = await import("@/server/store");
-    n += await update((s) => {
-      let c = 0;
-      for (const m of Object.values(s.borgMessages ?? {}))
-        if (m.alert && !m.readAt && m.account === me.toLowerCase() && (ids === "all" || ids.includes(m.id))) {
-          m.readAt = Date.now();
-          c++;
-        }
-      return c;
-    });
-  }
-  return Response.json({ read: n });
+  return Response.json({ read: await readNotices(me, ids, typeof b.agent === "string" ? b.agent : undefined) });
 });

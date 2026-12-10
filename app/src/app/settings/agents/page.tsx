@@ -165,7 +165,7 @@ function Body() {
         </section>
       )}
 
-      <Link href="/notices" className="block text-center text-sm text-brand">查看智能代理的通知</Link>
+      <Link href="/chat" className="block text-center text-sm text-brand">在聊天查看智能代理的通知</Link>
     </>
   );
 }
