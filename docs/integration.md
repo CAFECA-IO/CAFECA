@@ -35,7 +35,7 @@ sequenceDiagram
     participant U as 使用者瀏覽器
     participant S as 你的後端
     participant W as CAFECA 錢包（cafeca.io）
-    participant C as Boltchain（公開 RPC）
+    participant C as BorgChain（公開 RPC）
 
     U->>S: 點「以 CAFECA 登入」，取得 nonce
     S-->>U: nonce（綁定瀏覽器 session）
@@ -56,7 +56,8 @@ CAFECA 伺服器**不參與驗證**：你的後端只需要讀公開鏈上資料
 
 不需要向 CAFECA 註冊、申請 client ID 或 API key。
 
-1. **讀取設定**：`GET https://cafeca.io/.well-known/cafeca-configuration`，取得錢包入口、chainId、公開 RPC 與合約位址（[格式](api/public.md#well-knowncafeca-configuration)）。官方 SDK 會自動讀取，不要把位址寫死。
+1. **讀取設定**：`GET https://cafeca.io/.well-known/cafeca-configuration`，取得錢包入口、chainId、公開 RPC 與合約位址（[格式](api/public.md#well-knowncafeca-configuration)）。官方 SDK 會自動讀取並定期更新，不要把位址或 chain ID 寫死。目前為 BorgChain 主網（chain ID 28222，原 Boltchain 測試網 8018 已停用）。
+   - **使用者的 `account` 跨鏈不變**：CAFECA 換鏈不會改變任何人的 `account`，以它作為主鍵即可，不需要關注 chain ID（見 [README「區塊鏈與網路」](../README.md#區塊鏈與網路)）。
 2. **網站資訊（選填）**：在 `https://<你的網域>/.well-known/cafeca-site.json` 放上 `{ "name": "Example Shop", "icon": "/icon.png" }`，並加上 `Access-Control-Allow-Origin: *`。錢包會標示為「網站自稱」，畫面永遠以網域為主。
 3. **取得 SDK**：
    - 前端：`<script src="https://cafeca.io/sdk/cafeca-connect.js"></script>`
@@ -160,7 +161,7 @@ app.post("/api/cafeca/login", async (req, res) => {
 
 `verify` 會檢查：
 
-- 網域、nonce、chainId 與有效時間；
+- 網域、nonce、有效時間，以及 chainId 是否等於設定檔目前公布的值（SDK 自動處理，換鏈時會重新讀取設定）；
 - `account.isValidSignature`（ERC-1271）；
 - 實名狀態，以及 KYC Credential 的簽章者、範圍與時效。
 
@@ -321,13 +322,14 @@ curl https://cafeca.io/api/rp/disclosures?id=<id> -H "Authorization: Bearer $CAF
 
 ---
 
-## 步驟 5（選用）：登入後請使用者簽署或付款
+## 步驟 5（選用）：登入後請使用者簽署
 
 登入時加上 `channel: true`，使用者同意後即可透過簽章通道請使用者：
 
 - 簽署文字（`signMessage`）
 - 簽署 EIP-712 結構（`signTypedData`）
-- 執行鏈上操作（`sendCalls`，例如付款）
+
+CAFECA 不提供付款與轉帳，代送鏈上交易（`sendCalls`）已停用。
 
 每一筆都由使用者在錢包確認，並必須附上說明（`description`）。
 

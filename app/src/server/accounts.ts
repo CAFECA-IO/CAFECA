@@ -298,7 +298,7 @@ export async function deleteAccount(by: string, id: string, confirm: string, opt
 
   const removed = await update((s) => {
     const now = Date.now();
-    const n = { devices: 0, handles: 0, profile: 0, chatRooms: 0, tickets: 0, pairings: 0, chatKey: 0, agents: 0 };
+    const n = { devices: 0, handles: 0, profile: 0, chatRooms: 0, tickets: 0, pairings: 0, chatKey: 0, agents: 0, borg: 0 };
     const i = s.identities![k];
     i.closedAt = now;
     i.closedBy = by;
@@ -347,6 +347,22 @@ export async function deleteAccount(by: string, id: string, confirm: string, opt
     }
     // AI Agent 的授權與通知（Agent 之後查不到這位用戶）
     n.agents = removeAgentData(s, k);
+    // Borg drone（服務條款第六條之二第 7 項）：刪除對話、停止對話與主人合約的代為操作；鏈上的主人合約與憑證無法刪除
+    for (const [id, m] of Object.entries(s.borgMessages ?? {}))
+      if (m.account === k) {
+        delete s.borgMessages![id];
+        n.borg++;
+      }
+    for (const d of Object.values(s.borgDrones ?? {}))
+      if (d.account === k && d.status !== "unlinked") {
+        d.status = "unlinked";
+        d.statusReason = "帳號已刪除";
+        n.borg++;
+      }
+    if (s.borgOwners?.[k]) {
+      delete s.borgOwners[k];
+      n.borg++;
+    }
     delete s.accountActivity?.[k];
     delete s.emailCodes?.[k];
     const del = s.accountDeletions![k];

@@ -1,10 +1,12 @@
 "use client";
 
+import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import { getAddress, isAddress, type Address } from "viem";
 import { api } from "@/lib/client";
 import { linkDropHere } from "@/lib/drophere-link";
 import { AppShell } from "@/components/app-shell";
+import { AgentAvatar, AiBadge } from "@/components/agent-ui";
 import { CallView, PhoneIcon, fmtDuration } from "@/components/call-view";
 import { MapThumb } from "@/components/map-thumb";
 import { NoticeBell } from "@/components/notice-bell";
@@ -283,6 +285,8 @@ function ChatBody({ room, setRoom }: { room: RoomItem | null; setRoom: (r: RoomI
         </button>
       )}
 
+      <DroneConversations />
+
       <Panel>
         {rooms === null ? (
           <div className="flex justify-center py-4"><Spinner className="size-5 text-brand" /></div>
@@ -328,6 +332,43 @@ function ChatBody({ room, setRoom }: { room: RoomItem | null; setRoom: (r: RoomI
         )}
       </Panel>
     </>
+  );
+}
+
+/** 與自己的 Borg drone 的對話（ADR-15；功能關閉或沒有 drone 時不顯示） */
+function DroneConversations() {
+  const [list, setList] = useState<{ drone: string; status: string; last: { text: string; at: number } | null; unread: number }[]>([]);
+  useEffect(() => {
+    let alive = true;
+    const load = () => api<{ conversations: typeof list }>("/api/borg/conversations").then((r) => alive && setList(r.conversations), () => undefined);
+    load();
+    const t = setInterval(load, 30_000);
+    return () => {
+      alive = false;
+      clearInterval(t);
+    };
+  }, []);
+  if (!list.length) return null;
+  return (
+    <Panel title="Borg drone">
+      <ul className="divide-y divide-line">
+        {list.map((c) => (
+          <li key={c.drone}>
+            <Link href={`/borg/${c.drone}`} className="flex items-center gap-3 py-2.5">
+              <AgentAvatar name="D" className="size-10" />
+              <span className="min-w-0 flex-1">
+                <span className="flex items-center gap-1.5 text-sm font-medium">
+                  <span className="font-mono">{short(c.drone, 6)}</span>
+                  <AiBadge />
+                </span>
+                <span className="block truncate text-xs text-ink-3">{c.last?.text ?? (c.status === "active" ? "還沒有訊息" : "等待 drone 上線")}</span>
+              </span>
+              {c.unread > 0 && <span className="grid h-5 min-w-5 place-items-center rounded-full bg-danger px-1.5 text-[11px] font-semibold text-white">{c.unread}</span>}
+            </Link>
+          </li>
+        ))}
+      </ul>
+    </Panel>
   );
 }
 

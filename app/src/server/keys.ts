@@ -38,6 +38,10 @@ type Backend = {
   kycSigner(slot: "current" | "next"): DigestSigner;
   disclosureSigner(): P256Signer | null;
   pairwiseMac(slot: "current" | "next"): Mac | null;
+  /** Borg 主人身分憑證的發行者金鑰（secp256k1，ADR-15） */
+  borgIssuer(): DigestSigner | null;
+  /** Borg 主人合約 salt 與工作階段金鑰的推導金鑰 */
+  borgMac(): Mac | null;
 };
 
 // ───────────────────────── local：金鑰在 .env.local ─────────────────────────
@@ -71,6 +75,8 @@ const local: Backend = {
   kycSigner: (slot) => localDigestSigner(slot === "next" ? "NEXT_KYC_SIGNER_KEY" : "KYC_SIGNER_KEY"),
   disclosureSigner: () => localP256("DISCLOSURE_SIGNING_KEY"),
   pairwiseMac: (slot) => localMac(slot === "next" ? "NEXT_KYC_PAIRWISE_KEY" : "KYC_PAIRWISE_KEY"),
+  borgIssuer: () => (process.env.BORG_ISSUER_KEY ? localDigestSigner("BORG_ISSUER_KEY") : null),
+  borgMac: () => localMac("BORG_SECRET"),
 };
 
 /** PKCS#11 HSM（KEY_BACKEND=pkcs11，見 keys-pkcs11.ts） */
@@ -78,6 +84,8 @@ const pkcs11: Backend = {
   kycSigner: (slot) => pkcs11DigestSigner(slot === "next" ? "PKCS11_NEXT_KYC_SIGNER_LABEL" : "PKCS11_KYC_SIGNER_LABEL"),
   disclosureSigner: () => pkcs11P256("PKCS11_DISCLOSURE_LABEL"),
   pairwiseMac: (slot) => pkcs11Mac(slot === "next" ? "PKCS11_NEXT_PAIRWISE_LABEL" : "PKCS11_PAIRWISE_LABEL"),
+  borgIssuer: () => (process.env.PKCS11_BORG_ISSUER_LABEL ? pkcs11DigestSigner("PKCS11_BORG_ISSUER_LABEL") : null),
+  borgMac: () => pkcs11Mac("PKCS11_BORG_MAC_LABEL"),
 };
 
 /** 新增 KMS／HSM 實作時在這裡註冊（例如 "aws-kms": awsKmsBackend） */
@@ -94,6 +102,8 @@ function backend(slot: "current" | "next" = "current"): Backend {
 export const kycSigner = (slot: "current" | "next" = "current") => backend(slot).kycSigner(slot);
 export const disclosureSigner = () => backend().disclosureSigner();
 export const pairwiseMac = (slot: "current" | "next" = "current") => backend(slot).pairwiseMac(slot);
+export const borgIssuer = () => backend().borgIssuer();
+export const borgMac = () => backend().borgMac();
 export const backendName = (slot: "current" | "next" = "current") => (slot === "next" ? process.env.KEY_BACKEND_NEXT : undefined) ?? process.env.KEY_BACKEND ?? "local";
 
 /** EIP-712 簽章（KycCredential）：先算 digest，再交給簽章者 */

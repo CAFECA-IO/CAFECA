@@ -122,11 +122,17 @@ function Body() {
                 )}
               </div>
             </div>
-            {n.agent && (
-              <div className="mt-2 flex justify-end gap-3 text-xs text-ink-3">
-                <Link href="/settings/agents" className="hover:text-ink-2">管理</Link>
-                <button onClick={() => report(n)} className="hover:text-danger">檢舉</button>
+            {n.agent?.id.startsWith("drone:") ? (
+              <div className="mt-2 flex justify-end text-xs">
+                <Link href={`/borg/${n.agent.id.slice(6)}`} className="text-brand">開啟 drone 對話</Link>
               </div>
+            ) : (
+              n.agent && (
+                <div className="mt-2 flex justify-end gap-3 text-xs text-ink-3">
+                  <Link href="/settings/agents" className="hover:text-ink-2">管理</Link>
+                  <button onClick={() => report(n)} className="hover:text-danger">檢舉</button>
+                </div>
+              )
             )}
           </li>
         ))}

@@ -1,0 +1,212 @@
+import "server-only";
+import { randomBytes } from "crypto";
+import { getAddress, type Address } from "viem";
+import { writeAudit } from "../audit";
+import { HttpError } from "../session";
+import { read, update, type BorgDrone, type BorgMessage, type Store } from "../store";
+import { borgPublic } from "./chain";
+import { requireBorg } from "./config";
+
+/**
+ * 主人與自己的 drone 對話（ADR-15）。CAFECA 不連到 drone：
+ * - 主人送出的訊息存在 CAFECA，等 drone 以 drone.key 簽章、定期來取（cafeca_inbox，可長輪詢）；
+ * - drone 以 cafeca_reply 回覆，或以 kind=alert 送出需要主人處理的警戒（同時列入「通知」）；
+ * - CAFECA 在 drone 每次來取時確認它在 BorgChain 上的主人仍是這位會員的主人合約。
+ */
+
+const lower = (a: string) => a.toLowerCase();
+const MIN = 60_000;
+const HOUR = 3600_000;
+const DAY = 24 * HOUR;
+export const QUOTA = { perMinute: 10, perDay: 200, maxLen: 4000, alertsPerHour: 2, repliesPerMinute: 20 };
+
+const ACCOUNT_OF_ABI = [
+  {
+    type: "function",
+    name: "accountOf",
+    stateMutability: "view",
+    inputs: [{ name: "account", type: "address" }],
+    outputs: [
+      { type: "uint8" }, { type: "uint8" }, { type: "uint64" }, { type: "address" }, { type: "address" },
+      { type: "uint64" }, { type: "uint256" }, { type: "uint256" }, { type: "bytes32" }, { type: "uint64" },
+    ],
+  },
+] as const;
+
+/** drone 在鏈上的主人（讀不到時丟出錯誤） */
+export async function chainOwnerOf(drone: string): Promise<Address | null> {
+  const cfg = requireBorg();
+  const r = await borgPublic().readContract({ address: cfg.protocol, abi: ACCOUNT_OF_ABI, functionName: "accountOf", args: [drone as Address] });
+  const owner = r[3];
+  return owner && owner !== "0x0000000000000000000000000000000000000000" ? owner : null;
+}
+
+const g = globalThis as unknown as { cafecaDroneOwnerCache?: Map<string, { owner: string | null; at: number }> };
+/** 鏈上主人（快取 5 分鐘，drone 的長輪詢不必每次讀鏈） */
+async function cachedChainOwner(drone: string) {
+  g.cafecaDroneOwnerCache ??= new Map();
+  const c = g.cafecaDroneOwnerCache.get(drone);
+  if (c && c.at > Date.now() - 5 * MIN) return c.owner;
+  const owner = await chainOwnerOf(drone);
+  g.cafecaDroneOwnerCache.set(drone, { owner: owner ? lower(owner) : null, at: Date.now() });
+  return owner ? lower(owner) : null;
+}
+
+function myDrone(s: Store, account: string, drone: string): BorgDrone {
+  const d = s.borgDrones?.[lower(drone)];
+  if (!d || d.account !== lower(account) || d.status === "unlinked") throw new HttpError(404, "找不到這個 drone");
+  return d;
+}
+
+export async function addMessage(m: Omit<BorgMessage, "id" | "at" | "seq"> & { at?: number }) {
+  const id = "bm_" + randomBytes(9).toString("base64url");
+  const seq = await update((s) => {
+    s.borgMessages ??= {};
+    const d = s.borgDrones?.[m.drone];
+    const n = (d?.nextSeq ?? 1);
+    if (d) d.nextSeq = n + 1;
+    s.borgMessages[id] = { ...m, id, seq: n, at: m.at ?? Date.now() };
+    return n;
+  });
+  return { id, seq };
+}
+
+// ───────────────────────── 主人（CAFECA 畫面） ─────────────────────────
+
+export async function sendToDrone(account: string, droneInput: string, text: string) {
+  requireBorg();
+  const body = text.trim();
+  if (!body) throw new HttpError(400, "訊息不能空白");
+  if ([...body].length > QUOTA.maxLen) throw new HttpError(400, `每則最多 ${QUOTA.maxLen} 字`);
+  const s0 = await read();
+  const d = myDrone(s0, account, lower(droneInput));
+  const mine = Object.values(s0.borgMessages ?? {}).filter((m) => m.drone === d.drone && m.from === "owner");
+  if (mine.filter((m) => m.at > Date.now() - MIN).length >= QUOTA.perMinute) throw new HttpError(429, `每分鐘最多 ${QUOTA.perMinute} 則`);
+  if (mine.filter((m) => m.at > Date.now() - DAY).length >= QUOTA.perDay) throw new HttpError(429, `每天最多 ${QUOTA.perDay} 則`);
+  return addMessage({ drone: d.drone, account: d.account, from: "owner", text: body, readAt: Date.now() });
+}
+
+export async function messagesOf(account: string, droneInput: string, after = 0) {
+  const s = await read();
+  const d = myDrone(s, account, lower(droneInput));
+  const list = Object.values(s.borgMessages ?? {})
+    .filter((m) => m.drone === d.drone && m.at > after)
+    .sort((a, b) => a.seq - b.seq)
+    .slice(-300);
+  return {
+    drone: getAddress(d.drone),
+    status: d.status,
+    lastSeenAt: d.lastSeenAt ?? null,
+    messages: list.map((m) => ({ id: m.id, from: m.from, text: m.text, at: m.at, alert: !!m.alert, delivered: !!m.deliveredAt, replyTo: m.replyTo ?? null })),
+  };
+}
+
+export async function markRead(account: string, droneInput: string) {
+  await update((s) => {
+    for (const m of Object.values(s.borgMessages ?? {})) if (m.account === lower(account) && m.drone === lower(droneInput) && !m.readAt) m.readAt = Date.now();
+  });
+}
+
+/** 對話清單（聊天頁）：每個 drone 的最後一則與未讀數 */
+export async function conversations(account: string) {
+  const s = await read();
+  const msgs = Object.values(s.borgMessages ?? {}).filter((m) => m.account === lower(account));
+  return Object.values(s.borgDrones ?? {})
+    .filter((d) => d.account === lower(account) && d.status !== "unlinked")
+    .map((d) => {
+      const mine = msgs.filter((m) => m.drone === d.drone).sort((a, b) => b.seq - a.seq);
+      return { drone: getAddress(d.drone), status: d.status, lastSeenAt: d.lastSeenAt ?? null, last: mine[0] ? { text: mine[0].text, from: mine[0].from, at: mine[0].at } : null, unread: mine.filter((m) => !m.readAt).length };
+    })
+    .sort((a, b) => (b.last?.at ?? 0) - (a.last?.at ?? 0));
+}
+
+/** drone 的警戒（列入「通知」） */
+export async function droneAlerts(account: string) {
+  const s = await read();
+  return Object.values(s.borgMessages ?? {})
+    .filter((m) => m.account === lower(account) && m.alert)
+    .sort((a, b) => b.at - a.at);
+}
+
+export async function unlinkDrone(drone: string, reason: string) {
+  const d = await update((s) => {
+    const r = s.borgDrones?.[lower(drone)];
+    if (!r || r.status === "unlinked") return null;
+    r.status = "unlinked";
+    r.statusReason = reason;
+    return { ...r };
+  });
+  if (d) {
+    await addMessage({ drone: d.drone, account: d.account, from: "system", text: `已停止與這個 drone 對話：${reason}`, alert: true });
+    await writeAudit({ who: "system", action: "borg.drone.unlink", drone: d.drone, account: d.account, reason });
+  }
+}
+
+// ───────────────────────── drone（以 drone.key 簽章呼叫） ─────────────────────────
+
+/** 確認是 CAFECA 簽發過主人身分憑證、而且鏈上主人仍是該會員主人合約的 drone */
+async function droneRecord(drone: Address): Promise<BorgDrone> {
+  requireBorg();
+  const s = await read();
+  const d = s.borgDrones?.[lower(drone)];
+  if (!d || d.status === "unlinked") throw new HttpError(403, "這個 drone 沒有在 CAFECA 登記主人，或已停止對話");
+  const owner = await cachedChainOwner(lower(drone)).catch(() => undefined);
+  if (owner === undefined) throw new HttpError(503, "暫時無法讀取 BorgChain，請稍後再試");
+  if (owner !== lower(d.owner)) throw new HttpError(403, "這個 drone 在 BorgChain 上的主人不是 CAFECA 會員的主人合約（請先以 CAFECA 簽發的憑證登記）");
+  if (d.status === "issued" || !d.lastSeenAt || d.lastSeenAt < Date.now() - MIN) {
+    const first = d.status === "issued";
+    await update((st) => {
+      const x = st.borgDrones![lower(drone)];
+      x.status = "active";
+      x.registeredAt ??= Date.now();
+      x.lastSeenAt = Date.now();
+    });
+    if (first) {
+      await addMessage({ drone: d.drone, account: d.account, from: "system", text: "drone 已上線，可以開始對話" });
+      await writeAudit({ who: `drone:${d.drone}`, action: "borg.drone.online", account: d.account });
+    }
+  }
+  return d;
+}
+
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+/** cafeca_inbox：主人送給 drone、seq 大於 since 的訊息；wait 秒內沒有新訊息就等（最多 25 秒） */
+export async function droneInbox(drone: Address, since = 0, wait = 0, limit = 50) {
+  const d = await droneRecord(drone);
+  const until = Date.now() + Math.min(Math.max(wait, 0), 25) * 1000;
+  for (;;) {
+    const s = await read();
+    const list = Object.values(s.borgMessages ?? {})
+      .filter((m) => m.drone === d.drone && m.from === "owner" && m.seq > since)
+      .sort((a, b) => a.seq - b.seq)
+      .slice(0, Math.min(Math.max(limit, 1), 200));
+    if (list.length || Date.now() >= until) {
+      if (list.length) {
+        const ids = new Set(list.map((m) => m.id));
+        await update((st) => {
+          for (const m of Object.values(st.borgMessages ?? {})) if (ids.has(m.id)) m.deliveredAt ??= Date.now();
+        });
+      }
+      const next = list.length ? list[list.length - 1].seq : since;
+      return { messages: list.map((m) => ({ id: m.id, seq: m.seq, text: m.text, at: m.at })), next };
+    }
+    await sleep(1000);
+  }
+}
+
+/** cafeca_reply：drone 的回覆（kind=reply）或需要主人處理的警戒（kind=alert） */
+export async function droneReply(drone: Address, p: { text?: unknown; kind?: unknown; reply_to?: unknown }) {
+  const d = await droneRecord(drone);
+  const text = typeof p.text === "string" ? p.text.trim() : "";
+  if (!text) throw new HttpError(400, "text 不能空白");
+  if ([...text].length > QUOTA.maxLen) throw new HttpError(400, `text 最多 ${QUOTA.maxLen} 字`);
+  const alert = p.kind === "alert";
+  if (p.kind !== undefined && p.kind !== "reply" && p.kind !== "alert") throw new HttpError(400, "kind 只能是 reply 或 alert");
+  const s = await read();
+  const mine = Object.values(s.borgMessages ?? {}).filter((m) => m.drone === d.drone && m.from === "drone");
+  if (alert && mine.filter((m) => m.alert && m.at > Date.now() - HOUR).length >= QUOTA.alertsPerHour) throw new HttpError(429, `警戒每小時最多 ${QUOTA.alertsPerHour} 則`);
+  if (mine.filter((m) => m.at > Date.now() - MIN).length >= QUOTA.repliesPerMinute) throw new HttpError(429, `每分鐘最多 ${QUOTA.repliesPerMinute} 則`);
+  const replyTo = typeof p.reply_to === "string" && s.borgMessages?.[p.reply_to]?.drone === d.drone ? p.reply_to : undefined;
+  return addMessage({ drone: d.drone, account: d.account, from: "drone", text, alert: alert || undefined, replyTo });
+}

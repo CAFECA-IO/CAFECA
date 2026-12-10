@@ -1,14 +1,43 @@
 # CAFECA 數位身分錢包
 
-以 Boltchain 為基礎的數位身分證與錢包：在裝置上建立的 FIDO2 金鑰就是身分根（不需要任何第三方帳號），ERC-4337＋ERC-7579 模組化帳戶，以 Passkey 與 CAFECA 卡（指紋＋螢幕）操作，整合聊天、視訊通話與檔案分享（DropHere CAFECA Room）、支付、AI 子錢包與 Payment Protocol 支出通道，並讓任何網站免註冊使用「Sign in with CAFECA」。
+以 FIDO2 金鑰為根的數位身分證：在裝置上建立的 FIDO2 金鑰就是身分根（不需要任何第三方帳號），以 Passkey 與 CAFECA 卡（指紋＋螢幕）操作，整合加密聊天、票券、實名驗證，並讓任何網站免註冊使用「Sign in with CAFECA」。身分登記在 CAFECA 資料庫，區塊鏈（目前為 BorgChain 主網）只承載證明與鏈上帳戶；換鏈不會改變任何人的身分。
 
 | 目錄 | 內容 |
 | --- | --- |
 | [`contracts/`](contracts) | Solidity 合約（Foundry）：帳戶、工廠、Keyring／Recovery／Channel 模組、Paymaster、登記合約 |
-| [`app/`](app) | Next.js 16 原型：錢包、卡片、AI 代理、聊天、安全與恢復，部署於 Boltchain 測試網 |
+| [`app/`](app) | Next.js 16 原型：身分證、票券、聊天、實體卡、安全與恢復，部署於 BorgChain 主網 |
 | [`docs/`](docs) | 文件：[第三方串接指南](docs/integration.md)（授權、用戶資訊、KYC 資料）、[API 說明](docs/README.md) |
 
 快速開始請見各目錄的 README。
+
+## 區塊鏈與網路
+
+CAFECA 已從 Boltchain 測試網遷移到 **BorgChain 主網**，chain ID 也隨之改變：
+
+| 項目 | 目前（BorgChain 主網） | 舊（Boltchain 測試網，已停用） |
+| --- | --- | --- |
+| chain ID | **28222** | 8018 |
+| JSON-RPC | `https://borg-rpc.caloud.tw` | `https://boltchain.cafeca.io` |
+| 區塊鏈瀏覽器 | `https://borg-explorer.caloud.tw` | `https://boltchain.cafeca.io` |
+| 原生幣 | nanite（18 位小數） | BOLT |
+| 第三方驗證用的唯讀 RPC | `https://cafeca.io/api/rpc` | — |
+
+目前的鏈、RPC 與合約位址一律以 `https://cafeca.io/.well-known/cafeca-configuration` 公布的內容為準。
+
+### `account` 是跨鏈不變的身分
+
+使用者的 **`account`（身分地址）不會因為換鏈而改變**：
+
+- 新身分的地址由使用者的根金鑰與確定性部署（CREATE3）的工廠決定，每條鏈都相同。
+- Boltchain 時期建立的身分沿用原本的地址，遷移後仍是同一個 `account`。
+- 換裝置、換 Passkey、以實體卡或平台備援恢復，也都不會改變 `account`。
+
+**第三方服務驗證身分時不需要關注 chain ID**：
+
+- 以 `account` 作為使用者在你網站上的主鍵，**不要**把 chain ID 一起存進主鍵，也不要寫死 chain ID。
+- 官方 SDK（`createCafecaVerifier`）會從 `/.well-known/cafeca-configuration` 取得目前的 chain ID 與 RPC；CAFECA 換鏈後，SDK 偵測到登入回應的 chain ID 與快取的設定不同時會自動重新讀取設定，你的程式不需要修改。
+- 登入簽章（EIP-712）的 domain 內含 chain ID，這只是簽章格式的一部分；驗證時使用設定檔公布的值即可，與使用者是誰無關。
+- 自行實作驗證（第 4 節）時，請在驗證前讀取設定檔（或至少每小時更新一次），用其中的 `chain.id` 與 `chain.rpc`，不要寫死。
 
 ## 系統原理
 
@@ -37,7 +66,7 @@
 3. 錢包只把結果送回同一個網域：popup 用 `postMessage` 並指定 targetOrigin，另外兩種方式則要求 `redirectUri`／`responseUri` 必須與網域同源。
 4. 你的後端用公開 RPC 呼叫使用者身分合約的 `isValidSignature`（ERC-1271）。回傳 `0x1626ba7e` 就代表這個人確實控制該 CAFECA 身分。
 
-使用者的**身分合約地址（`account`）就是他在你網站上的唯一 ID**，換裝置、換 Passkey、以實體卡或備援金鑰恢復之後都不會變。
+使用者的**身分地址（`account`）就是他在你網站上的唯一 ID**，換裝置、換 Passkey、以實體卡或備援金鑰恢復，以及 CAFECA 換鏈之後都不會變（見「區塊鏈與網路」）。
 
 仿冒網站拿到的簽章綁定的是仿冒網站自己的網域，拿到你的網站用會驗證失敗。
 
@@ -92,7 +121,7 @@ app.post("/api/cafeca/login", async (req, res) => {
   if (!saved || saved.exp < Date.now()) return res.status(400).json({ error: "nonce 已過期" });
   try {
     const user = await cafeca.verify(req.body, { domain: DOMAIN, nonce: saved.nonce });
-    // user.account：身分合約地址（唯一 ID）
+    // user.account：身分地址（唯一 ID，跨鏈不變；主鍵不要包含 chain ID）
     // user.claims.kyc_level：鏈上有效實名等級（0 未實名、2 已通過證件＋臉部驗證；撤銷、暫停、過期都是 0）
     // user.claims.kyc：IdentityRegistry v2 的完整狀態（主體類型、狀態、簽章者等級…，見第 9 節）
     // user.claims.handle：CAFECA 代稱（由錢包查詢確認；handleVerified=false 時只能拿來顯示）
@@ -106,9 +135,9 @@ app.post("/api/cafeca/login", async (req, res) => {
 });
 ```
 
-`createCafecaVerifier` 第一次呼叫時會讀取 `https://<錢包網域>/.well-known/cafeca-configuration`，取得 chainId、RPC 與合約位址。
+`createCafecaVerifier` 第一次呼叫時會讀取 `https://<錢包網域>/.well-known/cafeca-configuration`，取得 chainId、RPC 與合約位址；之後每小時更新一次，登入回應的 chainId 與快取不同時也會立即重新讀取，所以 CAFECA 換鏈時不需要修改或重新啟動你的服務。
 
-- 如果不想依賴這個設定檔，可以用 `config` 參數把設定寫死在程式裡。
+- 如果不想依賴這個設定檔，可以用 `config` 參數把設定寫死在程式裡；但這樣 CAFECA 換鏈後你必須自行更新設定，否則登入驗證會失敗（使用者的 `account` 不受影響）。
 - `rpcUrl` 可以改用你自己的節點。
 - 設定 `resolveHandle: false`，就不會向錢包查詢代稱。
 
@@ -149,8 +178,8 @@ app.post("/api/cafeca/login", async (req, res) => {
 ```json
 {
   "v": 1, "type": "cafeca:auth",
-  "account": "0x…身分合約",
-  "chainId": 8018,
+  "account": "0x…身分地址（跨鏈不變）",
+  "chainId": 28222,
   "message": { "domain": "…", "uri": "…", "nonce": "…", "issuedAt": 0, "expiresAt": 0, "statement": "…", "claims": "handle,kyc_level", "channel": "" },
   "signature": "0x…",
   "claims": { "handle": "…" },
@@ -175,7 +204,7 @@ SignIn  = (string domain, string uri, string nonce, uint256 issuedAt, uint256 ex
 
 **驗證步驟**：
 
-1. 確認 `message.domain` 與你的 origin **完全相同**，`message.nonce` 是你發出且未使用過的，`chainId` 正確，現在時間早於 `expiresAt`。
+1. 確認 `message.domain` 與你的 origin **完全相同**，`message.nonce` 是你發出且未使用過的，`chainId` 等於設定檔目前公布的 `chain.id`（從設定檔讀取，不要寫死），現在時間早於 `expiresAt`。
 2. 計算 `hash = hashTypedData(domain, SignIn, message)`。
 3. 以 `eth_call` 呼叫 `account.isValidSignature(hash, signature)`，結果必須等於 `0x1626ba7e`。
 4. 若 `claims` 含 `kyc_level`：呼叫 `identityRegistry.statusOf(account)`（IdentityRegistry v2，見第 9 節），以 `effectiveLevel` 為等級；正式實名還要求 `signerClass == PRODUCTION`。舊部署沒有 v2 時才讀 `attestation.levelOf(account)`。
@@ -184,7 +213,7 @@ SignIn  = (string domain, string uri, string nonce, uint256 issuedAt, uint256 ex
 7. 若 `message.channel` 不是空字串：確認其中的網站公鑰是你自己產生的（`verify(…, { channelPub })`），到期時間不超過登入時間加 30 天。
 8. 若 `claims` 含 `legal_name`、`doc_type`、`nationality`、`pairwise_id` 其中之一：依第 9 節驗證 `credential`。使用者同意但錢包沒有資料時，回應裡不會有對應欄位。
 
-合約位址見 `/.well-known/cafeca-configuration` 的 `contracts`。
+合約位址與目前的 chain ID、RPC 見 `/.well-known/cafeca-configuration` 的 `contracts` 與 `chain`。
 
 ### 5. CAFECA 簽章編碼規格
 
@@ -328,13 +357,12 @@ export function decodeCafecaSignature(signature: Hex) {
 - **TODO：合約層的 ERC-7739 防重放封裝尚未實作。** 目前「登入簽章無法挪用到其他用途」是靠錢包端限制來保證，上線前會補上合約層保護。
 - **登入後的 session 由你的網站自行管理。** CAFECA 不發 access token，也無法替使用者撤銷你網站的 session；使用者在 CAFECA 的「安全 → 以 CAFECA 登入的網站」只看得到本機紀錄。
 
-### 8. 簽章通道：登入後請使用者簽署或付款
+### 8. 簽章通道：登入後請使用者簽署
 
 登入時加上 `channel: true`，使用者同意後，網站之後可以透過通道請使用者：
 
 - 簽署文字訊息（`signMessage`）
 - 簽署 EIP-712 結構（`signTypedData`）
-- 執行鏈上操作（`sendCalls`）：例如付款，gas 由平台贊助
 
 通道**不是授權**：每一筆都會在 CAFECA 錢包顯示你提供的說明，以及錢包自己解析的實際內容，由使用者確認後才簽署。網站無法在使用者不知情的情況下簽出任何東西。
 
@@ -348,18 +376,16 @@ localStorage.setItem("cafeca.channel", ch.id);   // 之後以 cafeca.restoreChan
 // 每一筆都必須附上說明（description），沒有說明的請求錢包會直接拒絕
 const { signature } = await ch.signMessage("我同意會員條款 v3", { title: "同意會員條款", detail: "不會產生任何費用" });
 
-const { txHash, success } = await ch.sendCalls(
-  [{ to: TWDC, data: transferCalldata }],
-  { title: "付款 12 TWDC", detail: "訂單 A1024：耶加雪菲 200g" },
-  { transport: "relay", onPending: ({ link }) => showQr(link) }, // 跨裝置：送到使用者手機上的 CAFECA
-);
+const { signature: sig2 } = await ch.signTypedData(orderTypedData, { title: "確認訂單 A1024", detail: "耶加雪菲 200g" }, {
+  transport: "relay", onPending: ({ link }) => showQr(link), // 跨裝置：送到使用者手機上的 CAFECA
+});
 ```
 
 | 項目 | 說明 |
 | --- | --- |
 | `description` | **必填**：`title`（≤ 60 字）＋ `detail`（≤ 500 字，選填）。錢包標示為「網站說明」，並在下方列出錢包自己解析的實際內容供使用者核對，所以請寫得和實際內容一致 |
 | `transport` | `popup`（預設，同一台裝置，必須在點擊事件中呼叫）或 `relay`（CAFECA 中繼信箱，使用者在手機開啟 CAFECA 時會看到提示；`onPending` 會拿到可做成 QR 的連結） |
-| 回傳 | `signMessage`／`signTypedData` → `{ signature }`；`sendCalls` → `{ txHash, success }` |
+| 回傳 | `signMessage`／`signTypedData` → `{ signature }`。CAFECA 不提供付款與轉帳，`sendCalls`（代送鏈上交易）已停用，錢包會以 `invalid_request` 拒絕 |
 | 錯誤 `code` | `rejected`（使用者拒絕）、`invalid_request`（缺少說明、內容不合規或被防護封鎖）、`channel_closed`（使用者已關閉或過期）、`closed`、`timeout`、`popup_blocked` |
 
 後端驗證通道簽章：
@@ -374,8 +400,8 @@ EIP-712 的數值請使用 `number` 或十進位字串，不要傳 `bigint`（�
 **錢包端防護**（網站無法關閉）：
 
 - 拒絕 EIP-712 網域為 `CAFECA Sign-In`、`ERC4337`，或 `verifyingContract` 為使用者帳戶、EntryPoint、CAFECA 系統合約的訊息，避免借通道偽造登入或帳戶操作。
-- `sendCalls` 不可呼叫使用者帳戶本身與 CAFECA 模組（金鑰、恢復、支出通道、裝置目錄）。錢包只接受鏈上解析為轉帳、授權或一般合約呼叫的操作；額度與實體卡確認規則和使用者自己操作時相同。
-- 授權（Permit、approve）、無法解讀的合約呼叫、轉出 BOLT 會顯示紅色警示。
+- 不接受 `sendCalls`：CAFECA 不再替網站送出鏈上交易。
+- 簽署內容若是授權（Permit、approve）會顯示紅色警示。
 - 每個請求 id 只處理一次，有效時間最長 10 分鐘；中繼信箱每個通道最多 5 筆待處理。
 
 **加密與中繼**：請求與回應都以 ECDH(網站金鑰, 錢包金鑰) → HKDF-SHA256 → AES-256-GCM 加密。
@@ -514,7 +540,7 @@ npm run dev            # CAFECA 錢包：http://localhost:10002
 npm run demo:signin    # 範例第三方網站「咖啡豆小舖」：http://localhost:10003
 ```
 
-範例（[`app/examples/signin-demo/server.ts`](app/examples/signin-demo/server.ts)）示範了彈出視窗、整頁導向與跨裝置 QR code 三種登入方式、nonce 管理與 `cafeca-site.json`，以及登入後透過簽章通道簽署會員條款、EIP-712 訂單與付款 12 TWDC（彈出視窗與中繼兩種傳遞方式）。
+範例（[`app/examples/signin-demo/server.ts`](app/examples/signin-demo/server.ts)）示範了彈出視窗、整頁導向與跨裝置 QR code 三種登入方式、nonce 管理與 `cafeca-site.json`，以及登入後透過簽章通道簽署會員條款與 EIP-712 訂單（彈出視窗與中繼兩種傳遞方式）。
 
 可用的環境變數：
 
@@ -525,4 +551,4 @@ npm run demo:signin    # 範例第三方網站「咖啡豆小舖」：http://loc
 錢包端的 `/.well-known/cafeca-configuration`：
 
 - 對外網址：`PUBLIC_ORIGIN`（例：`https://cafeca.io`）。沒有設定時依反向代理的 `X-Forwarded-Host`／`X-Forwarded-Proto` 推算；部署在代理後方請務必設定，否則可能公布成 `http://localhost:10002`。
-- 公開 RPC：`PUBLIC_RPC_URL`。沒有設定時公布錢包自己的唯讀 RPC 代理 `<PUBLIC_ORIGIN>/api/rpc`（只允許 `eth_call`、`eth_getLogs` 等讀取方法，開放 CORS）。`https://boltchain.cafeca.io` 是區塊鏈瀏覽器，不是 RPC。
+- 公開 RPC：`PUBLIC_RPC_URL`。沒有設定時公布錢包自己的唯讀 RPC 代理 `<PUBLIC_ORIGIN>/api/rpc`（只允許 `eth_call`、`eth_getLogs` 等讀取方法，開放 CORS）。`https://borg-explorer.caloud.tw` 是區塊鏈瀏覽器，不是 RPC。

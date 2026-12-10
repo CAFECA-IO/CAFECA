@@ -114,6 +114,70 @@ export type Store = {
   aiAgentGrants?: Record<string, AiAgentGrant>;
   /** 用戶檢舉 Agent */
   aiAgentReports?: { agentId: string; account: string; reason: string; at: number }[];
+  /** Borg drone 的主人合約（ADR-15，server/borg）：帳戶（小寫）→ 主人合約 */
+  borgOwners?: Record<string, BorgOwner>;
+  /** CAFECA 簽發過主人身分憑證的 drone：drone 地址（小寫）→ 紀錄 */
+  borgDrones?: Record<string, BorgDrone>;
+  /** 代送紀錄（每位會員每日上限） */
+  borgRelays?: { account: string; kind: "deploy" | "execute"; tx: string; at: number }[];
+  /** 主人與 drone 的對話（存在 CAFECA）：id → 訊息 */
+  borgMessages?: Record<string, BorgMessage>;
+};
+
+export type BorgMessage = {
+  id: string;
+  drone: string;
+  account: string;
+  /** 同一個 drone 的對話內遞增 */
+  seq: number;
+  /** owner＝會員送出；drone＝drone 的回覆；system＝CAFECA 的狀態訊息 */
+  from: "owner" | "drone" | "system";
+  text: string;
+  /** drone 回覆的是哪一則 */
+  replyTo?: string;
+  at: number;
+  /** drone 已取走（owner 的訊息） */
+  deliveredAt?: number;
+  readAt?: number;
+  /** 需要主人處理的警戒（生存紅色、需要確認、停止對話），同時列入「通知」 */
+  alert?: boolean;
+};
+
+export type BorgOwner = {
+  account: string;
+  /** 主人合約地址（CREATE2 預先算出，部署前就確定） */
+  owner: string;
+  /** CREATE2 salt（由伺服器金鑰從 identityId 推導） */
+  salt: string;
+  /** 主人合約的根 Passkey */
+  keyId: string;
+  qx: string;
+  qy: string;
+  rpIdHash: string;
+  factory: string;
+  chainId: number;
+  createdAt: number;
+  deployedAt?: number;
+  deployTx?: string;
+};
+
+export type BorgDrone = {
+  drone: string;
+  account: string;
+  owner: string;
+  nullifier: string;
+  issuedAt: number;
+  /** drone 第一次以 drone.key 來取訊息（鏈上主人＝主人合約）的時間 */
+  registeredAt?: number;
+  /** issued＝已簽發憑證、drone 尚未來過；active＝drone 已上線；unlinked＝停止對話 */
+  status: "issued" | "active" | "unlinked";
+  statusReason?: string;
+  /** 最近一次來取訊息 */
+  lastSeenAt?: number;
+  /** 最近一次比對鏈上主人 */
+  lastCheckAt?: number;
+  /** 下一則訊息的序號（drone 以 since 取得新訊息） */
+  nextSeq?: number;
 };
 
 /** 用戶可授權給 Agent 的權限；第一期只開放 notify */

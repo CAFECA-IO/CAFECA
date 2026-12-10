@@ -26,6 +26,7 @@ export const ADMIN_GROUPS: AdminGroup[] = [
   {
     label: "設定",
     pages: [
+      { href: "/admin/borg", title: "Borg drone", desc: "發行者、代送錢包、主人合約工廠的設定檢查與指示", roles: ["admin"], icon: "M12 3l8 4.5v9L12 21l-8-4.5v-9zM12 12l8-4.5M12 12v9M12 12L4 7.5" },
       { href: "/admin/rp", title: "依賴方登記", desc: "資料調閱 API 的使用者與 API 金鑰", roles: ["admin"], icon: "M15 7a4 4 0 11-3.9 5H8v3H5v-3H3V9h8.1A4 4 0 0115 7z" },
       { href: "/admin/staff", title: "人員管理", desc: "邀請人員、角色、Passkey、停用", roles: ["admin"], icon: "M16 11a3 3 0 100-6 3 3 0 000 6zM8 12a3 3 0 100-6 3 3 0 000 6zM2 20c.6-2.8 2.9-4.5 6-4.5 1.3 0 2.4.3 3.3.8M11 20c.6-2.8 2.4-4.5 5-4.5s4.4 1.7 5 4.5" },
       { href: "/admin/policy", title: "時限與保存期限", desc: "調閱時限、保存期限、久未使用帳號", roles: ["admin", "audit"], icon: "M12 21a9 9 0 100-18 9 9 0 000 18zM12 7v5l3 2" },

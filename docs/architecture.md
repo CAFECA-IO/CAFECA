@@ -404,6 +404,18 @@ v0.x 的鏈上元件在 v2 的定位：
 | CAFECA 實體卡 MASTER 金鑰 | 實體卡以 Apple Pay／Google Pay 購買（可折抵 CFC）；寄達後會員若已啟用鏈上身分，可綁定為 MASTER 金鑰 |
 | Paymaster | 只贊助鏈上身分層的操作；點數與鏈上 gas 無關 |
 
+### 6.1 例外：Borg drone 的主人（ADR-15）
+
+會員可以成為 Borg drone 的主人，並在 CAFECA 與自己的 drone 對話、撥 nanite 給它。這是身分相關功能中唯一讀寫鏈上帳戶的例外，範圍如下：
+
+- **主人合約**：只替申請成為 drone 主人的會員，在 BorgChain 部署一個主人合約（ERC-1271，參考 Borg 的 `BorgOwnerAccount`），由會員的 Passkey 控制。地址以 CREATE2 推導，salt 不使用 identityId 本身，所以鏈上無法把 drone 的主人連回 CAFECA 身分；帳戶與主人合約的對照只存在 CAFECA 資料庫。
+- **主人身分憑證**：CAFECA 擔任 Borg 認可的發行者，只簽發給完成實名（L2）的會員。nullifier 以與 pairwise_id 相同的金鑰分離作法，由實名資料推導（同一證件永遠相同、推不回證號）。
+- **對話**：訊息存在 CAFECA。**CAFECA 不連到 drone**：drone 定期以自己的 `drone.key` 簽章到 `POST /api/borg/drone` 取主人的訊息、回覆或送出警戒（規格見 `docs/borg-drone-inbox.md`），CAFECA 確認它在鏈上的主人仍是該會員的主人合約。drone 不需要對外開放網址。
+- **nanite 只在封閉範圍流動**：主人的 nanite 來自 Borg 平台或測試網的撥款，轉入主人合約；主人合約只能撥給「主人合約自己是鏈上主人」的 drone（`fund`），以及以控制者身分把自己 drone 的 nanite 收回主人合約。**不允許提領到外部地址**；合約本身限制呼叫對象（Borg 協定）與函式，CAFECA 的程式或伺服器出錯也無法轉給任意地址。CAFECA 不販售、不兌換 nanite。
+- **代送**：主人合約的部署與 Passkey 簽署的操作由獨立的代送錢包送出，與上鏈錢包（只付存證手續費）分開，每位會員設代送上限。
+- **模組邊界**：鏈上操作全部在 `borg` 模組，經自己的 BorgChain 用戶端；登入、session、身分、實名模組不得引用它（ESLint 規則）。鏈異常時只有 drone 功能暫停，身分功能照常。
+- **上線關卡**：服務條款（第一條的例外與第六條之二）、隱私權告知（鏈上主人合約與 nullifier 無法刪除）隨 2027-01 版釋出，並經法律顧問確認 nanite 撥款與發行者角色的監理定位；設定與檢查見管理後台「Borg drone」。
+
 CFC 點數**不上鏈**：點數是免費、不可轉讓的回饋，放在鏈上不會增加使用者權益，反而增加監理與隱私風險。帳本完整性改以每小時存證（5.1）證明「事後沒有被改寫」，會員也能自行驗證自己的餘額。
 
 ---
@@ -487,3 +499,4 @@ flowchart LR
 | ADR-12 | 區塊鏈只承載證明（資產、資料、稽核），不承載身分；登入以鏈下金鑰目錄驗證 | 登入時呼叫鏈上 `isValidSignature`；身分帳戶上鏈 | 鏈異常時認證服務仍須可用；身分資料不上鏈也降低隱私與監理風險 |
 | ADR-13 | 改用 BorgChain 主網，部署於 Caloud，費用以 nanite 計價 | 沿用 Boltchain 測試網；公有雲 | CAFECA 自營鏈與平台；不使用測試網，預備環境以獨立合約與序列前綴區隔 |
 | ADR-14 | 證據可攜、鏈可替換：header 雜湊不含 chainId，透過 `ChainAdapter` 與上鏈佇列寫入 | 綁定單一鏈的合約與格式 | 主網剛起步、驗證者少；換鏈時可重新上傳歷史而不影響服務與既有收據 |
+| ADR-15 | Borg drone 主人是 ADR-12 的唯一例外：CAFECA 為申請的會員另建 BorgChain 主人合約（ERC-1271，Passkey 控制），擔任 Borg 主人身分憑證發行者（限 L2）；鏈上操作只在 `borg` 模組；nanite 來自 Borg 平台撥款，只在主人合約與自己的 drone 之間流動、不能提領到外部地址（6.1） | 以 identityId 的錢包當主人地址；drone 端直接驗 Passkey；不提供撥款；可提領的一般錢包；CAFECA 販售 nanite | 沒有其他錢包支援 BorgChain，主人不能撥款 drone 就無法使用；主人地址與身分分開，鏈上看不出誰擁有哪些 drone；封閉流向縮小金流與監理範圍；鏈異常不影響身分 |

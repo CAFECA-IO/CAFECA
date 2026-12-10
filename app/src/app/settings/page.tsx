@@ -44,6 +44,7 @@ function SettingsBody() {
       <Group title="AI Agent">
         <Item href="/settings/agents" title="AI Agent" desc="已連結的 AI Agent、權限與最近動作，可撤銷或封鎖" />
         <Item href="/notices" title="通知" desc="AI Agent 送來的通知" />
+        <Item href="/settings/borg" title="Borg drone" desc="成為 drone 主人、撥 nanite、與自己的 drone 對話" />
       </Group>
 
       <Group title="其他">

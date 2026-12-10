@@ -7,5 +7,7 @@ export async function register() {
     (await import("./instrumentation-node")).checkLaunchGate();
     // 上鏈佇列與金鑰目錄同步（失敗不影響服務）
     (await import("./server/anchor/worker")).startBackgroundJobs();
+    // Borg drone 的對話與警戒（BORG_ENABLED=1 才執行；ADR-15）
+    (await import("./server/borg/worker")).startBorgWorker();
   }
 }

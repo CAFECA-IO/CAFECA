@@ -1,0 +1,14 @@
+import { prepareExecute, type ExecAction } from "@/server/borg/relay";
+import { handle, HttpError, requireSession } from "@/server/session";
+
+/**
+ * POST { kind, … }：組好一個主人合約操作，回傳要以 Passkey 簽的摘要（10 分鐘內有效）
+ * kind：fund { drone, amount }、reclaim { drone, amount }、add-passkey { qx, qy, rpIdHash }
+ */
+export const POST = handle(async (req: Request) => {
+  const me = await requireSession();
+  const b = (await req.json().catch(() => ({}))) as Record<string, string>;
+  const kinds = ["fund", "reclaim", "add-passkey"];
+  if (!kinds.includes(b.kind)) throw new HttpError(400, "kind 錯誤");
+  return Response.json(await prepareExecute(me, b as unknown as ExecAction));
+});
