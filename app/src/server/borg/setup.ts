@@ -1,157 +1,275 @@
 import "server-only";
-import { formatEther, type Address } from "viem";
-import { borgIssuer, borgMac, pairwiseMac, backendName } from "../keys";
-import { read } from "../store";
-import { borgPublic } from "./chain";
-import { borgConfig } from "./config";
-import { privateKeyToAccount } from "viem/accounts";
+import { encodeAbiParameters, formatEther, getAddress, type Hex } from "viem";
+import factoryArtifact from "../../../scripts/artifacts/CafecaBorgOwnerFactory.json";
+import { writeAudit } from "../audit";
+import { backendName, pairwiseMac } from "../keys";
+import { productionMode } from "../mode";
+import { HttpError } from "../session";
+import { read, update, type BorgSettings } from "../store";
+import { borgPublic, borgRelayer } from "./chain";
+import { borgConfig, borgConfigDetail, type Source } from "./config";
+import { generateKey, issuerSigner, keySource, relayerAccount, saltMac, type BorgKey } from "./keys";
 
 /**
- * 管理後台的 Borg 設定檢查（ADR-15）：逐項檢查並附上設定指示。
- * 只回傳公開資訊（地址、餘額、是否已設定），任何金鑰、secret 的值都不離開伺服器。
+ * 管理後台的 Borg 設定（ADR-15）：檢查、設定、產生金鑰、部署工廠、開關。
+ * 只回傳公開資訊（地址、餘額、來源、是否已設定），任何金鑰的值都不離開伺服器。
  */
 
-export type SetupItem = {
+export type Step = {
   key: string;
   title: string;
-  ok: boolean | null; // null＝無法檢查（前置項目未完成或鏈無法連線）
+  ok: boolean | null; // null＝無法檢查
   value?: string;
   detail?: string;
+  source?: string;
+  /** 可在後台執行的操作 */
+  actions?: ("generate" | "rotate" | "edit" | "deploy" | "enable" | "disable")[];
+  /** 已有會員使用、不能再更換 */
+  locked?: string;
   how: string[];
 };
 
 const ISSUER_ABI = [{ type: "function", name: "isIssuer", stateMutability: "view", inputs: [{ name: "issuer", type: "address" }], outputs: [{ type: "bool" }] }] as const;
+const SRC: Record<string, string> = {
+  env: "環境變數",
+  "hsm-env": "HSM（環境變數指定標籤）",
+  "admin-hsm": "HSM（後台產生）",
+  "admin-sealed": "伺服器產生、加密保存（開發與測試網）",
+  admin: "後台設定",
+  default: "預設值",
+  none: "尚未設定",
+};
 
 export async function borgSetup() {
-  const cfg = borgConfig();
-  const items: SetupItem[] = [];
-  const pub = borgPublic();
+  const d = await borgConfigDetail();
+  const cfg = await borgConfig();
+  const s = await read();
+  const ownersExist = Object.keys(s.borgOwners ?? {}).length > 0;
+  const pub = await borgPublic();
+  const prod = productionMode();
+  const hsm = backendName() === "pkcs11";
 
-  // 鏈
   let chainOk: boolean | null = null;
   let chainDetail = "";
   try {
     const id = await pub.getChainId();
     chainOk = id === cfg.chainId;
-    chainDetail = chainOk ? `chain id ${id}` : `節點回報 chain id ${id}，與設定的 ${cfg.chainId} 不同`;
+    chainDetail = chainOk ? `連線正常，chain id ${id}` : `節點回報 chain id ${id}，與設定的 ${cfg.chainId} 不同`;
   } catch (e) {
     chainOk = false;
     chainDetail = `無法連線：${(e as Error).message.slice(0, 80)}`;
   }
-  items.push({
-    key: "chain",
-    title: "BorgChain 節點",
-    ok: chainOk,
-    value: cfg.rpcUrl,
-    detail: chainDetail,
-    how: ["預設使用 https://borg-rpc.caloud.tw（chain id 28222）。", "要換節點時設定 BORG_RPC_URL 與 BORG_CHAIN_ID。"],
-  });
 
-  // 推導金鑰
-  items.push({
-    key: "secret",
-    title: "主人合約推導金鑰（BORG_SECRET）",
-    ok: !!borgMac(),
-    detail: `金鑰後端：${backendName()}`,
-    how: [
-      "用來推導主人合約的 CREATE2 salt，設定後不可更換（會改變所有會員的主人合約地址）。",
-      "本機：openssl rand -hex 32，設為 BORG_SECRET；HSM：在 HSM 產生 HMAC 金鑰，標籤設為 PKCS11_BORG_MAC_LABEL。",
-      "這裡只顯示是否已設定，不會顯示內容。",
-    ],
-  });
-
-  // nullifier
-  items.push({
-    key: "pairwise",
-    title: "實名專屬代號金鑰（KYC_PAIRWISE_KEY）",
-    ok: !!pairwiseMac(),
-    how: ["與 KYC Credential 的 pairwise_id 共用，主人身分的 nullifier 由它推導。", "已用於 Sign in with CAFECA 時不需另外設定；不可更換。"],
-  });
-
-  // 發行者
-  const issuer = borgIssuer();
-  const issuerAddr = issuer ? await issuer.address().catch(() => null) : null;
-  items.push({
-    key: "issuer",
-    title: "主人身分憑證的發行者金鑰（BORG_ISSUER_KEY）",
-    ok: !!issuerAddr,
-    value: issuerAddr ?? undefined,
-    how: [
-      "secp256k1 私鑰。本機：cast wallet new，把私鑰設為 BORG_ISSUER_KEY；HSM：標籤設為 PKCS11_BORG_ISSUER_LABEL。",
-      "只用來簽主人身分憑證，不需要也不應該放 nanite。",
-    ],
-  });
-  let recognized: boolean | null = null;
-  if (issuerAddr && chainOk) recognized = await pub.readContract({ address: cfg.protocol, abi: ISSUER_ABI, functionName: "isIssuer", args: [issuerAddr as Address] }).catch(() => null);
-  items.push({
-    key: "issuer-listed",
-    title: "Borg 平台已認可 CAFECA 為發行者",
-    ok: recognized,
-    value: issuerAddr ?? undefined,
-    detail: recognized === null ? (issuerAddr && chainOk ? "無法查詢 Borg 協定的 isIssuer" : "需要先設定發行者金鑰並連上 BorgChain") : undefined,
-    how: ["把上方的發行者地址交給 Borg 平台，由平台以 setIssuer(發行者地址, true) 加入認可清單。", "加入前簽發的憑證在鏈上登記時會被拒絕。"],
-  });
-
-  // 代送錢包
-  let relayer: string | null = null;
-  try {
-    const pk = process.env.BORG_RELAYER_KEY?.trim();
-    relayer = pk && /^0x[0-9a-fA-F]{64}$/.test(pk) ? privateKeyToAccount(pk as `0x${string}`).address : null;
-  } catch {
-    relayer = null;
-  }
-  let balance: string | null = null;
-  if (relayer && chainOk) balance = await pub.getBalance({ address: relayer as Address }).then(formatEther).catch(() => null);
-  items.push({
-    key: "relayer",
-    title: "代送錢包（BORG_RELAYER_KEY）",
-    ok: !!relayer && balance !== null && Number(balance) > 0,
-    value: relayer ? `${relayer}${balance !== null ? `（${balance} nanite）` : ""}` : undefined,
-    detail: relayer && balance !== null && Number(balance) === 0 ? "餘額為 0，無法代付手續費" : undefined,
-    how: [
-      "secp256k1 私鑰，與存證用的上鏈錢包分開。本機：cast wallet new，把私鑰設為 BORG_RELAYER_KEY。",
-      "由營運金庫補 nanite（只放約 90 天的用量）；每位會員每日代送上限 BORG_RELAY_PER_DAY（目前 " + cfg.relayPerDay + "）。",
-    ],
-  });
-
-  // 工廠
+  const secretSrc = await keySource("secret");
+  const issuerSrc = await keySource("issuer");
+  const relayerSrc = await keySource("relayer");
+  const issuerAddr = await issuerSigner().then((x) => x?.address() ?? null).catch(() => null);
+  const relayer = await relayerAccount().catch(() => null);
+  const relayerBal = relayer && chainOk ? await pub.getBalance({ address: relayer.address }).then(formatEther).catch(() => null) : null;
+  const recognized = issuerAddr && chainOk ? await pub.readContract({ address: cfg.protocol, abi: ISSUER_ABI, functionName: "isIssuer", args: [issuerAddr] }).catch(() => null) : null;
   let factoryOk: boolean | null = null;
-  if (cfg.ownerFactory && chainOk) {
-    const code = await pub.getCode({ address: cfg.ownerFactory }).catch(() => undefined);
-    factoryOk = !!code && code !== "0x";
-  } else if (!cfg.ownerFactory) factoryOk = false;
-  items.push({
-    key: "factory",
-    title: "主人合約工廠（BORG_OWNER_FACTORY）",
-    ok: factoryOk,
-    value: cfg.ownerFactory,
-    detail: cfg.ownerFactory && factoryOk === false ? "這個地址在鏈上沒有合約" : undefined,
-    how: ["代送錢包設定好並有 nanite 後，在 app/ 執行 npm run borg:factory（以 BORG_RELAYER_KEY 部署）。", "把印出的地址設為 BORG_OWNER_FACTORY。部署後不可更換，否則所有主人合約地址都會改變。"],
-  });
+  if (cfg.ownerFactory && chainOk) factoryOk = await pub.getCode({ address: cfg.ownerFactory }).then((c) => !!c && c !== "0x").catch(() => null);
+  else if (!cfg.ownerFactory) factoryOk = false;
+  const keyGen = (src: { source: string }) => (src.source === "env" || src.source === "hsm-env" ? undefined : src.source === "none" ? (["generate"] as const) : (["rotate"] as const));
+  const genHow = hsm ? "按「產生」在 HSM 內產生（不可匯出），後台只記錄標籤。" : prod ? "正式模式需要 HSM（KEY_BACKEND=pkcs11）才能在後台產生。" : "按「產生」由伺服器產生並加密保存（開發與測試網）；正式環境請改用 HSM。";
 
-  // 開關
-  items.push({
-    key: "enabled",
-    title: "對會員開放（BORG_ENABLED=1）",
-    ok: cfg.enabled,
-    how: [
-      "以上都完成，且條款與隱私權告知新版已生效、法務確認完成後再開放。",
-      "關閉時會員看不到 Borg drone 的入口，drone 也無法來取訊息。",
-    ],
-  });
+  const connection: Step[] = [
+    {
+      key: "chain",
+      title: "BorgChain 節點",
+      ok: chainOk,
+      value: `${cfg.rpcUrl}（chain id ${cfg.chainId}）`,
+      detail: chainDetail,
+      source: SRC[d.rpcUrl.source],
+      actions: d.rpcUrl.source === "env" ? undefined : ["edit"],
+      how: ["預設 https://borg-rpc.caloud.tw、chain id 28222；可在這裡修改，或以環境變數 BORG_RPC_URL、BORG_CHAIN_ID 固定。"],
+    },
+  ];
+  const keys: Step[] = [
+    {
+      key: "secret",
+      title: "主人合約推導金鑰",
+      ok: !!(await saltMac().catch(() => null)),
+      source: SRC[secretSrc.source],
+      detail: secretSrc.label ? `HSM 標籤 ${secretSrc.label}` : undefined,
+      actions: ownersExist || !keyGen(secretSrc) ? undefined : [...keyGen(secretSrc)!],
+      locked: ownersExist && secretSrc.source !== "none" ? "已有會員的主人合約依它推導，不能更換" : undefined,
+      how: ["用來推導主人合約的 CREATE2 salt。", genHow, "產生後請依 HSM 的備份程序備份；遺失會使既有主人合約無法重新對應。"],
+    },
+    {
+      key: "pairwise",
+      title: "實名專屬代號金鑰",
+      ok: !!pairwiseMac(),
+      source: pairwiseMac() ? "環境變數或 HSM" : SRC.none,
+      how: ["與 KYC Credential 的 pairwise_id 共用（KYC_PAIRWISE_KEY 或 PKCS11_PAIRWISE_LABEL），主人身分的 nullifier 由它推導。", "這把金鑰影響 Sign in with CAFECA，只能以環境變數或 HSM 設定。"],
+    },
+    {
+      key: "issuer",
+      title: "發行者金鑰",
+      ok: !!issuerAddr,
+      value: issuerAddr ?? undefined,
+      source: SRC[issuerSrc.source],
+      detail: issuerSrc.label ? `HSM 標籤 ${issuerSrc.label}` : undefined,
+      actions: keyGen(issuerSrc) ? [...keyGen(issuerSrc)!] : undefined,
+      how: ["簽主人身分憑證用，不需要 nanite。", genHow, "更換後要請 Borg 平台認可新地址；舊地址簽過的憑證不受影響。"],
+    },
+    {
+      key: "relayer",
+      title: "代送錢包",
+      ok: !!relayer && relayerBal !== null && Number(relayerBal) > 0,
+      value: relayer ? `${relayer.address}${relayerBal !== null ? `　${relayerBal} nanite` : ""}` : undefined,
+      source: SRC[relayerSrc.source],
+      detail: relayer && relayerBal !== null && Number(relayerBal) === 0 ? "餘額為 0：請從營運金庫轉入 nanite（約 90 天用量）" : relayerSrc.label ? `HSM 標籤 ${relayerSrc.label}` : undefined,
+      actions: keyGen(relayerSrc) ? [...keyGen(relayerSrc)!] : undefined,
+      how: ["代付主人合約的部署與操作手續費，與存證用的上鏈錢包分開。", genHow, "產生後從營運金庫轉入 nanite；更換前請先把舊錢包的 nanite 轉回營運金庫。"],
+    },
+  ];
+  const chain: Step[] = [
+    {
+      key: "factory",
+      title: "主人合約工廠",
+      ok: factoryOk,
+      value: cfg.ownerFactory,
+      source: SRC[d.ownerFactory.source],
+      detail: cfg.ownerFactory && factoryOk === false ? "這個地址在鏈上沒有合約" : undefined,
+      actions: d.ownerFactory.source === "env" || ownersExist ? undefined : ["deploy"],
+      locked: ownersExist ? "已有會員的主人合約由它建立，不能更換" : undefined,
+      how: ["代送錢包有 nanite 後按「部署」，由代送錢包部署並自動記錄地址。", "也可以 npm run borg:factory 部署後設定 BORG_OWNER_FACTORY。"],
+    },
+    {
+      key: "issuer-listed",
+      title: "Borg 平台已認可 CAFECA 為發行者",
+      ok: recognized,
+      value: issuerAddr ?? undefined,
+      detail: recognized === null ? (issuerAddr && chainOk ? "無法查詢 Borg 協定的 isIssuer" : "需要先設定發行者金鑰並連上 BorgChain") : recognized ? undefined : "尚未認可",
+      how: ["把上方的發行者地址交給 Borg 平台，由平台以 setIssuer(發行者地址, true) 加入認可清單。", "加入前簽發的憑證在鏈上登記時會被拒絕。"],
+    },
+  ];
+  const ready = [...connection, ...keys, ...chain].every((x) => x.ok === true);
+  const release: Step[] = [
+    {
+      key: "enabled",
+      title: "對會員開放",
+      ok: cfg.enabled,
+      source: SRC[d.enabled.source],
+      actions: d.enabled.source === "env" ? undefined : cfg.enabled ? ["disable"] : ready ? ["enable"] : undefined,
+      detail: !cfg.enabled && !ready ? "以上全部完成後才能開放" : undefined,
+      how: ["條款 2027-01 版已生效、法務確認完成後再開放。", "關閉時會員看不到 Borg drone 的入口，drone 也無法來取訊息。"],
+    },
+  ];
 
-  const s = await read();
   const drones = Object.values(s.borgDrones ?? {});
   const day = Date.now() - 24 * 3600 * 1000;
   return {
-    items,
-    config: { chainId: cfg.chainId, protocol: cfg.protocol, relayPerDay: cfg.relayPerDay, credentialsPerDay: cfg.credentialsPerDay },
+    sections: [
+      { title: "連線", steps: connection },
+      { title: "金鑰", steps: keys },
+      { title: "合約與 Borg 平台", steps: chain },
+      { title: "開放", steps: release },
+    ],
+    keyBackend: hsm ? "HSM（pkcs11）" : "本機（開發與測試網）",
+    production: prod,
+    settings: {
+      rpcUrl: { value: cfg.rpcUrl, source: d.rpcUrl.source },
+      chainId: { value: cfg.chainId, source: d.chainId.source },
+      relayPerDay: { value: cfg.relayPerDay, source: d.relayPerDay.source },
+      credentialsPerDay: { value: cfg.credentialsPerDay, source: d.credentialsPerDay.source },
+    } as Record<string, { value: string | number; source: Source }>,
     stats: {
       owners: Object.keys(s.borgOwners ?? {}).length,
       deployed: Object.values(s.borgOwners ?? {}).filter((o) => o.deployedAt).length,
-      drones: { issued: drones.filter((d) => d.status === "issued").length, active: drones.filter((d) => d.status === "active").length, unlinked: drones.filter((d) => d.status === "unlinked").length },
+      drones: { issued: drones.filter((x) => x.status === "issued").length, active: drones.filter((x) => x.status === "active").length, unlinked: drones.filter((x) => x.status === "unlinked").length },
       relaysToday: (s.borgRelays ?? []).filter((r) => r.at > day).length,
       messagesToday: Object.values(s.borgMessages ?? {}).filter((m) => m.at > day).length,
     },
   };
+}
+
+// ───────────────────────── 後台操作 ─────────────────────────
+
+const ownersExist = async () => Object.keys((await read()).borgOwners ?? {}).length > 0;
+
+export async function adminGenerateKey(by: string, k: BorgKey, confirm?: string) {
+  if (!["secret", "issuer", "relayer"].includes(k)) throw new HttpError(400, "金鑰種類錯誤");
+  const src = await keySource(k);
+  if (src.source === "env" || src.source === "hsm-env") throw new HttpError(409, "這把金鑰由環境變數設定，請在部署環境更換");
+  if (k === "secret" && (await ownersExist())) throw new HttpError(409, "已有會員的主人合約依這把金鑰推導，不能更換");
+  if (src.source !== "none" && confirm !== k) throw new HttpError(400, `更換既有金鑰需要確認（輸入 ${k}）`);
+  const r = await generateKey(k, by);
+  await writeAudit({ who: by, action: `borg.key.${src.source === "none" ? "generate" : "rotate"}`, key: k, source: r.source, address: r.address });
+  return r;
+}
+
+type Patch = { rpcUrl?: string; chainId?: number; relayPerDay?: number; credentialsPerDay?: number };
+
+export async function adminUpdateSettings(by: string, p: Patch) {
+  const d = await borgConfigDetail();
+  const out: Partial<BorgSettings> = {};
+  if (p.rpcUrl !== undefined) {
+    if (d.rpcUrl.source === "env") throw new HttpError(409, "節點網址由環境變數設定");
+    let u: URL;
+    try {
+      u = new URL(String(p.rpcUrl).trim());
+    } catch {
+      throw new HttpError(400, "節點網址格式錯誤");
+    }
+    if (u.protocol !== "https:" && !(u.protocol === "http:" && !productionMode())) throw new HttpError(400, "節點網址需為 https");
+    out.rpcUrl = u.toString().replace(/\/+$/, "");
+  }
+  const int = (v: unknown, name: string, min: number, max: number) => {
+    const n = Number(v);
+    if (!Number.isInteger(n) || n < min || n > max) throw new HttpError(400, `${name}需為 ${min}～${max} 的整數`);
+    return n;
+  };
+  if (p.chainId !== undefined) {
+    if (d.chainId.source === "env") throw new HttpError(409, "chain id 由環境變數設定");
+    out.chainId = int(p.chainId, "chain id ", 1, 2 ** 31);
+  }
+  if (p.relayPerDay !== undefined) out.relayPerDay = int(p.relayPerDay, "每日代送上限", 1, 1000);
+  if (p.credentialsPerDay !== undefined) out.credentialsPerDay = int(p.credentialsPerDay, "每日憑證上限", 1, 50);
+  if ((out.rpcUrl || out.chainId) && (await ownersExist())) {
+    // 已有主人合約時換節點只允許同一條鏈
+    const id = await (await import("viem")).createPublicClient({ transport: (await import("viem")).http(out.rpcUrl ?? d.rpcUrl.value) }).getChainId().catch(() => null);
+    if (id !== (out.chainId ?? d.chainId.value)) throw new HttpError(409, "已有會員的主人合約：只能換到同一條鏈（chain id 相同）的節點");
+  }
+  await update((s) => {
+    s.borgSettings = { ...(s.borgSettings ?? {}), ...out, updatedAt: Date.now(), updatedBy: by };
+  });
+  await writeAudit({ who: by, action: "borg.settings", fields: Object.keys(out), values: { ...out } });
+  return out;
+}
+
+/** 由代送錢包部署主人合約工廠並記錄地址 */
+export async function adminDeployFactory(by: string) {
+  const d = await borgConfigDetail();
+  if (d.ownerFactory.source === "env") throw new HttpError(409, "工廠地址由環境變數設定");
+  if (await ownersExist()) throw new HttpError(409, "已有會員的主人合約由目前的工廠建立，不能更換");
+  const cfg = await borgConfig();
+  const art = factoryArtifact as { bytecode: Hex };
+  const w = await borgRelayer();
+  const pub = await borgPublic();
+  const hash = await w.sendTransaction({ data: (art.bytecode + encodeAbiParameters([{ type: "address" }], [cfg.protocol]).slice(2)) as Hex });
+  const r = await pub.waitForTransactionReceipt({ hash, timeout: 90_000 });
+  if (r.status !== "success" || !r.contractAddress) throw new HttpError(502, "部署失敗");
+  const factory = getAddress(r.contractAddress);
+  await update((s) => {
+    s.borgSettings = { ...(s.borgSettings ?? {}), ownerFactory: factory, updatedAt: Date.now(), updatedBy: by };
+  });
+  await writeAudit({ who: by, action: "borg.factory.deploy", factory, tx: hash });
+  return { factory, tx: hash };
+}
+
+export async function adminSetEnabled(by: string, on: boolean) {
+  const d = await borgConfigDetail();
+  if (d.enabled.source === "env") throw new HttpError(409, "開關由環境變數 BORG_ENABLED 設定");
+  if (on) {
+    const st = await borgSetup();
+    const notReady = st.sections.flatMap((x) => x.steps).filter((x) => x.key !== "enabled" && x.ok !== true);
+    if (notReady.length) throw new HttpError(409, `尚未完成：${notReady.map((x) => x.title).join("、")}`);
+  }
+  await update((s) => {
+    s.borgSettings = { ...(s.borgSettings ?? {}), enabled: on, updatedAt: Date.now(), updatedBy: by };
+  });
+  await writeAudit({ who: by, action: on ? "borg.enable" : "borg.disable" });
+  return { enabled: on };
 }

@@ -2,7 +2,7 @@ import "server-only";
 import { concat, encodeAbiParameters, getAddress, getContractAddress, type Address, type Hex } from "viem";
 import ownerArtifact from "../../../scripts/artifacts/CafecaBorgOwner.json";
 import { writeAudit } from "../audit";
-import { borgMac } from "../keys";
+import { saltMac } from "./keys";
 import { HttpError } from "../session";
 import { read, update, type BorgOwner, type Store } from "../store";
 import { requireBorg } from "./config";
@@ -16,14 +16,14 @@ import { requireBorg } from "./config";
 
 const lower = (a: string) => a.toLowerCase();
 
-function mac() {
-  const m = borgMac();
+async function mac() {
+  const m = await saltMac();
   if (!m) throw new HttpError(503, "缺少 Borg 推導金鑰（BORG_SECRET）");
   return m;
 }
 
 export async function ownerSalt(identityId: string): Promise<Hex> {
-  return mac().hmacHex(`cafeca-borg-owner-salt|${lower(identityId)}`);
+  return (await mac()).hmacHex(`cafeca-borg-owner-salt|${lower(identityId)}`);
 }
 
 export function predictOwner(factory: Address, protocol: Address, salt: Hex, qx: Hex, qy: Hex, rpIdHash: Hex): Address {
@@ -51,7 +51,7 @@ export async function ownerOf(account: string): Promise<BorgOwner | null> {
  * 已有紀錄時原樣回傳（地址不變）。
  */
 export async function prepareOwner(account: string, keyId?: string): Promise<BorgOwner> {
-  const cfg = requireBorg();
+  const cfg = await requireBorg();
   const existing = await ownerOf(account);
   if (existing) return existing;
   const s0 = await read();

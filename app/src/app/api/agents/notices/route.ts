@@ -12,7 +12,7 @@ export const GET = handle(async (req: Request) => {
   const raw = new URL(req.url).searchParams.get("limit");
   const limit = raw === null ? 50 : Math.max(0, Math.round(Number(raw)) || 0);
   const out = await myNotices(me, limit);
-  if (borgConfig().enabled) {
+  if ((await borgConfig()).enabled) {
     // Borg drone 的警戒（生存紅色、需要確認、停止對話）也列在「通知」
     const { droneAlerts } = await import("@/server/borg/drones");
     const alerts = await droneAlerts(me);
@@ -41,7 +41,7 @@ export const POST = handle(async (req: Request) => {
   const b = (await req.json().catch(() => ({}))) as { ids?: string[] | "all" };
   const ids = b.ids === "all" ? "all" : Array.isArray(b.ids) ? b.ids.map(String) : [];
   let n = await readNotices(me, ids);
-  if (borgConfig().enabled) {
+  if ((await borgConfig()).enabled) {
     const { update } = await import("@/server/store");
     n += await update((s) => {
       let c = 0;

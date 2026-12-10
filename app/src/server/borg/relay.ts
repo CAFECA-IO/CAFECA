@@ -27,7 +27,7 @@ const PROTOCOL_ABI = [
 ] as const;
 
 async function checkQuota(account: string) {
-  const cfg = requireBorg();
+  const cfg = await requireBorg();
   const n = ((await read()).borgRelays ?? []).filter((r) => r.account === lower(account) && r.at > Date.now() - DAY).length;
   if (n >= cfg.relayPerDay) throw new HttpError(429, `每天最多代送 ${cfg.relayPerDay} 筆鏈上操作，請明天再試`);
 }
@@ -41,7 +41,7 @@ async function recordRelay(account: string, kind: "deploy" | "execute", tx: stri
 }
 
 async function isDeployed(owner: string) {
-  const code = await borgPublic().getCode({ address: owner as Address }).catch(() => undefined);
+  const code = await (await borgPublic()).getCode({ address: owner as Address }).catch(() => undefined);
   return !!code && code !== "0x";
 }
 
@@ -57,7 +57,7 @@ export async function enableOwner(account: string, keyId?: string): Promise<Borg
     });
   }
   await checkQuota(account);
-  const w = borgRelayer();
+  const w = await borgRelayer();
   const hash = await w.writeContract({
     address: rec.factory as Address,
     abi: cafecaBorgOwnerFactoryAbi,
@@ -65,7 +65,7 @@ export async function enableOwner(account: string, keyId?: string): Promise<Borg
     args: [rec.salt as Hex, rec.qx as Hex, rec.qy as Hex, rec.rpIdHash as Hex],
   });
   await recordRelay(account, "deploy", hash);
-  const receipt = await borgPublic().waitForTransactionReceipt({ hash, timeout: 60_000 });
+  const receipt = await (await borgPublic()).waitForTransactionReceipt({ hash, timeout: 60_000 });
   if (receipt.status !== "success" || !(await isDeployed(rec.owner))) throw new HttpError(502, "主人合約部署失敗，請稍後再試");
   const out = await update((s) => {
     const r = s.borgOwners![lower(account)];
@@ -106,7 +106,7 @@ function nanite(amount: string) {
 }
 
 export async function prepareExecute(account: string, action: ExecAction) {
-  const cfg = requireBorg();
+  const cfg = await requireBorg();
   const rec = await ownerOf(account);
   if (!rec?.deployedAt) throw new HttpError(409, "請先啟用主人合約");
   const owner = rec.owner as Address;
@@ -139,7 +139,7 @@ export async function prepareExecute(account: string, action: ExecAction) {
     default:
       throw new HttpError(400, "不支援的操作");
   }
-  const pub = borgPublic();
+  const pub = await borgPublic();
   const ok = await pub.readContract({ address: owner, abi: cafecaBorgOwnerAbi, functionName: "allowed", args: [target, value, data] });
   if (!ok) throw new HttpError(403, action.kind === "fund" || action.kind === "reclaim" ? "只能撥款給、或收回自己是主人的 drone" : "主人合約不允許這個操作");
   if (value > 0n) {
@@ -175,8 +175,8 @@ export async function submitExecute(account: string, id: string, keyId: Hex, sig
   pending().delete(id);
   await checkQuota(account);
   const signature = encodePasskeySig(keyId, sig);
-  const pub = borgPublic();
-  const w = borgRelayer();
+  const pub = await borgPublic();
+  const w = await borgRelayer();
   const args = [p.target, p.value, p.data, p.deadline, signature] as const;
   try {
     await pub.simulateContract({ address: p.owner, abi: cafecaBorgOwnerAbi, functionName: "execute", args, account: w.account });
@@ -194,5 +194,5 @@ export async function submitExecute(account: string, id: string, keyId: Hex, sig
 
 /** 主人合約的 nanite 餘額 */
 export async function ownerBalance(owner: string) {
-  return formatEther(await borgPublic().getBalance({ address: owner as Address }));
+  return formatEther(await (await borgPublic()).getBalance({ address: owner as Address }));
 }

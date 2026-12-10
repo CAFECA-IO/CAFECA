@@ -8,7 +8,7 @@ import { read } from "@/server/store";
 /** GET：Borg drone 功能狀態、我的主人合約與 drone（功能關閉時 enabled: false） */
 export const GET = handle(async () => {
   const me = await requireSession();
-  const cfg = borgConfig();
+  const cfg = await borgConfig();
   if (!cfg.enabled) return Response.json({ enabled: false });
   const owner = await ownerOf(me);
   return Response.json(

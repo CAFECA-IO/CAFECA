@@ -99,7 +99,11 @@ function need(name: string) {
 }
 
 export function pkcs11DigestSigner(labelEnv: string): DigestSigner {
-  const label = need(labelEnv);
+  return pkcs11DigestSignerByLabel(need(labelEnv));
+}
+
+/** 以 HSM 內的金鑰標籤直接建立簽章者（標籤由管理後台產生的金鑰使用） */
+export function pkcs11DigestSignerByLabel(label: string): DigestSigner {
   let addr: Address | null = null;
   const address = async () => (addr ??= publicKeyToAddress(toHex(await ecPoint(label))));
   return {
@@ -136,6 +140,11 @@ export function pkcs11P256(labelEnv: string): P256Signer | null {
 export function pkcs11Mac(labelEnv: string): Mac | null {
   const label = process.env[labelEnv];
   if (!label) return null;
+  return pkcs11MacByLabel(label);
+}
+
+/** 以 HSM 內的 HMAC 金鑰標籤直接建立 */
+export function pkcs11MacByLabel(label: string): Mac {
   return {
     backend: "pkcs11",
     async hmacHex(data: string) {

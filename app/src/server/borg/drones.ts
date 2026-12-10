@@ -35,8 +35,8 @@ const ACCOUNT_OF_ABI = [
 
 /** drone 在鏈上的主人（讀不到時丟出錯誤） */
 export async function chainOwnerOf(drone: string): Promise<Address | null> {
-  const cfg = requireBorg();
-  const r = await borgPublic().readContract({ address: cfg.protocol, abi: ACCOUNT_OF_ABI, functionName: "accountOf", args: [drone as Address] });
+  const cfg = await requireBorg();
+  const r = await (await borgPublic()).readContract({ address: cfg.protocol, abi: ACCOUNT_OF_ABI, functionName: "accountOf", args: [drone as Address] });
   const owner = r[3];
   return owner && owner !== "0x0000000000000000000000000000000000000000" ? owner : null;
 }
@@ -74,7 +74,7 @@ export async function addMessage(m: Omit<BorgMessage, "id" | "at" | "seq"> & { a
 // ───────────────────────── 主人（CAFECA 畫面） ─────────────────────────
 
 export async function sendToDrone(account: string, droneInput: string, text: string) {
-  requireBorg();
+  await requireBorg();
   const body = text.trim();
   if (!body) throw new HttpError(400, "訊息不能空白");
   if ([...body].length > QUOTA.maxLen) throw new HttpError(400, `每則最多 ${QUOTA.maxLen} 字`);
@@ -146,7 +146,7 @@ export async function unlinkDrone(drone: string, reason: string) {
 
 /** 確認是 CAFECA 簽發過主人身分憑證、而且鏈上主人仍是該會員主人合約的 drone */
 async function droneRecord(drone: Address): Promise<BorgDrone> {
-  requireBorg();
+  await requireBorg();
   const s = await read();
   const d = s.borgDrones?.[lower(drone)];
   if (!d || d.status === "unlinked") throw new HttpError(403, "這個 drone 沒有在 CAFECA 登記主人，或已停止對話");

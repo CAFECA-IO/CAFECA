@@ -7,7 +7,7 @@ type Ctx = { params: Promise<{ drone: string }> };
 /** GET ?after=<毫秒>：對話訊息（開啟即標為已讀） */
 export const GET = handle(async (req: Request, { params }: Ctx) => {
   const me = await requireSession();
-  requireBorg();
+  await requireBorg();
   const { drone } = await params;
   const after = Number(new URL(req.url).searchParams.get("after") ?? 0) || 0;
   const out = await messagesOf(me, drone, after);

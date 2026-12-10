@@ -1,7 +1,7 @@
 import "server-only";
 import { concat, encodeFunctionData, getAddress, isAddress, keccak256, numberToHex, toBytes, type Address, type Hex } from "viem";
 import { writeAudit } from "../audit";
-import { borgIssuer } from "../keys";
+import { issuerSigner } from "./keys";
 import { pairwiseId } from "../kyc-credential";
 import { HttpError } from "../session";
 import { read, update } from "../store";
@@ -27,7 +27,7 @@ export function credentialDigest(chainId: number, drone: Address, owner: Address
 }
 
 export async function issuerAddress(): Promise<Address | null> {
-  const s = borgIssuer();
+  const s = await issuerSigner().catch(() => null);
   return s ? s.address() : null;
 }
 
@@ -42,10 +42,10 @@ async function nullifierOf(account: string): Promise<Hex> {
 const DAY = 24 * 3600 * 1000;
 
 export async function issueOwnerCredential(account: string, droneInput: string) {
-  const cfg = requireBorg();
+  const cfg = await requireBorg();
   if (!isAddress(droneInput)) throw new HttpError(400, "drone 地址格式錯誤（droned key 印出的 0x 地址）");
   const drone = getAddress(droneInput);
-  const signer = borgIssuer();
+  const signer = await issuerSigner();
   if (!signer) throw new HttpError(503, "缺少發行者金鑰（BORG_ISSUER_KEY）");
   const owner = await prepareOwner(account);
   const nullifier = await nullifierOf(account);

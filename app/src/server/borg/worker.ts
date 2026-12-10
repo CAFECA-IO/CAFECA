@@ -27,11 +27,12 @@ async function checkOwners() {
 }
 
 export function startBorgWorker() {
-  if (g.cafecaBorgWorker || !borgConfig().enabled) return;
+  if (g.cafecaBorgWorker) return;
   g.cafecaBorgWorker = true;
   const tick = async () => {
     try {
-      await checkOwners();
+      // 開關可能在後台切換：每次都重新讀設定
+      if ((await borgConfig()).enabled) await checkOwners();
     } catch (e) {
       console.warn("[borg] worker", (e as Error).message);
     } finally {

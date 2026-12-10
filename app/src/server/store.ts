@@ -120,8 +120,28 @@ export type Store = {
   borgDrones?: Record<string, BorgDrone>;
   /** 代送紀錄（每位會員每日上限） */
   borgRelays?: { account: string; kind: "deploy" | "execute"; tx: string; at: number }[];
+  /** Borg 的後台設定（非機密值與金鑰的保存位置；server/borg/config.ts、keys.ts） */
+  borgSettings?: BorgSettings;
   /** 主人與 drone 的對話（存在 CAFECA）：id → 訊息 */
   borgMessages?: Record<string, BorgMessage>;
+};
+
+export type BorgKeyRef =
+  | { source: "hsm"; label: string; address?: string; createdAt: number; createdBy: string }
+  | { source: "sealed"; sealed: string; address?: string; createdAt: number; createdBy: string };
+
+export type BorgSettings = {
+  enabled?: boolean;
+  rpcUrl?: string;
+  chainId?: number;
+  protocol?: string;
+  ownerFactory?: string;
+  relayPerDay?: number;
+  credentialsPerDay?: number;
+  /** 後台產生的金鑰：HSM 標籤，或（開發與測試網）以 AES-256-GCM 封存 */
+  keys?: Partial<Record<"secret" | "issuer" | "relayer", BorgKeyRef>>;
+  updatedAt?: number;
+  updatedBy?: string;
 };
 
 export type BorgMessage = {
