@@ -2,10 +2,8 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
-import type { Hex } from "viem";
 import { api } from "@/lib/client";
-import { signWithPasskey } from "@/lib/webauthn";
-import { borgExecute } from "@/lib/borg-client";
+import { borgEnableOwner, borgExecute } from "@/lib/borg-client";
 import { AppShell } from "@/components/app-shell";
 import { useWallet } from "@/components/wallet-provider";
 import { Badge, Button, Field, Notice, Panel, Spinner, cx, errMsg, inputCls, short, useToast } from "@/components/ui";
@@ -79,13 +77,7 @@ function Body() {
             onClick={() =>
               run(
                 "enable",
-                async () => {
-                  // 以這台裝置的 Passkey 簽署 challenge：簽署的這把金鑰成為主人合約的根 Passkey
-                  const { challenge } = await api<{ challenge: Hex }>("/api/borg/owner");
-                  const { keyId, sig } = await signWithPasskey(challenge, w.passkeys);
-                  const pk = w.passkeys.find((p) => p.keyId.toLowerCase() === keyId.toLowerCase())!;
-                  return api("/api/borg/owner", { challenge, passkey: { keyId, qx: pk.qx, qy: pk.qy }, sig });
-                },
+                () => borgEnableOwner(w),
                 "主人合約已建立",
               )
             }
