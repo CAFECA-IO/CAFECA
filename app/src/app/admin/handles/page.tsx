@@ -19,7 +19,7 @@ type Res = {
 const STATE: Record<Info["state"], { label: string; tone: "ok" | "warn" | "danger" | "neutral" | "brand" }> = {
   active: { label: "使用中", tone: "ok" },
   retired: { label: "使用者舊代稱（保留中）", tone: "neutral" },
-  reserved: { label: "平台保留", tone: "brand" },
+  reserved: { label: "平臺保留", tone: "brand" },
   word: { label: "系統保留字", tone: "warn" },
   free: { label: "未使用", tone: "neutral" },
 };
@@ -89,7 +89,7 @@ export default function HandlesPage() {
   return (
     <AdminPage
       title="代稱管理"
-      description="依服務條款第三條第 3 項，管理者可以變更或移除冒用他人、品牌或官方名義、不雅或違法的代稱，並保留或釋出代稱。被變更或移除的舊代稱改由平台保留，避免被他人立即註冊冒用。"
+      description="依服務條款第三條第 3 項，管理者可以變更或移除冒用他人、品牌或官方名義、不雅或違法的代稱，並保留或釋出代稱。被變更或移除的舊代稱改由平臺保留，避免被他人立即註冊冒用。"
       width="narrow"
     >
       <form
@@ -127,7 +127,7 @@ export default function HandlesPage() {
                     disabled={!newHandle}
                     onClick={() =>
                       act(
-                        { title: r.current ? `把 @${r.current} 改為 @${newHandle}？` : `為這個帳號設定 @${newHandle}？`, body: r.current ? `舊代稱 @${r.current} 改由平台保留，其他人不能註冊。` : "使用者之後仍可以自行更改代稱。", confirmLabel: "變更代稱", danger: !!r.current },
+                        { title: r.current ? `把 @${r.current} 改為 @${newHandle}？` : `為這個帳號設定 @${newHandle}？`, body: r.current ? `舊代稱 @${r.current} 改由平臺保留，其他人不能註冊。` : "使用者之後仍可以自行更改代稱。", confirmLabel: "變更代稱", danger: !!r.current },
                         { action: "set", account: r.account, handle: newHandle },
                         (x) => `已改為 @${x.to}${notified(x)}`,
                       )
@@ -141,7 +141,7 @@ export default function HandlesPage() {
                       busy={busy}
                       onClick={() =>
                         act(
-                          { title: `移除 @${r.current}？`, body: "這個帳號將沒有代稱，舊代稱改由平台保留，其他人不能註冊。", confirmLabel: "移除代稱", danger: true },
+                          { title: `移除 @${r.current}？`, body: "這個帳號將沒有代稱，舊代稱改由平臺保留，其他人不能註冊。", confirmLabel: "移除代稱", danger: true },
                           { action: "remove", account: r.account },
                           (x) => `已移除 @${x.handle}${notified(x)}`,
                         )
@@ -157,10 +157,10 @@ export default function HandlesPage() {
 
             {(r.info.state === "free" || r.info.state === "reserved" || r.info.state === "retired") && r.handle && (
               <div className="space-y-2 rounded-xl border border-line p-3">
-                <div className="text-sm font-medium">{r.info.state === "free" ? "平台保留這個代稱" : "釋出保留，讓其他人可以註冊"}</div>
+                <div className="text-sm font-medium">{r.info.state === "free" ? "平臺保留這個代稱" : "釋出保留，讓其他人可以註冊"}</div>
                 {r.info.state === "retired" && <p className="text-xs text-ink-3">這是使用者換掉的舊代稱（或已刪除帳號的代稱），原本保留給該使用者。釋出後任何人都可以註冊。</p>}
                 {r.info.state === "free" ? (
-                  <Button variant="secondary" size="sm" busy={busy} onClick={() => act({ title: `平台保留 @${r.handle}？`, body: "保留後任何人都不能註冊這個代稱，直到釋出為止。", confirmLabel: "平台保留" }, { action: "reserve", handle: r.handle }, () => `已保留 @${r.handle}`)}>平台保留</Button>
+                  <Button variant="secondary" size="sm" busy={busy} onClick={() => act({ title: `平臺保留 @${r.handle}？`, body: "保留後任何人都不能註冊這個代稱，直到釋出為止。", confirmLabel: "平臺保留" }, { action: "reserve", handle: r.handle }, () => `已保留 @${r.handle}`)}>平臺保留</Button>
                 ) : (
                   <Button variant="secondary" size="sm" busy={busy} onClick={() => act({ title: `釋出 @${r.handle}？`, body: "釋出後任何人都可以註冊這個代稱。", confirmLabel: "釋出", danger: true }, { action: "release", handle: r.handle }, () => `已釋出 @${r.handle}`)} testId="handle-release">釋出</Button>
                 )}
@@ -170,11 +170,11 @@ export default function HandlesPage() {
         </Panel>
       )}
 
-      <Panel title={`平台保留的代稱（${data?.reserved.length ?? 0}）`}>
+      <Panel title={`平臺保留的代稱（${data?.reserved.length ?? 0}）`}>
         {!data ? (
           <AdminLoading />
         ) : data.reserved.length === 0 ? (
-          <p className="text-sm text-ink-3">沒有平台保留的代稱。系統保留字（cafeca、admin、support、official 等）不列在這裡，任何人都不能註冊。</p>
+          <p className="text-sm text-ink-3">沒有平臺保留的代稱。系統保留字（cafeca、admin、support、official 等）不列在這裡，任何人都不能註冊。</p>
         ) : (
           <ul className="divide-y divide-line text-sm">
             {data.reserved.map((x) => (

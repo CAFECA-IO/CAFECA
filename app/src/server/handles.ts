@@ -147,7 +147,7 @@ export async function adminReserveHandle(by: string, raw: string, reasonRaw: str
   await update((s) => {
     const st = handleState(s, h);
     if (st.state === "active" || st.state === "retired") throw new HttpError(409, `@${h} 屬於使用者 ${st.owner}，請先移除`);
-    if (st.state === "reserved") throw new HttpError(409, `@${h} 已由平台保留`);
+    if (st.state === "reserved") throw new HttpError(409, `@${h} 已由平臺保留`);
     s.reservedHandles ??= {};
     s.reservedHandles[h] = { by, at: Date.now(), reason };
   });

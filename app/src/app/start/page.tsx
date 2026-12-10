@@ -168,7 +168,7 @@ export default function Onboarding() {
       <Panel className="rise">
         <div className="space-y-3">{known ? [loginBtn, createBtn] : [createBtn, loginBtn]}</div>
         <p className="mt-4 text-xs leading-relaxed text-ink-3">
-          建立身分時，裝置會以指紋或臉部辨識產生一把私鑰，私鑰不會離開裝置的安全晶片。身分地址由這把金鑰的公鑰決定；之後可以加入其他裝置一起管理，完成實名驗證後還會有平台備援金鑰，也可以購買
+          建立身分時，裝置會以指紋或臉部辨識產生一把私鑰，私鑰不會離開裝置的安全晶片。身分地址由這把金鑰的公鑰決定；之後可以加入其他裝置一起管理，完成實名驗證後還會有平臺備援金鑰，也可以購買
           CAFECA 實體卡。
         </p>
 

@@ -19,7 +19,7 @@ export const ADMIN_GROUPS: AdminGroup[] = [
     label: "使用者",
     pages: [
       { href: "/admin/accounts", title: "帳號管理", desc: "查詢帳號、久未使用帳號的預定刪除與刪除", roles: ["admin"], icon: "M9 11a4 4 0 100-8 4 4 0 000 8zM2 21c.8-3.5 3.6-5.5 7-5.5s6.2 2 7 5.5M17 11h5M19.5 8.5v5" },
-      { href: "/admin/handles", title: "代稱管理", desc: "變更或移除違規代稱、平台保留與釋出", roles: ["admin"], icon: "M16 12a4 4 0 10-1.2 2.9c.7.7 1.7 1.1 2.7 1.1 1.4 0 2.5-1.3 2.5-3V12a8 8 0 10-3.1 6.3M12 16a4 4 0 110-8" },
+      { href: "/admin/handles", title: "代稱管理", desc: "變更或移除違規代稱、平臺保留與釋出", roles: ["admin"], icon: "M16 12a4 4 0 10-1.2 2.9c.7.7 1.7 1.1 2.7 1.1 1.4 0 2.5-1.3 2.5-3V12a8 8 0 10-3.1 6.3M12 16a4 4 0 110-8" },
       { href: "/admin/agents", title: "智能代理", desc: "公司登記的智能代理、檢舉複核、暫停與恢復", roles: ["admin"], icon: "M12 3l1.6 4.7a3 3 0 001.9 1.9L20 11l-4.5 1.4a3 3 0 00-1.9 1.9L12 19l-1.6-4.7a3 3 0 00-1.9-1.9L4 11l4.5-1.4a3 3 0 001.9-1.9z" },
     ],
   },

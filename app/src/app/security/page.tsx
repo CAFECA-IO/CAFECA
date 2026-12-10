@@ -196,7 +196,7 @@ function SecurityBody() {
       <Panel title="身分">
         <dl className="space-y-1.5 text-sm">
           <Row k="身分根" v="FIDO2 裝置金鑰（無第三方登入）" />
-          <Row k="平台備援" v={chain.guardian ? <Badge tone="brand">已啟用</Badge> : <Badge>未啟用</Badge>} />
+          <Row k="平臺備援" v={chain.guardian ? <Badge tone="brand">已啟用</Badge> : <Badge>未啟用</Badge>} />
           <Row k="身分地址" v={<span className="font-mono text-xs">{short(w.address, 8)}</span>} />
           <Row k="身分等級" v={chain.level >= 2 ? <Badge tone="ok">L2 實名</Badge> : <Badge>L0</Badge>} />
           <Row k="帳戶模式" v={chain.masterMode ? <Badge tone="brand">主金鑰模式</Badge> : <Badge>標準模式</Badge>} />
@@ -206,13 +206,13 @@ function SecurityBody() {
       {recovery && (
         <Panel title="進行中的恢復" action={<Badge tone="danger">恢復進行中</Badge>}>
           <p className="mb-3 text-sm text-ink-2">
-            平台備援金鑰發起了恢復{recovery.escalated ? "（爭議升級，已經過平台人工複核）" : ""}，預計
+            平臺備援金鑰發起了恢復{recovery.escalated ? "（爭議升級，已經過平臺人工複核）" : ""}，預計
             {new Date(recovery.readyAt * 1000).toLocaleString("zh-TW")} 生效，屆時所有裝置金鑰會被新裝置取代。若非本人操作，請立即取消。
           </p>
           <Button variant="danger" className="w-full" onClick={cancelRecovery} busy={busy === "cr"} disabled={recovery.escalated && !chain.masterMode}>
             {recovery.escalated ? "以實體卡取消恢復" : "取消恢復請求"}
           </Button>
-          {recovery.escalated && <p className="mt-2 text-xs text-ink-3">升級恢復只有實體卡能取消。沒有卡片時請聯絡 CAFECA 客服，平台會以根金鑰輪替備援金鑰。</p>}
+          {recovery.escalated && <p className="mt-2 text-xs text-ink-3">升級恢復只有實體卡能取消。沒有卡片時請聯絡 CAFECA 客服，平臺會以根金鑰輪替備援金鑰。</p>}
         </Panel>
       )}
 
@@ -268,7 +268,7 @@ function SecurityBody() {
           ))}
           <li className="py-2.5">
             <div className="flex items-center gap-2 text-sm font-medium">
-              平台備援金鑰{chain.guardian ? <Badge tone="brand">HSM 託管</Badge> : <Badge>未啟用</Badge>}
+              平臺備援金鑰{chain.guardian ? <Badge tone="brand">HSM 託管</Badge> : <Badge>未啟用</Badge>}
             </div>
             <div className="text-xs text-ink-3">
               {chain.guardian ? (
@@ -367,7 +367,7 @@ function SecurityBody() {
       <TermsSummary />
 
       <Notice>
-        遺失裝置時：還有其他裝置就直接移除遺失的那台；有實體卡可立即把新裝置加回；全部遺失時，用平台備援金鑰重新驗證本人（證件＋臉部影像），等待 48 小時（已綁卡 7 天）後生效。Passkey 若有雲端同步，換機後直接登入即可。
+        遺失裝置時：還有其他裝置就直接移除遺失的那台；有實體卡可立即把新裝置加回；全部遺失時，用平臺備援金鑰重新驗證本人（證件＋臉部影像），等待 48 小時（已綁卡 7 天）後生效。Passkey 若有雲端同步，換機後直接登入即可。
       </Notice>
 
       <Button variant="secondary" className="w-full" onClick={logout}>登出此裝置</Button>

@@ -162,7 +162,7 @@ export const OP_KIND_LABEL: Record<number, string> = {
   16: "聊天裝置",
   17: "取消恢復",
   18: "恢復：新增裝置",
-  19: "啟用平台備援金鑰",
+  19: "啟用平臺備援金鑰",
 };
 
 /** v2 身分狀態（IdentityRegistry.Status） */

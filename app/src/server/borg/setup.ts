@@ -112,7 +112,7 @@ export async function borgSetup() {
       source: SRC[issuerSrc.source],
       detail: issuerSrc.label ? `HSM 標籤 ${issuerSrc.label}` : undefined,
       actions: keyGen(issuerSrc) ? [...keyGen(issuerSrc)!] : undefined,
-      how: ["簽主人身分憑證用，不需要 nanite。", genHow, "更換後要請 Borg 平台認可新地址；舊地址簽過的憑證不受影響。"],
+      how: ["簽主人身分憑證用，不需要 nanite。", genHow, "更換後要請 Borg 平臺認可新地址；舊地址簽過的憑證不受影響。"],
     },
     {
       key: "relayer",
@@ -139,11 +139,11 @@ export async function borgSetup() {
     },
     {
       key: "issuer-listed",
-      title: "Borg 平台已認可 CAFECA 為發行者",
+      title: "Borg 平臺已認可 CAFECA 為發行者",
       ok: recognized,
       value: issuerAddr ?? undefined,
       detail: recognized === null ? (issuerAddr && chainOk ? "無法查詢 Borg 協定的 isIssuer" : "需要先設定發行者金鑰並連上 BorgChain") : recognized ? undefined : "尚未認可",
-      how: ["把上方的發行者地址交給 Borg 平台，由平台以 setIssuer(發行者地址, true) 加入認可清單。", "加入前簽發的憑證在鏈上登記時會被拒絕。"],
+      how: ["把上方的發行者地址交給 Borg 平臺，由平臺以 setIssuer(發行者地址, true) 加入認可清單。", "加入前簽發的憑證在鏈上登記時會被拒絕。"],
     },
   ];
   const ready = [...connection, ...keys, ...chain].every((x) => x.ok === true);
@@ -165,7 +165,7 @@ export async function borgSetup() {
     sections: [
       { title: "連線", steps: connection },
       { title: "金鑰", steps: keys },
-      { title: "合約與 Borg 平台", steps: chain },
+      { title: "合約與 Borg 平臺", steps: chain },
       { title: "開放", steps: release },
     ],
     keyBackend: hsm ? "HSM（pkcs11）" : "本機（非正式模式）",

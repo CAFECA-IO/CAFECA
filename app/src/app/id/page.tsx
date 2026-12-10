@@ -38,7 +38,7 @@ function IdBody() {
   const name = w.kycLeaves?.find((l) => l.field === "name")?.value;
   const checks = [
     { ok: chain.level >= 2, label: "實名驗證（證件＋臉部影像）", href: "/kyc" },
-    { ok: !!chain.guardian, label: "平台備援金鑰", href: "/kyc" },
+    { ok: !!chain.guardian, label: "平臺備援金鑰", href: "/kyc" },
     { ok: chain.masterMode || (keys?.cards ?? 0) > 0, label: "CAFECA 實體卡", href: "/card" },
     { ok: (keys?.devices ?? 0) >= 2, label: `裝置金鑰 ${keys ? keys.devices : "—"} 把（建議至少 2 台）`, href: "/security" },
   ];
@@ -103,7 +103,7 @@ function IdFront({ name, handle, level, guardian, card, createdAt, address }: { 
 
       <dl className="relative mt-auto grid grid-cols-2 gap-x-3 gap-y-2.5 text-sm">
         <Info k="建立於" v={new Date(createdAt).toLocaleDateString("zh-TW")} />
-        <Info k="平台備援" v={guardian ? "已啟用" : "未啟用"} />
+        <Info k="平臺備援" v={guardian ? "已啟用" : "未啟用"} />
         <Info k="實體卡" v={card ? "已綁定" : "未持有"} />
         <Info k="身分地址" v={<span className="font-mono text-xs">{short(address, 4)}</span>} />
       </dl>

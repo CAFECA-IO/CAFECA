@@ -111,9 +111,9 @@ function Body() {
         <Panel key={a.id}>
           <AgentTitle
             agent={a}
-            right={a.status === "active" ? <Badge tone="ok">使用中</Badge> : a.status === "suspended" ? <Badge tone="danger">平台暫停</Badge> : <Badge>已停用</Badge>}
+            right={a.status === "active" ? <Badge tone="ok">使用中</Badge> : a.status === "suspended" ? <Badge tone="danger">平臺暫停</Badge> : <Badge>已停用</Badge>}
           />
-          {a.status === "suspended" && <Notice tone="danger">{a.statusReason ?? "平台暫停"}。請聯絡 contact@cafeca.io 申請複核。</Notice>}
+          {a.status === "suspended" && <Notice tone="danger">{a.statusReason ?? "平臺暫停"}。請聯絡 contact@cafeca.io 申請複核。</Notice>}
           <p className="mt-2 text-sm text-ink-2">{a.purpose}</p>
           <div className="mt-2 flex flex-wrap gap-1.5">
             {a.scopes.map((s) => (

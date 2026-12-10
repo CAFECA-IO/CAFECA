@@ -197,7 +197,7 @@ function Recover() {
             {review.status === "rejected"
               ? `驗證未通過：${review.reasons.join("；") || "請重新拍攝"}`
               : review.status === "review"
-                ? "你送出的證件與臉部影像需要人工複核。核准後平台會自動發起恢復，時間鎖從那時開始計算。"
+                ? "你送出的證件與臉部影像需要人工複核。核准後平臺會自動發起恢復，時間鎖從那時開始計算。"
                 : "後台正在驗證你的證件與臉部影像…"}
           </p>
           <Button className="w-full" variant="secondary" onClick={() => pollRecovery(local, 1)} busy={busy === "poll"}>重新查詢</Button>
@@ -217,7 +217,7 @@ function Recover() {
           <p className="mb-3 text-sm text-ink-2">
             {done.immediate
               ? "卡片已確認，這台裝置的新金鑰已加入你的身分。"
-              : `平台備援金鑰已發起恢復，${done.readyAt ? new Date(done.readyAt * 1000).toLocaleString("zh-TW") : "時間鎖到期"} 後可執行。期間轉出凍結，你舊有的任何裝置或實體卡都能取消。到期後回到本頁執行恢復，舊的裝置金鑰會被清除（實體卡保留）。`}
+              : `平臺備援金鑰已發起恢復，${done.readyAt ? new Date(done.readyAt * 1000).toLocaleString("zh-TW") : "時間鎖到期"} 後可執行。期間轉出凍結，你舊有的任何裝置或實體卡都能取消。到期後回到本頁執行恢復，舊的裝置金鑰會被清除（實體卡保留）。`}
           </p>
           <TxLink hash={done.tx} />
           {done.immediate && <Button className="mt-3 w-full" onClick={() => router.replace("/id")}>前往我的身分證</Button>}
@@ -236,7 +236,7 @@ function Recover() {
               <div className="mt-2 flex flex-wrap gap-1.5">
                 {info.master ? <Badge tone="brand">已綁定 CAFECA 卡</Badge> : <Badge>未綁卡</Badge>}
                 {info.level >= 2 ? <Badge tone="ok">L2 實名</Badge> : <Badge>L0</Badge>}
-                {info.guardian ? <Badge tone="brand">平台備援已啟用</Badge> : <Badge>無平台備援</Badge>}
+                {info.guardian ? <Badge tone="brand">平臺備援已啟用</Badge> : <Badge>無平臺備援</Badge>}
                 {info.hasCard && <Badge tone="brand">此瀏覽器有卡片</Badge>}
               </div>
               {info.pending && (
@@ -271,10 +271,10 @@ function Recover() {
             </div>
 
             <div className="rounded-xl border border-line p-3">
-              <div className="text-sm font-medium">平台備援金鑰：重新驗證本人（{info.master ? "7 天" : "48 小時"}）</div>
+              <div className="text-sm font-medium">平臺備援金鑰：重新驗證本人（{info.master ? "7 天" : "48 小時"}）</div>
               <div className="mt-0.5 text-xs text-ink-2">
                 {!info.guardian
-                  ? "此身分沒有完成實名驗證，平台沒有備援金鑰可以協助"
+                  ? "此身分沒有完成實名驗證，平臺沒有備援金鑰可以協助"
                   : "裝置與卡片都不在身邊時使用：重新拍證件、錄臉部影像，與開戶時的 KYC 紀錄比對"}
               </div>
               {info.guardian && (

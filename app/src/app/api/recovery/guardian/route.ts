@@ -28,12 +28,12 @@ export const POST = handle(async (req: Request) => {
     functionName: "levelOf",
     args: [a],
   });
-  if (level < 2) throw new HttpError(403, "此身分沒有完成實名驗證，平台沒有備援金鑰可以協助恢復");
+  if (level < 2) throw new HttpError(403, "此身分沒有完成實名驗證，平臺沒有備援金鑰可以協助恢復");
   // v2 被撤銷（例如證據偽造）時不協助恢復；因前一次恢復而暫停的仍可重新驗證
-  if ((await identityState(a))?.status === IdentityStatus.REVOKED) throw new HttpError(403, "此身分的實名證明已被撤銷，無法以平台備援金鑰恢復");
+  if ((await identityState(a))?.status === IdentityStatus.REVOKED) throw new HttpError(403, "此身分的實名證明已被撤銷，無法以平臺備援金鑰恢復");
   const guardian = await currentGuardian(a);
   if (guardian.toLowerCase() !== guardianAddress(a).toLowerCase()) {
-    throw new HttpError(403, "此身分尚未啟用平台備援金鑰");
+    throw new HttpError(403, "此身分尚未啟用平臺備援金鑰");
   }
   const key = Object.keys((await read()).kyc).find((k) => k.toLowerCase() === a.toLowerCase());
   const rec = key ? (await read()).kyc[key] : undefined;

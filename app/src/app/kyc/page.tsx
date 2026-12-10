@@ -178,7 +178,7 @@ function KycBody() {
       let guardianTx: Hex | undefined;
       if (r.guardian) {
         guardianTx = await installGuardian(r.guardian);
-        toast(<span>平台備援金鑰已啟用 <TxLink hash={guardianTx} /></span>, "ok");
+        toast(<span>平臺備援金鑰已啟用 <TxLink hash={guardianTx} /></span>, "ok");
       }
       setDone({ kycTx: r.result.txHash as Hex, guardianTx });
       await refresh();
@@ -194,7 +194,7 @@ function KycBody() {
     try {
       const g = await api<Guardian>("/api/kyc/guardian", {});
       const tx = await installGuardian(g);
-      toast(<span>平台備援金鑰已啟用 <TxLink hash={tx} /></span>, "ok");
+      toast(<span>平臺備援金鑰已啟用 <TxLink hash={tx} /></span>, "ok");
       await refresh();
     } catch (e) {
       toast(errMsg(e), "danger");
@@ -213,7 +213,7 @@ function KycBody() {
           {done && <div className="mt-2"><TxLink hash={done.kycTx} /></div>}
         </Panel>
 
-        <Panel title="平台備援金鑰" action={chain.guardian ? <Badge tone="brand">已啟用</Badge> : <Badge tone="warn">未啟用</Badge>}>
+        <Panel title="平臺備援金鑰" action={chain.guardian ? <Badge tone="brand">已啟用</Badge> : <Badge tone="warn">未啟用</Badge>}>
           {chain.guardian ? (
             <div className="space-y-2 text-sm text-ink-2">
               <p>
@@ -222,13 +222,13 @@ function KycBody() {
               <ul className="list-disc space-y-0.5 pl-5 text-xs">
                 <li>不能簽署任何操作、不能直接加入裝置、不能動你的實體卡</li>
                 <li>發起恢復後需等待 48 小時（已綁卡 7 天），期間你任何一台裝置都能取消</li>
-                <li>萬一備援金鑰外洩，平台以離線根金鑰立即輪替</li>
+                <li>萬一備援金鑰外洩，平臺以離線根金鑰立即輪替</li>
               </ul>
             </div>
           ) : (
             <>
               <p className="mb-3 text-sm text-ink-2">實名驗證已通過，但備援金鑰還沒安裝到你的身分合約。</p>
-              <Button className="w-full" onClick={retryGuardian} busy={busy === "guardian"}>啟用平台備援金鑰</Button>
+              <Button className="w-full" onClick={retryGuardian} busy={busy === "guardian"}>啟用平臺備援金鑰</Button>
             </>
           )}
         </Panel>
@@ -269,7 +269,7 @@ function KycBody() {
       <Panel title="為什麼要實名驗證？">
         <ul className="list-disc space-y-1 pl-5 text-sm text-ink-2">
           <li>身分等級提升為 L2，可以向商家、網站證明「我是真人、已成年」而不透露個資</li>
-          <li>平台為你託管一把<strong>備援金鑰</strong>：所有裝置都遺失時，重新驗證本人就能找回身分</li>
+          <li>平臺為你託管一把<strong>備援金鑰</strong>：所有裝置都遺失時，重新驗證本人就能找回身分</li>
           <li>可以購買 CAFECA 實體卡</li>
         </ul>
       </Panel>

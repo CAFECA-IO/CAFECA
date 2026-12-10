@@ -157,7 +157,7 @@ export default function LinkDevicePage() {
             <PasskeyIcon className="size-5" /> 建立 Passkey
           </Button>
           <p className="mt-3 text-center text-xs text-ink-3">
-            身邊沒有已登入的裝置？<Link href="/recover" className="text-brand">改用實體卡或平台備援恢復</Link>
+            身邊沒有已登入的裝置？<Link href="/recover" className="text-brand">改用實體卡或平臺備援恢復</Link>
           </p>
         </Panel>
       ) : (

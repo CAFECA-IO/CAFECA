@@ -246,7 +246,7 @@ function EntityCard({ e, open, onToggle, onChanged }: { e: Entity; open: boolean
               <Button className="w-full" onClick={apply} busy={busy === "apply"} disabled={ubn.length !== 8} testId="entity-apply-btn">送出驗證</Button>
               <div className="mt-3 rounded-xl border border-line p-3" data-testid="entity-moeaca">
                 <div className="text-sm font-medium">或以工商憑證綁定（桌機＋讀卡機）</div>
-                <p className="mt-1 text-[11px] text-ink-3">用公司的工商憑證 IC 卡簽署綁定請求：統一編號取自憑證，不需比對代表人姓名、不需授權書。需要安裝 HiPKI 跨平台網頁元件（<a className="underline" href="https://moeaca.nat.gov.tw/download/download_4.html" target="_blank" rel="noreferrer">工商憑證管理中心下載</a>）。</p>
+                <p className="mt-1 text-[11px] text-ink-3">用公司的工商憑證 IC 卡簽署綁定請求：統一編號取自憑證，不需比對代表人姓名、不需授權書。需要安裝 HiPKI 跨平臺網頁元件（<a className="underline" href="https://moeaca.nat.gov.tw/download/download_4.html" target="_blank" rel="noreferrer">工商憑證管理中心下載</a>）。</p>
                 {cards === undefined ? (
                   <Button size="sm" variant="secondary" className="mt-2" onClick={detect} testId="moeaca-detect">偵測讀卡機</Button>
                 ) : cards === null ? (

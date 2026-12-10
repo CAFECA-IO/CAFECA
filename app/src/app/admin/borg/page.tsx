@@ -64,7 +64,7 @@ export default function AdminBorgPage() {
         body: (
           <>
             <p>舊金鑰會立即停用，新金鑰在伺服器或 HSM 內產生，不會顯示在畫面上。</p>
-            <p>{s.key === "issuer" ? "新的發行者地址需要 Borg 平台重新認可，期間無法簽發主人憑證。" : "請先把舊錢包剩下的 nanite 轉回營運金庫。"}</p>
+            <p>{s.key === "issuer" ? "新的發行者地址需要 Borg 平臺重新認可，期間無法簽發主人憑證。" : "請先把舊錢包剩下的 nanite 轉回營運金庫。"}</p>
           </>
         ),
         confirmLabel: "更換",

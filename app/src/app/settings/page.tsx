@@ -35,7 +35,7 @@ function SettingsBody() {
       <EmailPanel />
 
       <Group title="身分">
-        <Item href="/kyc" title="實名驗證" desc="證件＋臉部影像，啟用平台備援金鑰" right={chain.level >= 2 ? <Badge tone="ok">L2</Badge> : <Badge>未完成</Badge>} />
+        <Item href="/kyc" title="實名驗證" desc="證件＋臉部影像，啟用平臺備援金鑰" right={chain.level >= 2 ? <Badge tone="ok">L2</Badge> : <Badge>未完成</Badge>} />
         <Item href="/security" title="登入方式與裝置" desc="Passkey、新增或移除裝置、登入紀錄、資料揭露" />
         <Item href="/card" title="CAFECA 實體卡" desc="硬體金鑰：高風險操作確認、遺失手機時恢復" right={chain.masterMode ? <Badge tone="brand">已綁定</Badge> : <Badge>未持有</Badge>} />
         <Item href="/company" title="公司帳戶" desc="以商工登記驗證公司，和同事以公司身分登入" />

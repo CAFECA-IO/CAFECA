@@ -23,7 +23,7 @@ type Agent = {
 const STATUS: Record<Agent["status"], { label: string; tone: "ok" | "warn" | "danger" | "neutral" }> = {
   active: { label: "使用中", tone: "ok" },
   disabled: { label: "公司停用", tone: "neutral" },
-  suspended: { label: "平台暫停", tone: "danger" },
+  suspended: { label: "平臺暫停", tone: "danger" },
   revoked: { label: "已刪除", tone: "neutral" },
 };
 

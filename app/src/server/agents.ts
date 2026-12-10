@@ -101,7 +101,7 @@ function cleanInput(p: AgentInput, partial: boolean) {
     const name = (p.name ?? "").normalize("NFKC").replace(/\s+/g, " ").trim();
     if (name.length < 2 || name.length > 40) throw new HttpError(400, "名稱需要 2 到 40 個字");
     if (name.startsWith("@")) throw new HttpError(400, "名稱不能以 @ 開頭（避免與用戶代稱混淆）");
-    if (RESERVED.test(name)) throw new HttpError(400, "名稱不能使用平台保留字（例如 CAFECA、官方、客服）");
+    if (RESERVED.test(name)) throw new HttpError(400, "名稱不能使用平臺保留字（例如 CAFECA、官方、客服）");
     out.name = name;
   }
   if (p.purpose !== undefined || !partial) {
@@ -232,7 +232,7 @@ export async function updateAgent(me: Address, agentId: string, p: AgentInput & 
       throw new HttpError(409, "這個名稱已經有其他智能代理使用");
     Object.assign(a, input, { updatedAt: Date.now() });
     if (p.status) {
-      if (a.status === "suspended") throw new HttpError(409, "這個智能代理已被平台暫停，需由 CAFECA 複核後恢復");
+      if (a.status === "suspended") throw new HttpError(409, "這個智能代理已被平臺暫停，需由 CAFECA 複核後恢復");
       a.status = p.status;
       a.statusAt = Date.now();
       a.statusReason = p.status === "disabled" ? "公司停用" : undefined;
@@ -319,7 +319,7 @@ export async function authenticateClient(clientId: string, secret: string): Prom
 
 function assertAgentUsable(s: Store, a: AiAgent) {
   if (a.status === "revoked") throw new OAuthError("invalid_client", "這個智能代理已刪除", 401);
-  if (a.status === "suspended") throw new OAuthError("unauthorized_client", `這個智能代理已被平台暫停：${a.statusReason ?? "待複核"}`, 403);
+  if (a.status === "suspended") throw new OAuthError("unauthorized_client", `這個智能代理已被平臺暫停：${a.statusReason ?? "待複核"}`, 403);
   if (a.status === "disabled") throw new OAuthError("unauthorized_client", "這個智能代理已被公司停用", 403);
   if (!entityUsable(s, a.entity)) throw new OAuthError("unauthorized_client", "負責的公司帳戶目前不是已驗證狀態", 403);
 }

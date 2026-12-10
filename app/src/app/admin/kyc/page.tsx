@@ -323,7 +323,7 @@ function Detail({ c, onDone }: { c: Case; onDone: () => void }) {
             <Button variant="danger" onClick={() => decide("rejected")} busy={busy === "rejected"} disabled={!!busy} testId="review-reject">退件</Button>
             <Button onClick={() => decide("approved")} busy={busy === "approved"} disabled={!!busy || (onboard && !fieldsReady)} testId="review-approve">核准並寫入 L2</Button>
           </div>
-          <p className="mt-2 text-xs text-ink-3">{c.purpose === "recover" ? "核准恢復案件＝確認與開戶時是同一人，會以平台備援金鑰發起恢復（48 小時／有卡 7 天時間鎖）。" : "核准後寫入實名證明（v1＋v2），使用者端會接著安裝平台備援金鑰。"}</p>
+          <p className="mt-2 text-xs text-ink-3">{c.purpose === "recover" ? "核准恢復案件＝確認與開戶時是同一人，會以平臺備援金鑰發起恢復（48 小時／有卡 7 天時間鎖）。" : "核准後寫入實名證明（v1＋v2），使用者端會接著安裝平臺備援金鑰。"}</p>
         </Panel>
       )}
     </div>
