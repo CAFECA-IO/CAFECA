@@ -18,6 +18,24 @@ function run(args: string[], input?: Buffer): Promise<Buffer> {
   });
 }
 
+/**
+ * 臉部影像轉成每個瀏覽器都能播放、能拖曳進度的 MP4（H.264＋AAC，moov 在檔頭）。
+ * 手機錄的 WebM（Chrome／Android）在 Safari 不能播，MediaRecorder 的 WebM 也沒有長度資訊而無法拖曳。
+ * 原檔保留不動（活體檢查與保存期限都以原檔為準），這份只給後台複核播放。
+ */
+export async function reviewMp4(src: string, dst: string) {
+  const tmp = `${dst}.tmp.mp4`;
+  try {
+    await run(["-y", "-i", src, "-map", "0:v:0", "-map", "0:a:0?", "-c:v", "libx264", "-preset", "veryfast", "-crf", "26", "-pix_fmt", "yuv420p", "-vf", "scale=trunc(iw/2)*2:trunc(ih/2)*2", "-c:a", "aac", "-b:a", "96k", "-movflags", "+faststart", tmp]);
+  } catch (e) {
+    // 沒有 libx264 的 ffmpeg：MP4 原檔改為只重新封裝（把 moov 移到檔頭）
+    if (!src.endsWith(".mp4")) throw e;
+    await run(["-y", "-i", src, "-c", "copy", "-movflags", "+faststart", tmp]);
+  }
+  const { rename } = await import("fs/promises");
+  await rename(tmp, dst);
+}
+
 export async function ffmpegAvailable() {
   return run(["-version"]).then(() => true, () => false);
 }

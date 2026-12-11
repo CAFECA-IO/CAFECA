@@ -43,6 +43,9 @@ export async function retentionTargets(now = Date.now()): Promise<Target[]> {
   return out;
 }
 
+/** 後台複核播放用的臉部影像轉檔 */
+export const REVIEW_VIDEO = "face.review.mp4";
+
 async function purgeCase(account: string, c: KycCase) {
   const dir = caseDir(account, c.id);
   const removed: string[] = [];
@@ -50,6 +53,8 @@ async function purgeCase(account: string, c: KycCase) {
     const f = path.join(dir, c.files[k]);
     if (await fs.rm(f).then(() => true, () => false)) removed.push(k);
   }
+  // 後台播放用的轉檔（見 kyc-ml/media.ts reviewMp4）
+  await fs.rm(path.join(dir, REVIEW_VIDEO)).catch(() => undefined);
   const cj = path.join(dir, "case.json");
   const raw = await fs.readFile(cj, "utf8").catch(() => null);
   if (raw) {

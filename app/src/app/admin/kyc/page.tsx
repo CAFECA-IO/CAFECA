@@ -245,7 +245,7 @@ function Detail({ c, onDone }: { c: Case; onDone: () => void }) {
           <img src={f("front")} alt="證件正面（浮水印版）" className="w-full rounded-xl border border-line" />
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img src={f("back")} alt="證件反面（浮水印版）" className="w-full rounded-xl border border-line" />
-          <video src={f("face")} controls className="w-full rounded-xl border border-line bg-black" />
+          <FaceVideo src={f("face")} />
         </div>
       </Panel>
       <div className="grid gap-4 md:grid-cols-2">
@@ -328,4 +328,16 @@ function Detail({ c, onDone }: { c: Case; onDone: () => void }) {
       )}
     </div>
   );
+}
+
+/** 臉部影像：伺服器第一次播放時轉成 MP4（可能要幾秒）；無法播放時說明原因 */
+function FaceVideo({ src }: { src: string }) {
+  const [err, setErr] = useState(false);
+  if (err)
+    return (
+      <div className="grid min-h-40 place-items-center rounded-xl border border-line bg-surface-2 p-4 text-center text-sm text-ink-3">
+        無法播放臉部影像。請重新整理再試；仍無法播放時，請確認伺服器已安裝 ffmpeg。
+      </div>
+    );
+  return <video src={src} controls playsInline preload="metadata" className="w-full rounded-xl border border-line bg-black" onError={() => setErr(true)} />;
 }
