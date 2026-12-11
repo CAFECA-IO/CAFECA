@@ -113,8 +113,12 @@ ABI 與部署用 bytecode 已經更新：`app/scripts/artifacts/KeyringValidator
 
    - 指令會從鏈上的第一代合約讀出建構子參數：通道合約、DeviceDirectory、卡片發行者登記、額度管理者（limitAdmin）、備援金鑰根授權（authority）、工廠的預設額度與帳戶實作。新合約與第一代完全一致。
    - 有 CafecaCreate3Factory 時以 CREATE3 部署（標籤 `Erc7739Hasher`、`KeyringValidator2`、`RecoveryValidator2`、`IdentityAccountFactory3`），各鏈地址相同。
-   - 完成後寫入 `deployments/<network>.<env>.json` 的 `erc7739Hasher`、`keyring2`、`recovery2`、`factory3`，並印出新的 `CAFECA_DEPLOYMENT=…`。
-   - 已部署過時會停止；確定要重新部署才加 `--force`。注意：重新部署會讓已經用舊 keyring2 的身分失去對照，不要在已有使用者後重新部署。
+   - 部署檔會自動更新。既有的合約位址依序從這三個地方讀取：`--from <檔案>`、環境變數 `CAFECA_DEPLOYMENT`、`deployments/<network>.<env>.json`。
+   - 部署檔缺欄位、`deployed: false`（例如只部署過存證合約或代幣），或檔案不存在時，會用這個環境部署者的 CREATE3 預測地址，找出鏈上實際已部署的合約補上；索引起點 `startBlock` 也會從鏈上找。
+   - 找不到身分合約時，會列出每個來源的原因。最常見的原因是用了別的環境的部署金鑰。
+   - 完成後寫入 `erc7739Hasher`、`keyring2`、`recovery2`、`factory3`，並印出新的 `CAFECA_DEPLOYMENT=…`。
+   - 已部署過時，再執行只會更新部署檔、印出設定。確定要重新部署才加 `--force`；不要在已有使用者後重新部署，否則已經用舊 keyring2 的身分會失去對照。
+   - `--factory`、`--identity`、`--entity`、`--anchor` 也改用同樣的方式讀取並更新部署檔。
 
 3. **更新環境變數**：把印出的 `CAFECA_DEPLOYMENT` 設到該環境的 Caloud App env，然後重新部署或重新啟動 App。
    本機開發只要重新啟動 `npm run dev`。

@@ -76,6 +76,9 @@ function saveDeployment(d: Record<string, unknown>) {
   console.log(`部署到 Caloud 時，把下面這行加入 ${CAFECA_ENV} App 的 env：\nCAFECA_DEPLOYMENT=${JSON.stringify(d)}\n`);
 }
 
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+type Dep = Record<string, any>;
+
 function parseEnv(text: string): Record<string, string> {
   const out: Record<string, string> = {};
   for (const line of text.split(/\r?\n/)) {
@@ -316,11 +319,147 @@ async function main() {
     if (rc.status !== "success") throw new Error(`${name}.${fn} 失敗 ${hash}`);
   }
 
+  /** CREATE3 標籤 → 部署檔欄位（與上面各段 deploy() 使用的標籤一致） */
+  const C3_LABELS: Record<string, string> = {
+    entryPoint: "EntryPoint",
+    accountImpl: "CafecaAccount",
+    attestation: "AttestationRegistry",
+    deviceDirectory: "DeviceDirectory",
+    keyring: "KeyringValidator",
+    recovery: "RecoveryValidator",
+    channelValidator: "ChannelValidator",
+    channelManager: "ChannelManager",
+    ctwd: "CTWD",
+    cusd: "CUSD",
+    factory: "IdentityAccountFactory",
+    identityRegistry: "IdentityRegistry",
+    paymaster: "CafecaPaymaster",
+    memberValidator: "MemberValidator",
+    entityFactory: "EntityAccountFactory",
+    auditAnchor: "AuditAnchor",
+    cafecaAnchor: "CafecaAnchor",
+    erc7739Hasher: "Erc7739Hasher",
+    keyring2: "KeyringValidator2",
+    recovery2: "RecoveryValidator2",
+    factory3: "IdentityAccountFactory3",
+  };
+
+  const hasCode = async (a: unknown) => {
+    if (typeof a !== "string" || !/^0x[0-9a-fA-F]{40}$/.test(a)) return false;
+    const c = await pub.getCode({ address: a as Address });
+    return !!c && c !== "0x";
+  };
+
+  /** 以 CREATE3 預測地址找出這個部署者在本鏈已部署的合約（有合約才算） */
+  async function discoverDeployment(): Promise<Dep> {
+    const found: Dep = {};
+    if (!C3) return found;
+    for (const [k, label] of Object.entries(C3_LABELS)) {
+      const a = await predicted(label);
+      if (await hasCode(a)) found[k] = a;
+    }
+    // 額度計價代幣：以工廠的 defaultToken 為準（新部署＝CTWD）
+    if (found.factory) found.twdc = await pub.readContract({ address: found.factory, abi: artifact("IdentityAccountFactory").abi, functionName: "defaultToken" } as never);
+    // Boltchain 時期的工廠（npm run legacy:replay 重建的）
+    try {
+      const lg = JSON.parse(readFileSync(path.join(ROOT, "deployments", "legacy-identities.json"), "utf8"))["boltchain-testnet"];
+      if ((await hasCode(lg?.factory?.address)) && (await hasCode(lg?.accountImpl?.address))) {
+        found.legacyFactory = getAddress(lg.factory.address);
+        found.legacyAccountImpl = getAddress(lg.accountImpl.address);
+      }
+    } catch {
+      /* 沒有 legacy 設定 */
+    }
+    // 索引起點：完整部署最先部署的 EntryPoint（沒有時用 KeyringValidator）所在的區塊（二分搜尋）
+    const first = found.entryPoint ?? found.keyring;
+    if (first) {
+      let lo = 0n;
+      let hi = await pub.getBlockNumber();
+      while (lo < hi) {
+        const mid = (lo + hi) / 2n;
+        const c = await pub.getCode({ address: first, blockNumber: mid }).catch(() => undefined);
+        if (c && c !== "0x") hi = mid;
+        else lo = mid + 1n;
+      }
+      found.startBlock = Number(lo);
+    }
+    return found;
+  }
+
+  /**
+   * 既有的身分合約部署（--erc7739、--factory、--identity、--entity、--anchor 共用），並自動更新部署檔：
+   * 1. 讀 --from <檔案>、環境變數 CAFECA_DEPLOYMENT、deployments/<network>.<env>.json 中第一個屬於本鏈的；
+   * 2. 有 CafecaCreate3Factory 時，以預測地址找出鏈上實際已部署的合約，補上部署檔缺少的欄位
+   *    （例如部署檔只記了存證合約或代幣、或在別台機器部署）；
+   * 3. 確認 keyring／recovery／factory 在鏈上有合約，寫回部署檔後回傳。
+   * 不看 deployed 旗標，以鏈上實際狀態為準。
+   */
+  async function existingIdentityDeployment(): Promise<Dep> {
+    const fromIdx = process.argv.indexOf("--from");
+    const sources: { name: string; load: () => string | null }[] = [
+      { name: fromIdx > 0 ? (process.argv[fromIdx + 1] ?? "--from") : "", load: () => (fromIdx > 0 && process.argv[fromIdx + 1] ? readFileSync(path.resolve(process.argv[fromIdx + 1]), "utf8") : null) },
+      { name: "環境變數 CAFECA_DEPLOYMENT", load: () => process.env.CAFECA_DEPLOYMENT || null },
+      { name: path.relative(ROOT, IN_FILE), load: () => (existsSync(IN_FILE) ? readFileSync(IN_FILE, "utf8") : null) },
+    ].filter((x) => x.name);
+    const notes: string[] = [];
+    let base: Dep = {};
+    let baseName = "";
+    for (const src of sources) {
+      let d: Dep;
+      try {
+        const raw = src.load();
+        if (!raw) continue;
+        d = JSON.parse(raw);
+      } catch (e) {
+        notes.push(`${src.name}：無法讀取（${e instanceof Error ? e.message : e}）`);
+        continue;
+      }
+      if (d.chainId !== chainId) {
+        notes.push(`${src.name}：chainId 是 ${d.chainId ?? "（沒有）"}，不是 ${chainId}，略過`);
+        continue;
+      }
+      base = d;
+      baseName = src.name;
+      break;
+    }
+    const found = await discoverDeployment();
+    // 部署檔裡的位址在鏈上沒有合約時，以鏈上找到的為準
+    const merged: Dep = { ...found };
+    for (const [k, v] of Object.entries(base)) {
+      if (typeof v === "string" && /^0x[0-9a-fA-F]{40}$/.test(v) && !(await hasCode(v))) {
+        if (!found[k]) notes.push(`${baseName}：${k} ${v} 在鏈上沒有合約`);
+        continue;
+      }
+      if (v !== undefined && v !== null) merged[k] = v;
+    }
+    merged.chainId = chainId;
+    const missing = ["keyring", "recovery", "factory", "accountImpl", "entryPoint"].filter((k) => !merged[k]);
+    if (missing.length) {
+      throw new Error(
+        [
+          `這條鏈上找不到 ${CAFECA_ENV} 環境的身分合約（缺少 ${missing.join("、")}）：`,
+          ...notes.map((w) => `  - ${w}`),
+          C3 ? `  - 以部署者 ${deployer.address} 的 CREATE3 預測地址也找不到；請確認用的是這個環境的部署金鑰（${path.relative(ROOT, KEY_FILE)}）` : "  - 沒有 CafecaCreate3Factory，無法自動找出合約",
+          "可以把該環境 App 目前的 CAFECA_DEPLOYMENT 帶進來：CAFECA_DEPLOYMENT='{...}' 或 --from <檔案>；或先完整部署（npm run deploy）。",
+        ].join("\n"),
+      );
+    }
+    merged.deployed = true;
+    merged.startBlock ??= found.startBlock ?? 0;
+    for (const n of notes) console.log(`  註：${n}`);
+    const before = existsSync(IN_FILE) ? readFileSync(IN_FILE, "utf8") : "";
+    const after = JSON.stringify(merged, null, 2) + "\n";
+    if (before !== after) {
+      writeFileSync(OUT_FILE, after, { mode: 0o600 });
+      const added = Object.keys(merged).filter((k) => !(k in base));
+      console.log(`已更新部署檔 ${path.relative(ROOT, OUT_FILE)}（依據：${baseName || "鏈上 CREATE3 預測地址"}${added.length ? `；由鏈上補上 ${added.join("、")}` : ""}）`);
+    }
+    return merged;
+  }
+
   // 只重新部署工廠（其餘合約不變時使用：npm run deploy -- --factory）
   if (factoryOnly) {
-    if (!existsSync(IN_FILE)) throw new Error("找不到既有部署，請先完整部署");
-    const d = JSON.parse(readFileSync(IN_FILE, "utf8"));
-    if (!d.deployed || d.chainId !== chainId) throw new Error("既有部署不在這條鏈上，請先完整部署");
+    const d = await existingIdentityDeployment();
     console.log("只重新部署 IdentityAccountFactory…");
     const factory = await deploy("IdentityAccountFactory", [
       d.accountImpl,
@@ -354,9 +493,7 @@ async function main() {
 
   // 增量部署 IdentityRegistry v2：npm run deploy -- --identity
   if (identityOnly) {
-    if (!existsSync(IN_FILE)) throw new Error("找不到既有部署，請先完整部署");
-    const d = JSON.parse(readFileSync(IN_FILE, "utf8"));
-    if (!d.deployed || d.chainId !== chainId) throw new Error("既有部署不在這條鏈上，請先完整部署");
+    const d = await existingIdentityDeployment();
     if (d.identityRegistry && !process.argv.includes("--force")) throw new Error(`已經部署過 IdentityRegistry（${d.identityRegistry}）；要重新部署請加 --force`);
 
     // 1. 取回舊 paymaster 的押金（質押需等 unlockStake 的延遲，留在原處）
@@ -396,9 +533,7 @@ async function main() {
   }
 
   if (entityOnly) {
-    if (!existsSync(IN_FILE)) throw new Error("找不到既有部署，請先完整部署");
-    const d = JSON.parse(readFileSync(IN_FILE, "utf8"));
-    if (!d.deployed || d.chainId !== chainId) throw new Error("既有部署不在這條鏈上，請先完整部署");
+    const d = await existingIdentityDeployment();
     if (!d.identityRegistry) throw new Error("需要先部署 IdentityRegistry v2（npm run deploy -- --identity）");
     if (d.entityFactory && !process.argv.includes("--force")) throw new Error(`已經部署過法人帳戶合約（${d.entityFactory}）；要重新部署請加 --force`);
     console.log("部署法人帳戶合約…");
@@ -446,9 +581,7 @@ async function main() {
   }
 
   if (anchorOnly) {
-    if (!existsSync(IN_FILE)) throw new Error("找不到既有部署，請先完整部署");
-    const d = JSON.parse(readFileSync(IN_FILE, "utf8"));
-    if (!d.deployed || d.chainId !== chainId) throw new Error("既有部署不在這條鏈上，請先完整部署");
+    const d = await existingIdentityDeployment();
     if (d.auditAnchor && !process.argv.includes("--force")) throw new Error(`已經部署過 AuditAnchor（${d.auditAnchor}）；要重新部署請加 --force`);
     const auditAnchor = await deploy("AuditAnchor", [deployer.address]);
     saveDeployment({ ...d, auditAnchor });
@@ -460,10 +593,13 @@ async function main() {
   // 不動既有合約與身分地址：部署 Erc7739Hasher、KeyringValidator2、RecoveryValidator（第二代）與第三版工廠。
   // 建構子參數一律從鏈上的第一代合約讀取（卡片發行者登記、額度管理者、通道合約、預設額度都與第一代相同）。
   if (process.argv.includes("--erc7739")) {
-    if (!existsSync(IN_FILE)) throw new Error("找不到既有部署，請先完整部署");
-    const d = JSON.parse(readFileSync(IN_FILE, "utf8"));
-    if (!d.deployed || d.chainId !== chainId) throw new Error("既有部署不在這條鏈上，請先完整部署");
-    if (d.keyring2 && !process.argv.includes("--force")) throw new Error(`已經部署過 KeyringValidator2（${d.keyring2}）；要重新部署請加 --force`);
+    const d = await existingIdentityDeployment();
+    if (d.keyring2 && d.recovery2 && d.factory3 && !process.argv.includes("--force")) {
+      // 已部署（可能是上次中斷前完成的）：只更新部署檔並印出設定
+      saveDeployment(d);
+      console.log(`ERC-7739 世代已部署：keyring2 ${d.keyring2}、recovery2 ${d.recovery2}、factory3 ${d.factory3}（要重新部署請加 --force）`);
+      return;
+    }
     const kAbi = artifact("KeyringValidator").abi;
     const rAbi = artifact("RecoveryValidator").abi;
     const fAbi = artifact("IdentityAccountFactory").abi;
