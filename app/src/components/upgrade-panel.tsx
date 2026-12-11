@@ -24,18 +24,36 @@ export function UpgradePanel() {
   const toast = useToast();
   const w = wallet!;
   const [st, setSt] = useState<UpgradeStatus | null>(null);
+  const [failed, setFailed] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
 
   const load = useCallback(() => {
     api<UpgradeStatus>("/api/identity/upgrade")
-      .then(setSt)
-      .catch(() => setSt(null));
+      .then((r) => {
+        setSt(r);
+        setFailed(false);
+      })
+      .catch(() => setFailed(true));
   }, []);
   useEffect(() => {
     load();
   }, [load]);
+  // 從設定頁的「安全性升級」進來（/security#upgrade）：載入後捲到這裡
+  const loaded = !!st;
+  useEffect(() => {
+    if (loaded && window.location.hash === "#upgrade") document.getElementById("upgrade")?.scrollIntoView({ behavior: "smooth", block: "start" });
+  }, [loaded]);
 
   if (!DEPLOYMENT.keyring2) return null;
+  if (failed && !st)
+    return (
+      <Panel title="安全性升級">
+        <Notice tone="warn">暫時無法讀取升級狀態（區塊鏈可能忙碌中）。</Notice>
+        <Button variant="secondary" className="mt-2 w-full" onClick={load}>
+          重試
+        </Button>
+      </Panel>
+    );
   if (!st) return <CardSkeleton count={1} lines={2} label="讀取升級狀態中" />;
   if (!st.available || st.stage === "native" || st.stage === "unavailable") return null;
   const finished = st.stage === "sealed" && !st.legacyCards.length && st.guardian !== "legacy";
@@ -88,13 +106,14 @@ export function UpgradePanel() {
     );
 
   return (
-    <Panel title="安全性升級" action={<Badge tone="brand">建議</Badge>}>
+    <Panel title={<span id="upgrade">安全性升級</span>} action={<Badge tone="brand">建議</Badge>}>
       <p className="text-sm text-ink-2">
         升級後，你在其他網站簽署的內容會綁定這個身分，無法被挪到其他帳戶或其他用途；裝置也不能再簽代幣授權（Permit），需要時改用實體卡。身分地址、金鑰與額度都不會改變。
       </p>
       <ol className="mt-3 space-y-3 text-sm">
         <Step n={1} title="排程安裝新的簽章模組" done={st.stage !== "none"}>
           為了安全，安裝新模組要等 72 小時；這段期間在任何一台裝置的這一頁都看得到，不是你操作的話可以取消。
+          {st.undeployed && st.stage === "none" && <p className="mt-1 text-xs text-ink-3">你的錢包合約還沒上鏈，開始升級時會一併上鏈；身分地址不變。</p>}
           {st.stage === "none" && (
             <Button className="mt-2 w-full" busy={busy === "s"} disabled={!!busy} onClick={schedule}>
               開始升級

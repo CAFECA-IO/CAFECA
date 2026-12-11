@@ -3,7 +3,10 @@
 import { useConfirm } from "@/components/admin-ui";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import type { ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
+import { api } from "@/lib/client";
+import { DEPLOYMENT } from "@/lib/config";
+import { upgradeBadge, type UpgradeStatus } from "@/lib/upgrade";
 import { AppShell } from "@/components/app-shell";
 import { EmailPanel } from "@/components/email-panel";
 import { HandlePanel } from "@/components/handle-panel";
@@ -42,6 +45,7 @@ function SettingsBody() {
 
       <Group title="身分">
         <Item href="/kyc" title="實名驗證" desc="證件＋臉部影像，啟用平臺備援金鑰" right={chain.level >= 2 ? <Badge tone="ok">L2</Badge> : <Badge>未完成</Badge>} />
+        <UpgradeItem />
         <Item href="/security" title="登入方式與裝置" desc="Passkey、新增或移除裝置、登入紀錄、資料揭露" />
         <Item href="/card" title="CAFECA 實體卡" desc="硬體金鑰：高風險操作確認、遺失手機時恢復" right={chain.masterMode ? <Badge tone="brand">已綁定</Badge> : <Badge>未持有</Badge>} />
         <Item href="/company" title="公司帳戶" desc="以商工登記驗證公司，和同事以公司身分登入" />
@@ -88,4 +92,18 @@ function Item({ href, title, desc, right }: { href: string; title: string; desc?
       </Link>
     </li>
   );
+}
+
+/** 安全性升級（ERC-7739）：有需要處理的步驟時才顯示，點了到「安全」頁的升級區塊 */
+function UpgradeItem() {
+  const [st, setSt] = useState<UpgradeStatus | null>(null);
+  useEffect(() => {
+    if (!DEPLOYMENT.keyring2) return;
+    api<UpgradeStatus>("/api/identity/upgrade")
+      .then(setSt)
+      .catch(() => undefined);
+  }, []);
+  const b = upgradeBadge(st);
+  if (!b) return null;
+  return <Item href="/security#upgrade" title="安全性升級" desc="讓簽署的內容綁定這個身分，無法被挪作他用；身分地址不變" right={<Badge tone={b.tone}>{b.label}</Badge>} />;
 }

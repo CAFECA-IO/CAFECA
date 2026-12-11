@@ -89,4 +89,25 @@ export type UpgradeStatus = {
   legacyCards: Hex[];
   /** 平臺備援金鑰：legacy＝還在第一代；moved＝已在第二代；none＝沒有 */
   guardian: "legacy" | "moved" | "none";
+  /** 錢包合約還沒上鏈（第一次鏈上操作時才部署）：開始升級時一併部署 */
+  undeployed?: boolean;
 };
+
+/** 設定頁的提示：需要使用者處理的升級狀態（沒有時為 null） */
+export function upgradeBadge(st: UpgradeStatus | null): { label: string; tone: "brand" | "warn" | "neutral" } | null {
+  if (!st || !st.available) return null;
+  switch (st.stage) {
+    case "none":
+      return { label: "建議升級", tone: "brand" };
+    case "scheduled":
+      return { label: "等待中", tone: "neutral" };
+    case "ready":
+      return { label: "可完成安裝", tone: "warn" };
+    case "installed":
+      return { label: "待停用舊模組", tone: "warn" };
+    case "sealed":
+      return st.legacyCards.length || st.guardian === "legacy" ? { label: "還有步驟", tone: "warn" } : null;
+    default:
+      return null;
+  }
+}

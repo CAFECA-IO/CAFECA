@@ -40,8 +40,8 @@ async function status(me: Address): Promise<UpgradeStatus> {
   const id = (await read()).identities?.[me.toLowerCase()];
   if (id?.factoryKind === "v3") return { ...base, stage: "native" };
   const code = await publicClient.getCode({ address: me });
-  // 錢包合約尚未部署：第一次交易時會由第一代工廠部署，之後才能升級
-  if (!code || code === "0x") return { ...base, available: false, stage: "none" };
+  // 錢包合約還沒上鏈（第一次鏈上操作才部署）：第一步的 UserOp 會帶 initCode，由原本的工廠部署（地址不變）後一併排程
+  if (!code || code === "0x") return id ? { ...base, available: true, stage: "none", undeployed: true } : base;
   const [k2, legacy, rInstalled] = await Promise.all([
     publicClient.readContract({ address: DEPLOYMENT.keyring2, abi: keyringValidator2Abi, functionName: "accountState", args: [me] }),
     publicClient.readContract({ address: DEPLOYMENT.keyring, abi: keyringValidatorAbi, functionName: "accountState", args: [me] }),
