@@ -54,3 +54,19 @@ message = H("cafeca-drone-v1", method, H(params_json), ts（u64 LE）, nonce)
 - 平常以 `wait: 25` 長輪詢；沒有任務時可放慢到每分鐘一次。
 - 主人的訊息是主人交辦的內容（`owner_private`），依主人指令處理；回覆以 `cafeca_reply`。
 - 進入紅色生存警戒、或有需要主人確認的動作時，以 `kind: "alert"` 通知主人。
+
+## 配對（Borg 配對規格第 2 版，2026-12-11 定案）
+
+同一個端點另有三個配對方法，**不要求 drone 已是會員**（簽章只證明持有 drone 金鑰）：
+
+| 方法 | 參數 | 回傳 |
+|---|---|---|
+| `cafeca_pair_open` | `owner`（主人合約地址，方式 A）或 `code_hash`（`keccak256(code)`，方式 B）擇一；`label`；`chain_id` | `pair`、`expires_at`（Unix 秒；A 7 天、B 10 分鐘）、方式 B 的 `url`（`https://cafeca.io/borg/pair`） |
+| `cafeca_pair_wait` | `pair`、`wait`（0–25 秒） | `status`：`pending`／`approved`（`owner`、`nullifier`、`credential`、`chain_id`，第 2 版另有 `expires_block`）／`declined`／`expired` |
+| `cafeca_pair_cancel` | `pair` | `{ ok: true }` |
+
+- 錯誤碼：-32005 配額、-32010 不是 CAFECA 會員的主人合約、-32011 配對不存在／過期／取消／不是這隻 drone 開的、-32012 `chain_id` 不符、-32602 參數錯誤。
+- 限速：每隻 drone 每小時 5 次、每個 IP 每小時 20 次且同時 20 個、每位主人同時 10 個、全站 5,000 個；方式 A 冪等。
+- 主人以 Passkey 簽 `keccak256("cafeca-borg-pair-approve" ‖ uint256(chainId) ‖ keccak256(utf8(pair)) ‖ drone ‖ owner)` 同意；
+  CAFECA 依協定的 `credentialVersion()` 簽第 1 版或第 2 版憑證（第 2 版 `expiresBlock = 目前高度 + 14400`）。
+- 實作：`app/src/server/borg/pairing.ts`；會員端 API `app/src/app/api/borg/pair/route.ts`；配對頁 `/borg/pair`。

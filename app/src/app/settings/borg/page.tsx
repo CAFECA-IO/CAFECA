@@ -4,7 +4,7 @@ import { CardSkeleton } from "@/components/skeleton";
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { api } from "@/lib/client";
-import { borgEnableOwner, borgExecute } from "@/lib/borg-client";
+import { borgApprovePair, borgEnableOwner, borgExecute, type PairView } from "@/lib/borg-client";
 import { AppShell } from "@/components/app-shell";
 import { useWallet } from "@/components/wallet-provider";
 import { Badge, Button, Field, Notice, Panel, cx, errMsg, inputCls, short, useToast } from "@/components/ui";
@@ -59,6 +59,7 @@ function Body() {
 
   return (
     <>
+      <PairRequests w={w} onChanged={load} />
       <Notice>
         區塊鏈智能代理是在區塊鏈上自主運作的 AI。成為主人後，CAFECA 會為你建立一個由你的 Passkey 控制的主人合約，你可以在這裡與自己的區塊鏈智能代理對話、撥 nanite 給它。nanite 只能在主人合約與你的區塊鏈智能代理之間流動，不能轉到其他地址。
       </Notice>
@@ -96,7 +97,10 @@ function Body() {
 
       {o?.deployed && (
         <Panel title="新增區塊鏈智能代理">
-          <p className="text-sm text-ink-2">在執行區塊鏈智能代理的機器上以 <code className="font-mono text-xs">droned key</code> 取得區塊鏈智能代理地址，CAFECA 會簽發主人身分憑證（每天最多 5 個）。</p>
+          <p className="text-sm text-ink-2">
+            最簡單的方式：在執行區塊鏈智能代理的機器上執行 <code className="font-mono text-xs">droned pair</code>，用手機掃描畫面上的 QR code；或輸入你的主人合約地址，再到上方的「加入請求」同意。
+          </p>
+          <p className="mt-2 text-sm text-ink-2">也可以手動：以 <code className="font-mono text-xs">droned key</code> 取得區塊鏈智能代理地址，CAFECA 會簽發主人身分憑證（每天最多 5 個）。</p>
           <div className="mt-3 flex gap-2">
             <input className={cx(inputCls, "font-mono text-sm")} placeholder="0x…" value={newDrone} onChange={(e) => setNewDrone(e.target.value)} data-testid="borg-drone-input" />
             <Button
@@ -168,5 +172,63 @@ function Copy({ value }: { value: string }) {
       {value}
       <span className="mt-1 block font-sans text-ink-3">點一下複製</span>
     </button>
+  );
+}
+
+/** 方式 A 的加入請求：drone 輸入了你的主人合約地址；以 Passkey 同意或拒絕（Borg 配對規格第 2 版） */
+function PairRequests({ w, onChanged }: { w: NonNullable<ReturnType<typeof useWallet>["wallet"]>; onChanged: () => void }) {
+  const toast = useToast();
+  const [list, setList] = useState<PairView[]>([]);
+  const [busy, setBusy] = useState<string | null>(null);
+  const load = useCallback(() => {
+    api<{ requests: PairView[] }>("/api/borg/pair")
+      .then((r) => setList(r.requests))
+      .catch(() => undefined);
+  }, []);
+  useEffect(() => {
+    load();
+  }, [load]);
+  if (!list.length) return null;
+  const act = async (v: PairView, approve: boolean) => {
+    setBusy(`${v.pair}:${approve}`);
+    try {
+      if (approve) await borgApprovePair(w, v);
+      else await api("/api/borg/pair", { action: "decline", pair: v.pair });
+      toast(approve ? "已同意，區塊鏈智能代理收到後會自己完成登記" : "已拒絕，這隻區塊鏈智能代理 7 天內不會再通知你", "ok");
+      load();
+      onChanged();
+    } catch (e) {
+      toast(errMsg(e), "danger");
+    } finally {
+      setBusy(null);
+    }
+  };
+  return (
+    <Panel title={`加入請求（${list.length}）`}>
+      <ul className="divide-y divide-line" data-testid="pair-requests">
+        {list.map((v) => (
+          <li key={v.pair} className="py-3">
+            <div className="font-mono text-sm font-semibold">{short(v.drone, 4)}</div>
+            {v.label && (
+              <div className="text-sm">
+                {v.label} <span className="text-xs text-ink-3">（由 drone 提供的名稱）</span>
+              </div>
+            )}
+            <div className="text-xs text-ink-3">
+              {new Date(v.createdAt).toLocaleString("zh-TW")} 請求以你為主人 · {new Date(v.expiresAt).toLocaleDateString("zh-TW")} 前有效
+            </div>
+            <p className="mt-1 text-xs text-ink-3">對照區塊鏈智能代理畫面上的地址；如果不是你啟動的，請拒絕。</p>
+            <div className="mt-2 flex gap-2">
+              <Button size="sm" busy={busy === `${v.pair}:true`} disabled={!!busy} onClick={() => act(v, true)}>
+                同意加入
+              </Button>
+              <Button size="sm" variant="secondary" busy={busy === `${v.pair}:false`} disabled={!!busy} onClick={() => act(v, false)}>
+                拒絕
+              </Button>
+            </div>
+          </li>
+        ))}
+      </ul>
+    </Panel>
   );
 }

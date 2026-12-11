@@ -140,6 +140,10 @@ export type Store = {
   borgDrones?: Record<string, BorgDrone>;
   /** 代送紀錄（每位會員每日上限） */
   borgRelays?: { account: string; kind: "deploy" | "execute"; tx: string; at: number }[];
+  /** 新的 drone 經 CAFECA 加入主人的配對請求（Borg 配對規格第 2 版） */
+  borgPairs?: Record<string, BorgPair>;
+  /** 主人拒絕後的冷卻：`${drone}|${account}` → 到期時間（7 天內不再通知） */
+  borgPairCooldown?: Record<string, number>;
   /** Borg 的後台設定（非機密值與金鑰的保存位置；server/borg/config.ts、keys.ts） */
   borgSettings?: BorgSettings;
   /** 全站顯示設定（後台 → 網站設定） */
@@ -201,6 +205,31 @@ export type BorgOwner = {
   createdAt: number;
   deployedAt?: number;
   deployTx?: string;
+};
+
+export type BorgPair = {
+  id: string;
+  drone: string;
+  /** A：drone 輸入主人地址；B：QR code */
+  mode: "A" | "B";
+  /** 方式 A 的主人合約地址 */
+  owner?: string;
+  /** 方式 B：keccak256(code) */
+  codeHash?: string;
+  codeTries?: number;
+  /** 由 drone 提供的名稱（不可信，只供顯示） */
+  label: string;
+  chainId: number;
+  ip: string;
+  /** 方式 A：主人合約對應的會員；方式 B：送出 code 的會員（之後只有他能處理） */
+  account?: string;
+  /** 主人拒絕後 7 天內的請求：照常回傳，但不通知、不列入主人的待處理清單 */
+  silent?: boolean;
+  createdAt: number;
+  expiresAt: number;
+  status: "pending" | "approved" | "declined" | "expired" | "cancelled";
+  endedAt?: number;
+  result?: { owner: string; nullifier: string; credential: string; chainId: number; expiresBlock: number | null };
 };
 
 export type BorgDrone = {

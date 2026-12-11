@@ -28,3 +28,42 @@ export async function borgExecute(w: LocalWallet, action: BorgAction): Promise<{
   const r = await api<{ tx: Hex }>("/api/borg/execute", { id: p.id, keyId, sig: sigJson(sig) });
   return { tx: r.tx, summary: p.summary };
 }
+
+export type PairView = {
+  pair: string;
+  mode: "A" | "B";
+  drone: string;
+  label: string;
+  chainId: number;
+  createdAt: number;
+  expiresAt: number;
+  status: string;
+  owner: string | null;
+  digest: Hex | null;
+  l2: boolean;
+};
+
+/**
+ * 同意區塊鏈智能代理的配對（Borg 配對規格第 2 版 §5.2）：以 Passkey 簽同意摘要。
+ * 還沒有主人合約時，這台裝置只有一把 Passkey 就一次完成（簽署的 Passkey 成為主人合約的根 Passkey）；
+ * 有多把時先建立主人合約、再簽同意（兩次確認）。
+ */
+export async function borgApprovePair(w: LocalWallet, v: PairView) {
+  let digest = v.digest;
+  let allow = w.passkeys;
+  if (!digest) {
+    if (w.passkeys.length === 1) {
+      const pk = w.passkeys[0];
+      digest = (await api<{ digest: Hex }>("/api/borg/pair", { action: "digest", pair: v.pair, passkey: { qx: pk.qx, qy: pk.qy, rpIdHash: pk.rpIdHash } })).digest;
+      allow = [pk];
+    } else {
+      await borgEnableOwner(w);
+      digest = (await api<PairView>("/api/borg/pair", { action: "open", pair: v.pair })).digest;
+      if (!digest) throw new Error("主人合約尚未建立，請再試一次");
+    }
+  }
+  const { keyId, sig } = await signWithPasskey(digest, allow);
+  const pk = w.passkeys.find((p) => p.keyId.toLowerCase() === keyId.toLowerCase());
+  if (!pk) throw new Error("使用了未登記的 Passkey");
+  return api<{ drone: string; owner: string }>("/api/borg/pair", { action: "approve", pair: v.pair, passkey: { keyId, qx: pk.qx, qy: pk.qy }, sig: sigJson(sig) });
+}

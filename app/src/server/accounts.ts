@@ -4,6 +4,7 @@ import { writeAudit } from "./audit";
 import { removeAgentData } from "./agents";
 import { removeSystemNotices } from "./system-notices";
 import { removeChatData } from "./chat-invites";
+import { removePairs } from "./borg/pairing";
 import { deleteDropHereAccount } from "./drophere";
 import { maskEmail, notify } from "./email";
 import { policy } from "./policy";
@@ -353,6 +354,8 @@ export async function deleteAccount(by: string, id: string, confirm: string, opt
     n.notices = removeSystemNotices(s, k);
     // 聊天邀請、聯絡人與封鎖紀錄
     n.chatInvites = removeChatData(s, k);
+    // 區塊鏈智能代理的配對請求
+    n.borg += removePairs(s, k);
     // Borg drone（服務條款第六條之二第 7 項）：刪除對話、停止對話與主人合約的代為操作；鏈上的主人合約與憑證無法刪除
     for (const [id, m] of Object.entries(s.borgMessages ?? {}))
       if (m.account === k) {

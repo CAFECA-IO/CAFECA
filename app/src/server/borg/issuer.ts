@@ -1,10 +1,11 @@
 import "server-only";
-import { concat, encodeFunctionData, getAddress, isAddress, keccak256, numberToHex, toBytes, type Address, type Hex } from "viem";
+import { concat, encodeFunctionData, getAddress, isAddress, keccak256, numberToHex, stringToHex, type Address, type Hex } from "viem";
 import { writeAudit } from "../audit";
 import { issuerSigner } from "./keys";
 import { pairwiseId } from "../kyc-credential";
 import { HttpError } from "../session";
 import { read, update } from "../store";
+import { borgPublic } from "./chain";
 import { requireBorg } from "./config";
 import { kycOf, ownerOf } from "./owner";
 
@@ -22,8 +23,25 @@ import { kycOf, ownerOf } from "./owner";
 const AUDIENCE = "borg-owner";
 const lower = (a: string) => a.toLowerCase();
 
-export function credentialDigest(chainId: number, drone: Address, owner: Address, nullifier: Hex): Hex {
-  return keccak256(concat([toBytes("borg-owner-credential"), numberToHex(chainId, { size: 32 }), drone, owner, nullifier]));
+/**
+ * 憑證摘要（Borg 配對規格第 2 版 §4）：
+ * - 第 1 版：keccak256("borg-owner-credential" ‖ uint256(chainId) ‖ drone ‖ owner ‖ nullifier)
+ * - 第 2 版：keccak256("borg-owner-credential-v2" ‖ uint256(chainId) ‖ drone ‖ owner ‖ nullifier ‖ uint64(expiresBlock))
+ */
+export function credentialDigest(chainId: number, drone: Address, owner: Address, nullifier: Hex, expiresBlock?: bigint): Hex {
+  if (expiresBlock === undefined) return keccak256(concat([stringToHex("borg-owner-credential"), numberToHex(chainId, { size: 32 }), drone, owner, nullifier]));
+  return keccak256(concat([stringToHex("borg-owner-credential-v2"), numberToHex(chainId, { size: 32 }), drone, owner, nullifier, numberToHex(expiresBlock, { size: 8 })]));
+}
+
+/** 第 2 版憑證的有效期：24 小時（BorgChain 每 6 秒一個區塊） */
+export const V2_VALID_BLOCKS = 14_400n;
+
+/** 協定的 credentialVersion()（selector 0x0a800c40）；呼叫失敗（舊版協定）時為 1 */
+export async function credentialVersion(): Promise<1 | 2> {
+  const cfg = await requireBorg();
+  const r = await (await borgPublic()).call({ to: cfg.protocol, data: "0x0a800c40" }).catch(() => null);
+  const v = r?.data && r.data !== "0x" ? Number(BigInt(r.data)) : 1;
+  return v >= 2 ? 2 : 1;
 }
 
 export async function issuerAddress(): Promise<Address | null> {
@@ -58,8 +76,12 @@ export async function issueOwnerCredential(account: string, droneInput: string) 
   const today = Object.values(s.borgDrones ?? {}).filter((d) => d.account === lower(account) && d.issuedAt > Date.now() - DAY && d.drone !== lower(drone));
   if (today.length >= cfg.credentialsPerDay) throw new HttpError(429, `每天最多為 ${cfg.credentialsPerDay} 個區塊鏈智能代理申請主人身分憑證`);
 
-  const digest = credentialDigest(cfg.chainId, drone, owner.owner as Address, nullifier);
-  const credential = await signer.signDigest(digest);
+  // 協定支援第 2 版時一律簽第 2 版（有效 24 小時）；第 2 版的 credential＝簽章 ‖ uint64(expiresBlock)
+  const version = await credentialVersion();
+  const expiresBlock = version === 2 ? (await (await borgPublic()).getBlockNumber()) + V2_VALID_BLOCKS : undefined;
+  const digest = credentialDigest(cfg.chainId, drone, owner.owner as Address, nullifier, expiresBlock);
+  const signature = await signer.signDigest(digest);
+  const credential = (expiresBlock === undefined ? signature : concat([signature, numberToHex(expiresBlock, { size: 8 })])) as Hex;
   await update((st) => {
     st.borgDrones ??= {};
     const cur = st.borgDrones[lower(drone)];
@@ -76,13 +98,16 @@ export async function issueOwnerCredential(account: string, droneInput: string) 
       status: cur?.status === "active" ? "active" : "issued",
     };
   });
-  await writeAudit({ who: lower(account), action: "borg.credential.issue", drone: lower(drone), owner: owner.owner, issuer: await signer.address() });
+  await writeAudit({ who: lower(account), action: "borg.credential.issue", drone: lower(drone), owner: owner.owner, issuer: await signer.address(), version });
 
   return {
     drone,
     owner: owner.owner as Address,
     nullifier,
     credential,
+    /** 第 2 版：區塊高度超過後無效 */
+    expiresBlock: expiresBlock === undefined ? null : Number(expiresBlock),
+    version,
     chainId: cfg.chainId,
     issuer: await signer.address(),
     /** drone 自己送出的登記交易 */
@@ -92,7 +117,7 @@ export async function issueOwnerCredential(account: string, droneInput: string) 
       args: [owner.owner as Address, nullifier, credential, "0x"],
     }),
     /** droned 的初始化指令（drone 之後自己到 CAFECA 的 /api/borg/drone 取訊息） */
-    command: `droned init --owner ${owner.owner} --chain devnet --chain-url ${cfg.rpcUrl} --credential ${credential} --nullifier ${nullifier}`,
+    command: `droned init --owner ${owner.owner} --chain devnet --chain-url ${cfg.rpcUrl} --credential ${credential} --nullifier ${nullifier} --cafeca ${process.env.PUBLIC_ORIGIN?.split(",")[0]?.trim() || "https://cafeca.io"}/api/borg/drone`,
   };
 }
 

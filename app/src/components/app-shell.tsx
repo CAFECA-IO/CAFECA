@@ -58,8 +58,8 @@ export function AppShell({
   useAppTheme();
 
   useEffect(() => {
-    // AI Agent 連結頁與授權頁：登入後回到原畫面
-    if (hydrated && !wallet) router.replace(path && /^\/(agent|oauth)\//.test(path) ? `/start?next=${encodeURIComponent(window.location.pathname + window.location.search)}` : "/start");
+    // 智能代理連結頁、授權頁與區塊鏈智能代理配對頁：登入後回到原畫面（配對頁的 code 另存在 sessionStorage）
+    if (hydrated && !wallet) router.replace(path && /^\/(agent|oauth|borg\/pair)(\/|$)/.test(path) ? `/start?next=${encodeURIComponent(window.location.pathname + window.location.search)}` : "/start");
   }, [hydrated, wallet, router, path]);
 
   if (!hydrated || !wallet) {

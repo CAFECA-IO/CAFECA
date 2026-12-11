@@ -67,9 +67,9 @@ export type EnableProof = { challenge: Hex; passkey: { keyId: Hex; qx: Hex; qy: 
  * - 這把金鑰必須屬於這個身分：資料庫的裝置金鑰、鏈下金鑰目錄或鏈上 Keyring 任一處有效即可（與登入的判斷相同），
  *   只在鏈上或目錄的金鑰會補進資料庫。
  */
-export async function enableOwner(account: string, proof?: EnableProof): Promise<BorgOwner> {
+export async function enableOwner(account: string, proof?: EnableProof, proven?: RootKey): Promise<BorgOwner> {
   const existing = await ownerOf(account);
-  const rec = existing ?? (await prepareOwner(account, await provenRootKey(account, proof)));
+  const rec = existing ?? (await prepareOwner(account, proven ?? (await provenRootKey(account, proof))));
   if (rec.deployedAt) return rec;
   if (await isDeployed(rec.owner)) {
     return update((s) => {
@@ -230,6 +230,17 @@ async function provenRootKey(account: string, proof?: EnableProof): Promise<Root
   const ch = ownerChallenges().get(lower(account));
   ownerChallenges().delete(lower(account));
   if (!ch || ch.exp < Date.now() || ch.challenge.toLowerCase() !== proof.challenge.toLowerCase()) throw new HttpError(409, "確認已逾時，請再按一次建立主人合約");
+  return verifyAccountPasskey(account, proof.challenge, proof.passkey, proof.sig);
+}
+
+/**
+ * 驗證會員以 Passkey 簽了 digest：簽章以 WebAuthn 驗證（rpIdHash 取自 authenticatorData），
+ * 這把金鑰屬於這個身分（資料庫、鏈下目錄或鏈上 Keyring 任一處有效；只在鏈上或目錄的補進資料庫）。
+ * 回傳這把金鑰（可作為主人合約的根 Passkey）。
+ */
+export async function verifyAccountPasskey(account: string, digest: Hex, passkey: { keyId: Hex; qx: Hex; qy: Hex } | undefined, sig: WebAuthnSig | undefined): Promise<RootKey> {
+  if (!passkey || !sig) throw new HttpError(400, "請以這台裝置的 Passkey 確認");
+  const proof = { challenge: digest, passkey, sig };
   const { keyId, qx, qy } = proof.passkey;
   if (rootKeyIdOf(qx, qy).toLowerCase() !== keyId.toLowerCase()) throw new HttpError(400, "Passkey 公鑰與 keyId 不符");
   const ad = proof.sig.authenticatorData;
