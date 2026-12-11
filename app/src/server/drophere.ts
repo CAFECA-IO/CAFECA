@@ -3,7 +3,10 @@ import { createCipheriv, createDecipheriv, createHash, createHmac, randomBytes }
 import { getAddress, isAddress, type Address } from "viem";
 import type { SignInResponse } from "@/lib/signin";
 import { env } from "./env";
+import { writeAudit } from "./audit";
 import { HttpError } from "./session";
+import { addSystemNotice } from "./system-notices";
+import { termsVersion } from "./terms";
 import { read, update } from "./store";
 
 /**
@@ -189,6 +192,8 @@ export async function finishLink(me: Address, response: SignInResponse) {
   }
   // DropHere 的 session 只用來建立金鑰，不保留
   await dh("/api/v1/auth/session", { method: "DELETE", origin: true, cookie }).catch(() => undefined);
+  // 授權恢復：補刪之前因為沒有房主授權而延後的聊天室
+  await retryPendingDeletes(key).catch((e) => console.error("[chat] 補刪聊天室失敗", e));
 }
 
 export async function isLinked(me: Address) {
@@ -227,7 +232,19 @@ export async function ensureRoom(me: Address, peer: Address): Promise<string> {
   const b = getAddress(peer);
   if (a === b) throw new HttpError(400, "不能和自己聊天");
   const id = roomIdFor(a, b);
-  if ((await read()).dropHereRooms?.[id]) return id;
+  const existing = (await read()).dropHereRooms?.[id];
+  if (existing) {
+    // 之前要求刪除、但還沒刪掉的聊天室：重新開啟時取消刪除並恢復顯示
+    if (existing.hiddenFor?.length || existing.pendingDelete) {
+      await update((s) => {
+        const r = s.dropHereRooms?.[id];
+        if (!r) return;
+        delete r.hiddenFor;
+        delete r.pendingDelete;
+      });
+    }
+    return id;
+  }
 
   await withCreds(a, async (c) => {
     try {
@@ -257,7 +274,7 @@ export async function listRooms(me: Address) {
   const s = await read();
   const key = getAddress(me);
   return Object.entries(s.dropHereRooms ?? {})
-    .filter(([, r]) => r.members.includes(key))
+    .filter(([, r]) => r.members.includes(key) && !r.hiddenFor?.includes(key))
     .map(([id, r]) => {
       const peer = getAddress(r.members.find((m) => m !== key) ?? key);
       return { id, peer, handle: s.profiles[peer]?.handle ?? null, peerLinked: !!s.dropHere?.[peer], lastAt: r.lastAt ?? r.createdAt };
@@ -482,7 +499,7 @@ export async function inboxSummary(me: Address) {
   const rooms = payload.rooms
     .map((r) => {
       const rec = s.dropHereRooms?.[r.room];
-      if (!rec || !rec.members.includes(key)) return null;
+      if (!rec || !rec.members.includes(key) || rec.hiddenFor?.includes(key)) return null;
       const peer = getAddress(rec.members.find((m) => m !== key) ?? key);
       return {
         id: r.room,
@@ -560,4 +577,135 @@ export async function deleteDropHereAccount(account: Address): Promise<DropHereD
   const j = (await res.json().catch(() => null)) as { success?: boolean; payload?: Record<string, unknown>; message?: string } | null;
   if (!res.ok || !j?.success) throw new HttpError(502, `DropHere 帳戶刪除通知失敗（${j?.message ?? res.status}），請稍後重試`);
   return { via: "webhook", result: j.payload ?? null };
+}
+
+// ───────────────────────── 刪除聊天室（服務條款 2027-01 第五條第 5 項） ─────────────────────────
+
+/** 任一方刪除聊天室（含對方的內容）要等 2027-01 版服務條款生效；之前只能刪對方沒有傳過訊息或檔案的聊天室 */
+const canDeletePeerContent = () => termsVersion() >= "2027-01";
+const DELETE_ALL_FROM = "2027 年 1 月 1 日";
+const INACTIVE_DAYS = 90;
+
+type ChatPage = { messages?: { seq: number; authorId?: string | null }[]; hasMore?: boolean };
+
+/** 對方有沒有在這間聊天室留下訊息或檔案（最多往前讀 20 頁；讀不完時視為有） */
+async function peerHasContent(me: Address, roomId: string, peer: Address, latestSeq: number, uploads: RoomFile[]): Promise<boolean> {
+  if (uploads.some((f) => f.uploader === peer)) return true;
+  if (!latestSeq) return false;
+  const j = await joinChat(me, roomId);
+  const author = authorIdFor(roomId, peer);
+  let before = latestSeq + 1;
+  for (let page = 0; page < 20; page++) {
+    const r = await roomApi<ChatPage>(roomId, `/chat?before=${before}`, j.token);
+    const list = r?.messages ?? [];
+    if (list.some((m) => m.authorId === author)) return true;
+    if (!r?.hasMore || !list.length) return false;
+    before = Math.min(...list.map((m) => m.seq));
+  }
+  return true;
+}
+
+export type RoomDeletionPreview = {
+  files: number;
+  callActive: boolean;
+  peerContent: boolean;
+  allowed: boolean;
+  reason: string | null;
+  inactive: boolean;
+  lastActivity: number;
+};
+
+/** 刪除前的檢查：檔案數、是否通話中、對方有沒有內容、現在能不能刪 */
+export async function roomDeletionPreview(me: Address, roomId: string): Promise<RoomDeletionPreview> {
+  const { peer } = await membership(me, roomId);
+  const rec = (await read()).dropHereRooms![roomId];
+  const summary = await inboxSummary(me);
+  const info = summary.linked ? summary.rooms.find((r) => r.id === roomId) : undefined;
+  const uploads = await listFiles(me, roomId).catch(() => [] as RoomFile[]);
+  const callActive = !!info?.call?.active;
+  const all = canDeletePeerContent();
+  const peerContent = all ? false : await peerHasContent(me, roomId, peer, info?.latestSeq ?? 0, uploads);
+  const lastActivity = Math.max(info?.lastMessage?.sentAt ?? 0, rec.lastAt ?? rec.createdAt);
+  const reason = callActive
+    ? "通話進行中，結束後才能刪除"
+    : peerContent
+      ? `對方傳過訊息或檔案的聊天室，要到 ${DELETE_ALL_FROM} 新版服務條款生效後才能刪除`
+      : null;
+  return {
+    files: uploads.length,
+    callActive,
+    peerContent,
+    allowed: !reason,
+    reason,
+    inactive: Date.now() - lastActivity > INACTIVE_DAYS * 86_400_000,
+    lastActivity,
+  };
+}
+
+/** 以房主的 DropHere 授權刪除房間（含訊息與檔案）；房主授權無法使用時回傳 false */
+async function dropRoom(roomId: string, owner: Address): Promise<boolean> {
+  try {
+    await withCreds(owner, (c) => dh(`/api/v1/me/service-rooms/${roomId}`, { method: "DELETE", bearer: c.token }));
+    return true;
+  } catch (e) {
+    if (e instanceof DropHereError && e.status === 404) return true; // DropHere 上已經不存在
+    if (e instanceof HttpError && e.status === 412) return false; // 房主沒有連結或授權已失效
+    throw e;
+  }
+}
+
+const nameOf = (s: Awaited<ReturnType<typeof read>>, a: Address) => (s.profiles[a]?.handle ? `@${s.profiles[a].handle}` : `${a.slice(0, 6)}…${a.slice(-4)}`);
+
+/**
+ * 刪除聊天室：聊天室的任一方都可以刪除，刪除後雙方的訊息與檔案都消失，並以系統通知告訴另一方。
+ * DropHere 只有房主能刪房間，所以由 CAFECA 以房主的授權刪除；
+ * 房主的授權暫時無法使用時，先從要求者的清單隱藏，等房主重新連結時補刪。
+ */
+export async function deleteRoom(me: Address, roomId: string) {
+  const key = getAddress(me);
+  const p = await roomDeletionPreview(me, roomId);
+  if (!p.allowed) throw new HttpError(409, p.reason!);
+  const s = await read();
+  const rec = s.dropHereRooms![roomId];
+  const owner = getAddress(rec.owner);
+  const peer = getAddress(rec.members.find((m) => getAddress(m) !== key) ?? key);
+  const deleted = await dropRoom(roomId, owner);
+  await update((st) => {
+    const r = st.dropHereRooms?.[roomId];
+    if (!r) return;
+    // 刪除聊天室後雙方仍是聯絡人（之後再開始聊天會建立新的空聊天室）
+    st.chatContacts ??= {};
+    const pk = [key, peer].map((x) => x.toLowerCase()).sort().join("|");
+    st.chatContacts[pk] ??= { a: key.toLowerCase(), b: peer.toLowerCase(), createdAt: Date.now(), source: "room" };
+    if (deleted) delete st.dropHereRooms![roomId];
+    else {
+      r.hiddenFor = [...new Set([...(r.hiddenFor ?? []), key])];
+      r.pendingDelete = { by: key, at: Date.now() };
+    }
+  });
+  await writeAudit({ who: `user:${key}`, action: "chat.room.delete", room: roomId, files: p.files, pending: !deleted });
+  if (deleted && peer !== key) {
+    await addSystemNotice(peer, {
+      title: `${nameOf(s, key)} 刪除了你們的聊天室`,
+      body: "雙方在這個聊天室的訊息與檔案都已刪除，無法復原。之後再開始聊天會是新的聊天室。",
+    }).catch(() => undefined);
+  }
+  return { deleted, pending: !deleted, files: p.files };
+}
+
+/** 房主重新連結 DropHere 時：補刪之前延後的聊天室 */
+async function retryPendingDeletes(owner: Address) {
+  const s = await read();
+  for (const [id, r] of Object.entries(s.dropHereRooms ?? {})) {
+    if (!r.pendingDelete || getAddress(r.owner) !== owner) continue;
+    if (!(await dropRoom(id, owner))) continue;
+    const by = getAddress(r.pendingDelete.by);
+    const peer = getAddress(r.members.find((m) => getAddress(m) !== by) ?? by);
+    await update((st) => {
+      delete st.dropHereRooms?.[id];
+    });
+    await writeAudit({ who: "system", action: "chat.room.delete.retry", room: id, requestedBy: by });
+    if (peer !== by)
+      await addSystemNotice(peer, { title: `${nameOf(s, by)} 刪除了你們的聊天室`, body: "雙方在這個聊天室的訊息與檔案都已刪除，無法復原。之後再開始聊天會是新的聊天室。" }).catch(() => undefined);
+  }
 }

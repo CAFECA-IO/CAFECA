@@ -82,9 +82,9 @@ export default function AdminAgentsPage() {
       actions={<Button size="sm" variant="secondary" onClick={load}>重新整理</Button>}
     >
       {!list ? (
-        <AdminLoading />
+        <AdminLoading variant="cards" />
       ) : !list.length ? (
-        <Panel><AdminEmpty>尚無智能代理</AdminEmpty></Panel>
+        <Panel><AdminEmpty art="agent">尚無智能代理</AdminEmpty></Panel>
       ) : (
         list.map((a) => (
           <Panel

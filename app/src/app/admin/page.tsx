@@ -1,6 +1,6 @@
 "use client";
 
-import { CheckIcon } from "@/components/icons";
+import { ErrorState } from "@/components/empty-state";
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { AdminEmpty, AdminLoading, AdminPage, AdminSection, AdminStat, useToast } from "@/components/admin-ui";
@@ -58,7 +58,7 @@ export default function AdminHome() {
   if (!data)
     return (
       <AdminPage title="總覽">
-        {failed ? <Panel><AdminEmpty>無法載入總覽，請重新整理頁面</AdminEmpty></Panel> : <AdminLoading />}
+        {failed ? <Panel><ErrorState compact onRetry={() => { setFailed(false); load(); }} /></Panel> : <AdminLoading variant="cards" />}
       </AdminPage>
     );
 
@@ -78,7 +78,7 @@ export default function AdminHome() {
     <AdminPage title="總覽" meta={data.me.who}>
       <AdminSection title="待辦事項">
         {pending.length === 0 ? (
-          <Panel><p className="flex items-center gap-1.5 text-sm text-ink-3" data-testid="todo-empty"><CheckIcon className="size-4 text-ok" />目前沒有待處理的項目</p></Panel>
+          <Panel><div data-testid="todo-empty"><AdminEmpty art="done">目前沒有待處理的項目</AdminEmpty></div></Panel>
         ) : (
           <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
             {pending.map((t) => (

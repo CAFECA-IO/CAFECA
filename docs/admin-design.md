@@ -33,7 +33,8 @@
 | `Panel` | 內容區塊 | 圓角 `rounded-3xl`、邊框 `border-line`；標題用 `title` 屬性，右上操作用 `action` |
 | `AdminSection` | 頁內分組 | 標題 `text-sm font-semibold text-ink-2`，可加一行說明 |
 | `useToast` | 操作結果與錯誤 | 統一用 toast，見第 5 節之一；頁面上不再放錯誤或成功的 Notice |
-| `AdminLoading`、`AdminEmpty` | 載入與空狀態 | 空狀態寫明「沒有什麼」，例如「目前沒有待複核的案件」 |
+| `AdminLoading`、`AdminEmpty` | 載入與空狀態 | `AdminLoading` 依版面選 `variant`：`list`（案件清單）、`table`（表格）、`form`（設定頁）、`cards`（多張卡片），不用單獨的轉圈；`AdminEmpty` 顯示靜態插圖＋文字，`art` 選插圖（`done` 表示已處理完、`search` 表示沒有符合或尚未選擇），文字寫明「沒有什麼」 |
+| `ErrorState` | 讀取失敗 | 與「沒有資料」區分，提供「重試」 |
 | `Badge` | 狀態 | 只用五種語氣：`ok` 完成或正常、`warn` 待處理或有風險、`danger` 停用或失敗、`brand` 特殊身分、預設為中性 |
 | `StatusDot` | 檢查項目 | 完成、未完成、無法檢查三種 |
 | `AdminStat` | 統計數字 | 總覽用大卡片（可加連結）；側欄用 `compact` 小方格 |
@@ -85,6 +86,6 @@
 
 ## 6. 實作
 
-- 確認對話框與 toast 由 `app/admin/layout.tsx` 的 `ConfirmProvider`、`ToastProvider` 提供；頁面內 `const confirm = useConfirm()`，以 `(await confirm({...})) === false` 判斷取消（有 `input` 時回傳填寫的內容）。
+- 確認對話框由根版面 `components/providers.tsx` 的 `ConfirmProvider` 提供（會員端共用），後台 toast 由 `app/admin/layout.tsx` 的 `ToastProvider` 提供；頁面內 `const confirm = useConfirm()`，以 `(await confirm({...})) === false` 判斷取消（有 `input` 時回傳填寫的內容）。
 - 對話框可用 Escape 或點背景取消、焦點留在對話框內，關閉後焦點回到原本的按鈕；在帳號抽屜裡按 Escape 只會關閉對話框。
 - 新增頁面時：外框用 `AdminPage`、操作結果與錯誤用 `useToast`、載入與空狀態用 `AdminLoading`／`AdminEmpty`，並在 `components/admin-nav.ts` 加入選單項目。

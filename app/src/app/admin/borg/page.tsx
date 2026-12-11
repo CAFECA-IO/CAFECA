@@ -127,7 +127,7 @@ export default function AdminBorgPage() {
 
 
       {!data ? (
-        <AdminLoading />
+        <AdminLoading variant="cards" />
       ) : (
         <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_320px]">
           <div className="space-y-5">

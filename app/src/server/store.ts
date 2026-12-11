@@ -55,7 +55,19 @@ export type Store = {
   /** DropHere 存取金鑰（聊天、通話、檔案）：地址 → 金鑰 ID 與以 AES-256-GCM 加密的 Secret */
   dropHere?: Record<string, { keyId: string; secret: string; linkedAt: number }>;
   /** 聊天室（DropHere CAFECA Room，兩人一間）：房號 → 成員、建立者（房主）、最後活動時間 */
-  dropHereRooms?: Record<string, { members: string[]; owner: string; createdAt: number; lastAt?: number }>;
+  dropHereRooms?: Record<
+    string,
+    {
+      members: string[];
+      owner: string;
+      createdAt: number;
+      lastAt?: number;
+      /** 從這些成員的清單隱藏（要求刪除、但房主的 DropHere 授權暫時無法使用） */
+      hiddenFor?: string[];
+      /** 等待房主的 DropHere 授權恢復後刪除 */
+      pendingDelete?: { by: string; at: number };
+    }
+  >;
   identitySync?: { lastBlock: number; log: { account: string; block: number; action: "reattest" | "suspend" | "skip"; tx?: string; at: number }[] };
   /** 依賴方（資料調閱 API 的使用者，規格 §16.6 P2）：id → 登記資料；API 金鑰只存 SHA-256 */
   relyingParties?: Record<string, RelyingParty>;
@@ -110,6 +122,12 @@ export type Store = {
   aiAgentConnections?: Record<string, AiAgentConnection>;
   /** Agent 送給用戶的通知（收件匣） */
   aiAgentNotices?: Record<string, AiAgentNotice>;
+  /** 聊天邀請（服務條款 2027-01 第五條第 4 項）：其他用戶或智能代理要和你聊天、通話前的邀請 */
+  chatInvites?: Record<string, ChatInvite>;
+  /** 可以互傳訊息與通話的用戶（鍵為兩個地址排序後以 | 相接）；既有聊天室的雙方也視為聯絡人 */
+  chatContacts?: Record<string, { a: string; b: string; createdAt: number; source: "invite" | "room" }>;
+  /** 封鎖名單：blocker → 被封鎖的地址 → 封鎖時間 */
+  chatBlocks?: Record<string, Record<string, number>>;
   /** CAFECA 的系統通知（小鈴鐺）：帳號、代稱、實名驗證等由 CAFECA 發出的通知 */
   systemNotices?: Record<string, SystemNotice>;
   /** OAuth 授權碼與 refresh token（只存 SHA-256） */
@@ -310,6 +328,22 @@ export type IdentityRecord = {
   closedAt?: number;
   closedBy?: string;
   closedReason?: string;
+};
+
+export type ChatInvite = {
+  id: string;
+  /** user：一般用戶；agent：已連結的智能代理（from 為 agentId） */
+  kind: "user" | "agent";
+  from: string;
+  to: string;
+  /** 介紹（一般用戶最多 100 字）或智能代理的邀請理由 */
+  note?: string;
+  createdAt: number;
+  expiresAt: number;
+  status: "pending" | "accepted" | "declined" | "cancelled" | "expired";
+  respondedAt?: number;
+  /** 受邀者封鎖了邀請者：不顯示給受邀者，邀請者那邊仍顯示等待中（不透露封鎖） */
+  muted?: boolean;
 };
 
 export type SystemNotice = {

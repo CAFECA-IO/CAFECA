@@ -1,5 +1,6 @@
 "use client";
 
+import { CardSkeleton } from "@/components/skeleton";
 import Link from "next/link";
 import { useParams, useSearchParams } from "next/navigation";
 import { Suspense, useCallback, useEffect, useState } from "react";
@@ -7,7 +8,7 @@ import { api } from "@/lib/client";
 import { AgentTitle, SCOPE_TEXT, type PublicAgent } from "@/components/agent-ui";
 import { AppShell } from "@/components/app-shell";
 import { CheckIcon } from "@/components/icons";
-import { Button, Notice, Panel, Spinner, Switch, cx, errMsg, inputCls, useToast } from "@/components/ui";
+import { Button, Notice, Panel, Switch, cx, errMsg, inputCls, useToast } from "@/components/ui";
 
 type Connection = { scopes: string[]; shareHandle: boolean; emailImportant: boolean; expiresAt: number | null; status: "active" | "revoked" | "expired"; blocked: boolean };
 type Info = { agent: PublicAgent; available: string[]; connection: Connection | null; hasEmail: boolean; hasHandle: boolean };
@@ -23,7 +24,7 @@ const DAYS: { v: number | null; label: string }[] = [
 export default function AgentConnectPage() {
   return (
     <AppShell title="連結智能代理" hideNav>
-      <Suspense fallback={<Spinner className="mx-auto mt-10 size-6 text-brand" />}>
+      <Suspense fallback={<CardSkeleton count={1} lines={4} />}>
         <ConnectBody />
       </Suspense>
     </AppShell>
@@ -62,7 +63,7 @@ function ConnectBody() {
   }, [load]);
 
   if (error) return <Notice tone="danger">{error}</Notice>;
-  if (!info) return <Spinner className="mx-auto mt-10 size-6 text-brand" />;
+  if (!info) return <CardSkeleton count={1} lines={4} />;
   const { agent, connection } = info;
   const connected = connection?.status === "active";
 

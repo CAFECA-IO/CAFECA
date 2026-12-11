@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { AdminLogin, adminCall } from "@/components/admin-login";
-import { AdminLoading, AdminPage, useConfirm, useToast } from "@/components/admin-ui";
+import { AdminEmpty, AdminLoading, AdminPage, useConfirm, useToast } from "@/components/admin-ui";
 import { Badge, Button, Notice, Panel, inputCls } from "@/components/ui";
 
 type Rp = { id: string; name: string; ubn: string | null; domains: string[]; contact: string; active: boolean; createdAt: number; createdBy: string; dpa: { version: string; signedAt: string } | null };
@@ -96,7 +96,7 @@ export default function RelyingPartyPage() {
         {!data ? (
           <AdminLoading />
         ) : data.relyingParties.length === 0 ? (
-          <p className="text-sm text-ink-3">還沒有依賴方</p>
+          <AdminEmpty>還沒有依賴方</AdminEmpty>
         ) : (
           <ul className="divide-y divide-line" data-testid="rp-list">
             {data.relyingParties.map((r) => (

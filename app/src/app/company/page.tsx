@@ -1,5 +1,6 @@
 "use client";
 
+import { CardSkeleton } from "@/components/skeleton";
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { getAddress, isAddress, keccak256, toHex, type Address } from "viem";
@@ -70,7 +71,7 @@ function CompanyBody() {
     }
   };
 
-  if (!data) return <Spinner className="text-brand" />;
+  if (!data) return <CardSkeleton count={2} />;
   if (!data.supported) return <Notice>公司帳戶功能尚未在這個網路上啟用（需要部署法人帳戶合約）。</Notice>;
 
   return (

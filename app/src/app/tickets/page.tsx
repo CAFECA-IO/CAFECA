@@ -1,5 +1,7 @@
 "use client";
 
+import { EmptyState } from "@/components/empty-state";
+import { CardSkeleton } from "@/components/skeleton";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import type { Address, Hex } from "viem";
 import { api } from "@/lib/client";
@@ -65,16 +67,17 @@ function TicketsBody() {
     }
   };
 
-  if (!tickets) return null;
+  if (!tickets) return <CardSkeleton count={1} lines={4} label="載入票券中" />;
 
   if (tickets.length === 0) {
     return (
-      <div className="flex flex-col items-center gap-3 rounded-[28px] border-2 border-dashed border-line px-6 py-12 text-center">
-        <div className="grid size-14 place-items-center rounded-2xl bg-surface text-2xl text-ink-3">＋</div>
-        <div className="text-[15px] font-semibold">還沒有票券</div>
-        <p className="text-xs text-ink-3">活動門票、交通票券取得後會出現在這裡，出示 QR 即可入場。</p>
-        <Button variant="secondary" size="sm" onClick={addDemo} busy={busy}>加入示範票券</Button>
-      </div>
+      <EmptyState
+        className="rounded-[28px] border-2 border-dashed border-line px-6"
+        art="ticket"
+        title="還沒有票券"
+        description="活動門票、交通票券取得後會出現在這裡，出示 QR 即可入場。"
+        action={<Button variant="secondary" size="sm" onClick={addDemo} busy={busy}>加入示範票券</Button>}
+      />
     );
   }
 

@@ -1,10 +1,11 @@
 "use client";
 
+import { CardSkeleton } from "@/components/skeleton";
 import { Suspense, useEffect, useState } from "react";
 import { api } from "@/lib/client";
 import { AgentTitle, type PublicAgent } from "@/components/agent-ui";
 import { AppShell } from "@/components/app-shell";
-import { Button, Notice, Panel, Spinner, errMsg, useToast } from "@/components/ui";
+import { Button, Notice, Panel, errMsg, useToast } from "@/components/ui";
 
 type Check = { agent: PublicAgent; error: { error: string; error_description: string } | null; canApprove: boolean; signedIn: boolean };
 
@@ -15,7 +16,7 @@ type Check = { agent: PublicAgent; error: { error: string; error_description: st
 export default function AuthorizePage() {
   return (
     <AppShell title="授權 MCP 用戶端" hideNav>
-      <Suspense fallback={<Spinner className="mx-auto mt-10 size-6 text-brand" />}>
+      <Suspense fallback={<CardSkeleton count={1} lines={4} />}>
         <Body />
       </Suspense>
     </AppShell>
@@ -45,7 +46,7 @@ function Body() {
   };
 
   if (error) return <Notice tone="danger">{error}</Notice>;
-  if (!check) return <Spinner className="mx-auto mt-10 size-6 text-brand" />;
+  if (!check) return <CardSkeleton count={1} lines={4} />;
   const redirect = new URLSearchParams(query).get("redirect_uri") ?? "";
 
   return (

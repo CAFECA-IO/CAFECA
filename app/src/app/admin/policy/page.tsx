@@ -45,7 +45,7 @@ export default function PolicyPage() {
       width="narrow"
     >
       {!p ? (
-        <AdminLoading />
+        <AdminLoading variant="cards" />
       ) : (
         <>
           {p.approved ? (
@@ -92,7 +92,7 @@ export default function PolicyPage() {
           </Panel>
           <Panel title={`即將清除（${data!.pending.length}）`} action={<Button size="sm" variant="secondary" busy={busy} testId="policy-run" onClick={async () => { setBusy(true); try { const r = await adminCall<{ consentExpired: number; casesPurged: number }>("/api/admin/maintenance", {}); toast.ok(`已執行：同意請求逾期 ${r.consentExpired} 件、清除案件 ${r.casesPurged} 件`); await load(); } catch (e) { toast.error(e); } finally { setBusy(false); } }}>立即執行</Button>}>
             {data!.pending.length === 0 ? (
-              <AdminEmpty>沒有到期的案件</AdminEmpty>
+              <AdminEmpty art="done">沒有到期的案件</AdminEmpty>
             ) : (
               <ul className="divide-y divide-line text-sm" data-testid="policy-pending">
                 {data!.pending.map((x) => (

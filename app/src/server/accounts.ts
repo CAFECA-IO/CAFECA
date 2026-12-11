@@ -3,6 +3,7 @@ import { getAddress, type Address } from "viem";
 import { writeAudit } from "./audit";
 import { removeAgentData } from "./agents";
 import { removeSystemNotices } from "./system-notices";
+import { removeChatData } from "./chat-invites";
 import { deleteDropHereAccount } from "./drophere";
 import { maskEmail, notify } from "./email";
 import { policy } from "./policy";
@@ -299,7 +300,7 @@ export async function deleteAccount(by: string, id: string, confirm: string, opt
 
   const removed = await update((s) => {
     const now = Date.now();
-    const n = { devices: 0, handles: 0, profile: 0, chatRooms: 0, tickets: 0, pairings: 0, chatKey: 0, agents: 0, borg: 0, notices: 0 };
+    const n = { devices: 0, handles: 0, profile: 0, chatRooms: 0, tickets: 0, pairings: 0, chatKey: 0, agents: 0, borg: 0, notices: 0, chatInvites: 0 };
     const i = s.identities![k];
     i.closedAt = now;
     i.closedBy = by;
@@ -350,6 +351,8 @@ export async function deleteAccount(by: string, id: string, confirm: string, opt
     n.agents = removeAgentData(s, k);
     // 系統通知（小鈴鐺）
     n.notices = removeSystemNotices(s, k);
+    // 聊天邀請、聯絡人與封鎖紀錄
+    n.chatInvites = removeChatData(s, k);
     // Borg drone（服務條款第六條之二第 7 項）：刪除對話、停止對話與主人合約的代為操作；鏈上的主人合約與憑證無法刪除
     for (const [id, m] of Object.entries(s.borgMessages ?? {}))
       if (m.account === k) {

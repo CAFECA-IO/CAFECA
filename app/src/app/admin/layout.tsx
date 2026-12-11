@@ -5,7 +5,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { adminCall, type StaffView } from "@/components/admin-login";
 import { ADMIN_SESSION_EVENT, pagesFor, type AdminPage } from "@/components/admin-nav";
-import { ConfirmProvider, ToastProvider } from "@/components/admin-ui";
+import { ToastProvider } from "@/components/admin-ui";
 import { CafecaTile } from "@/components/cafeca-logo";
 import { Badge, cx } from "@/components/ui";
 
@@ -16,12 +16,10 @@ const ROLE_LABEL: Record<string, string> = { admin: "管理者", kyc: "KYC 複�
  * 未登入時直接顯示頁面（各頁自己的 Passkey 登入畫面）。
  */
 export default function AdminLayout({ children }: { children: ReactNode }) {
-  // 所有後台頁面：確認用 useConfirm()（不用 window.confirm／prompt），操作結果與錯誤用 useToast()
+  // 所有後台頁面：確認用 useConfirm()（ConfirmProvider 在根版面的 Providers，會員端共用），操作結果與錯誤用 useToast()
   return (
     <ToastProvider>
-      <ConfirmProvider>
-        <AdminShell>{children}</AdminShell>
-      </ConfirmProvider>
+      <AdminShell>{children}</AdminShell>
     </ToastProvider>
   );
 }

@@ -1,10 +1,11 @@
 "use client";
 
+import { SkeletonText } from "./skeleton";
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { b64urlDecode, b64urlEncode, registerPasskey } from "@/lib/webauthn";
 import { useToast } from "./admin-ui";
-import { Button, Notice, Panel, Spinner, inputCls } from "./ui";
+import { Button, Notice, Panel, inputCls } from "./ui";
 import { ADMIN_SESSION_EVENT } from "./admin-nav";
 
 export async function adminCall<T>(url: string, body?: unknown): Promise<T> {
@@ -73,7 +74,7 @@ export function AdminLogin({ title, onDone }: { title: string; onDone: () => voi
       <h1 className="text-2xl font-bold">{title}</h1>
       <Panel>
         {bootstrap === null ? (
-          <Spinner className="text-brand" />
+          <SkeletonText lines={3} />
         ) : bootstrap ? (
           <div className="space-y-3" data-testid="staff-bootstrap">
             <Notice>還沒有任何管理者。以部署時產生的 KYC_REVIEW_TOKEN 建立第一位管理者，並在這台裝置建立你的 Passkey。建立後這個密碼就不能再登入。</Notice>

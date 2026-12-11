@@ -1,5 +1,7 @@
 "use client";
 
+import { EmptyState } from "@/components/empty-state";
+import { ChatSkeleton } from "@/components/skeleton";
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -78,7 +80,7 @@ function Body() {
   };
 
   if (error) return <Notice tone="danger">{error}</Notice>;
-  if (!data) return <Spinner className="mx-auto mt-10 size-6 text-brand" />;
+  if (!data) return <ChatSkeleton rows={4} />;
 
   return (
     <div className="flex min-h-[calc(100dvh-8rem)] flex-col">
@@ -89,7 +91,7 @@ function Body() {
         <span className="ml-auto text-xs text-ink-3">{data.lastSeenAt ? `${time(data.lastSeenAt)} 來取過訊息` : "區塊鏈智能代理尚未上線"}</span>
       </div>
       <div className="flex-1 space-y-2 pb-28">
-        {!data.messages.length && <p className="py-10 text-center text-sm text-ink-3">傳一則訊息給你的區塊鏈智能代理，它下次來取時就會收到</p>}
+        {!data.messages.length && <EmptyState art="agent" title="還沒有訊息" description="傳一則訊息給你的區塊鏈智能代理，它下次來取時就會收到。" />}
         {data.messages.map((m) =>
           m.from === "system" || (m.from === "drone" && m.alert) ? (
             <div key={m.id} className="flex justify-center">

@@ -1,5 +1,7 @@
 "use client";
 
+import { EmptyState } from "./empty-state";
+import { ListSkeleton } from "./skeleton";
 import { useCallback, useEffect, useState } from "react";
 import { hashMessage } from "viem";
 import { DEPLOYMENT } from "@/lib/config";
@@ -65,8 +67,10 @@ export function DisclosurePanel({ w }: { w: LocalWallet }) {
 
   return (
     <Panel title="資料調閱紀錄">
-      {!list ? null : list.length === 0 ? (
-        <p className="text-sm text-ink-3">沒有人向 CAFECA 調閱過你的實名資料。</p>
+      {!list ? (
+        <ListSkeleton rows={2} avatar={false} />
+      ) : list.length === 0 ? (
+        <EmptyState compact art="done" title="沒有調閱紀錄" description="沒有人向 CAFECA 調閱過你的實名資料。" />
       ) : (
         <ul className="divide-y divide-line" data-testid="disclosure-list">
           {list.map((d) => (

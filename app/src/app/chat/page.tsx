@@ -1,5 +1,7 @@
 "use client";
 
+import { EmptyState } from "@/components/empty-state";
+import { ListSkeleton } from "@/components/skeleton";
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import { getAddress, isAddress, type Address } from "viem";
@@ -15,8 +17,9 @@ import { preview, previewKind, useInbox } from "@/components/inbox-provider";
 import { ClipIcon, PinIcon } from "@/components/icons";
 import { WhaleHello, WhaleLoading } from "@/components/room-art";
 import { useWallet } from "@/components/wallet-provider";
-import { Button, cx, Notice, Panel, Spinner, errMsg, short, useToast } from "@/components/ui";
+import { Badge, Button, cx, Notice, Panel, Spinner, errMsg, short, useToast } from "@/components/ui";
 import { AddressInput } from "@/components/address-input";
+import { useConfirm } from "@/components/admin-ui";
 
 /**
  * 聊天：串接 DropHere 的 CAFECA Room（兩人一間）。
@@ -24,6 +27,9 @@ import { AddressInput } from "@/components/address-input";
  */
 
 type RoomItem = { id: string; peer: Address; handle: string | null; peerLinked: boolean; lastAt: number };
+type DeletionPreview = { files: number; callActive: boolean; peerContent: boolean; allowed: boolean; reason: string | null; inactive: boolean; lastActivity: number };
+/** 久未使用：最後一則訊息（或建立時間）超過 90 天 */
+const INACTIVE_MS = 90 * 86_400_000;
 type Person = { address: Address; handle: string | null };
 type Joined = {
   token: string;
@@ -115,6 +121,41 @@ function ChatBody({ room, setRoom }: { room: RoomItem | null; setRoom: (r: RoomI
       toast(errMsg(e), "danger");
     }
   }, [toast]);
+
+  // 刪除聊天室：先檢查（通話中、對方的內容），再以確認對話框說明影響；雙方的訊息與檔案都會刪除
+  const confirm = useConfirm();
+  const [sheet, setSheet] = useState<RoomItem | null>(null);
+  const [cleanup, setCleanup] = useState(false);
+  /** 判斷「久未使用」的基準時間（開啟頁面時） */
+  const [now] = useState(() => Date.now());
+  const removeRoom = useCallback(
+    async (r: RoomItem): Promise<boolean> => {
+      try {
+        const p = await api<DeletionPreview>(`/api/rooms/${r.id}`);
+        if (!p.allowed) {
+          toast(p.reason ?? "現在無法刪除這個聊天室", "danger");
+          return false;
+        }
+        const name = displayName({ address: r.peer, handle: r.handle });
+        const ok = await confirm({
+          title: `刪除與 ${name} 的聊天室？`,
+          body: `雙方在這個聊天室的訊息${p.files ? `與 ${p.files} 個檔案` : ""}都會刪除，無法復原。對方會收到通知。`,
+          confirmLabel: "刪除聊天室",
+          tone: "danger",
+        });
+        if (ok === false) return false;
+        const res = await api<{ deleted: boolean; pending: boolean }>(`/api/rooms/${r.id}`, undefined, "DELETE");
+        toast(res.pending ? "已從你的清單移除；對方的聊天授權恢復後會完成刪除" : "已刪除聊天室", "ok");
+        inbox.refresh();
+        await loadRooms();
+        return true;
+      } catch (e) {
+        toast(errMsg(e), "danger");
+        return false;
+      }
+    },
+    [confirm, toast, inbox, loadRooms],
+  );
 
   useEffect(() => {
     api<{ linked: boolean }>("/api/drophere/link")
@@ -231,7 +272,7 @@ function ChatBody({ room, setRoom }: { room: RoomItem | null; setRoom: (r: RoomI
     }
   };
 
-  if (linked === null) return null;
+  if (linked === null) return <ListSkeleton framed rows={4} label="載入聊天中" />;
 
   if (!linked) {
     return (
@@ -252,6 +293,9 @@ function ChatBody({ room, setRoom }: { room: RoomItem | null; setRoom: (r: RoomI
         onAutoAnswered={() => setPendingCall(null)}
         onBack={back}
         onUnlinked={() => { setRoom(null); setLinked(false); }}
+        onDelete={async () => {
+          if (await removeRoom(room)) back();
+        }}
       />
     );
 
@@ -261,6 +305,8 @@ function ChatBody({ room, setRoom }: { room: RoomItem | null; setRoom: (r: RoomI
     const y = info.get(b.id);
     return Number(!!y?.call?.active) - Number(!!x?.call?.active) || Math.max(y?.lastMessage?.sentAt ?? 0, b.lastAt) - Math.max(x?.lastMessage?.sentAt ?? 0, a.lastAt);
   });
+  const lastActivity = (r: RoomItem) => Math.max(info.get(r.id)?.lastMessage?.sentAt ?? 0, r.lastAt);
+  const inactiveRooms = sorted.filter((r) => now - lastActivity(r) > INACTIVE_MS && !info.get(r.id)?.call?.active);
   const fmtTime = (t: number) =>
     new Date(t).toDateString() === new Date().toDateString()
       ? new Date(t).toLocaleTimeString("zh-TW", { hour: "2-digit", minute: "2-digit" })
@@ -286,11 +332,20 @@ function ChatBody({ room, setRoom }: { room: RoomItem | null; setRoom: (r: RoomI
         </button>
       )}
 
-      <Panel title="用戶">
+      <Panel
+        title="用戶"
+        action={
+          inactiveRooms.length > 0 && (
+            <button className="text-xs text-brand" onClick={() => setCleanup(true)} data-testid="rooms-cleanup">
+              整理（{inactiveRooms.length}）
+            </button>
+          )
+        }
+      >
         {rooms === null ? (
-          <div className="flex justify-center py-4"><Spinner className="size-5 text-brand" /></div>
+          <ListSkeleton rows={3} label="載入對話中" />
         ) : rooms.length === 0 ? (
-          <p className="text-sm text-ink-3">還沒有對話</p>
+          <EmptyState compact art="chat" title="還沒有對話" description="在上方輸入對方的 @代稱或地址開始聊天。" />
         ) : (
           <ul className="divide-y divide-line">
             {sorted.map((r) => {
@@ -300,11 +355,21 @@ function ChatBody({ room, setRoom }: { room: RoomItem | null; setRoom: (r: RoomI
               const last = x?.lastMessage;
               return (
                 <li key={r.id}>
-                  <button className="flex w-full min-w-0 items-center gap-3 py-3 text-left" onClick={() => open(r)} data-testid="chat-room">
+                  <button
+                    className="flex w-full min-w-0 items-center gap-3 py-3 text-left"
+                    onClick={() => open(r)}
+                    onContextMenu={(e) => {
+                      e.preventDefault();
+                      setSheet(r);
+                    }}
+                    {...longPress(() => setSheet(r))}
+                    data-testid="chat-room"
+                  >
                     <Avatar address={r.peer} handle={r.handle} />
                     <div className="min-w-0 flex-1">
                       <div className="flex items-baseline gap-2">
                         <span className={cx("min-w-0 flex-1 truncate", unread ? "font-semibold" : "font-medium")}>{displayName({ address: r.peer, handle: r.handle })}</span>
+                        {!calling && now - lastActivity(r) > INACTIVE_MS && <Badge>久未使用</Badge>}
                         {last && <span className="shrink-0 text-[11px] text-ink-3">{fmtTime(last.sentAt)}</span>}
                       </div>
                       <div className="flex items-center gap-2">
@@ -332,6 +397,33 @@ function ChatBody({ room, setRoom }: { room: RoomItem | null; setRoom: (r: RoomI
       </Panel>
 
       <AgentConversations fmtTime={fmtTime} />
+
+      {sheet && (
+        <ActionSheet title={displayName({ address: sheet.peer, handle: sheet.handle })} onClose={() => setSheet(null)}>
+          <button
+            className="w-full rounded-xl px-4 py-3 text-left text-danger hover:bg-surface-2"
+            onClick={() => {
+              const r = sheet;
+              setSheet(null);
+              void removeRoom(r);
+            }}
+            data-testid="room-delete"
+          >
+            刪除聊天室
+          </button>
+        </ActionSheet>
+      )}
+      {cleanup && (
+        <CleanupSheet
+          rooms={inactiveRooms}
+          lastActivity={lastActivity}
+          onClose={() => setCleanup(false)}
+          onDone={() => {
+            inbox.refresh();
+            loadRooms();
+          }}
+        />
+      )}
     </>
   );
 }
@@ -430,11 +522,184 @@ const ICON = {
   close: "M6 6l12 12M18 6L6 18",
   bell: "M18 16v-5a6 6 0 00-12 0v5l-1.5 2h15zM10 20.5a2 2 0 004 0",
   folder: "M3 6.5A1.5 1.5 0 014.5 5H9l2 2.5h8.5A1.5 1.5 0 0121 9v9.5a1.5 1.5 0 01-1.5 1.5h-15A1.5 1.5 0 013 18.5z",
+  more: "M5 12h.01M12 12h.01M19 12h.01",
 };
+
+/** 長按（觸控）開啟選單；移動或提早放開就取消 */
+function longPress(fn: () => void, ms = 550) {
+  let t: ReturnType<typeof setTimeout> | null = null;
+  const clear = () => {
+    if (t) clearTimeout(t);
+    t = null;
+  };
+  return {
+    onTouchStart: () => {
+      clear();
+      t = setTimeout(() => {
+        t = null;
+        navigator.vibrate?.(10);
+        fn();
+      }, ms);
+    },
+    onTouchMove: clear,
+    onTouchEnd: clear,
+    onTouchCancel: clear,
+  };
+}
+
+/** 底部動作選單（手機）／置中選單（桌面）；Esc 或點背景關閉 */
+function ActionSheet({ title, onClose, children }: { title: string; onClose: () => void; children: React.ReactNode }) {
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onClose]);
+  return (
+    <div className="fixed inset-0 z-[60] flex items-end justify-center bg-black/40 sm:items-center" onClick={onClose} role="dialog" aria-modal="true" aria-label={title}>
+      <div className="w-full max-w-md rounded-t-3xl bg-surface p-3 pb-[max(env(safe-area-inset-bottom),12px)] shadow-2xl sm:rounded-3xl" onClick={(e) => e.stopPropagation()}>
+        <div className="truncate px-4 pb-2 pt-1 text-center text-sm font-medium text-ink-3">{title}</div>
+        {children}
+        <button className="mt-1 w-full rounded-xl px-4 py-3 text-center font-medium hover:bg-surface-2" onClick={onClose}>
+          取消
+        </button>
+      </div>
+    </div>
+  );
+}
+
+/** 整理：列出久未使用的聊天室，多選後一次刪除（逐間檢查能不能刪、各有幾個檔案） */
+function CleanupSheet({ rooms, lastActivity, onClose, onDone }: { rooms: RoomItem[]; lastActivity: (r: RoomItem) => number; onClose: () => void; onDone: () => void }) {
+  const toast = useToast();
+  const confirm = useConfirm();
+  const [preview, setPreview] = useState<Record<string, DeletionPreview | "error">>({});
+  const [picked, setPicked] = useState<Set<string>>(new Set());
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    let alive = true;
+    for (const r of rooms.slice(0, 30))
+      api<DeletionPreview>(`/api/rooms/${r.id}`)
+        .then((p) => alive && setPreview((x) => ({ ...x, [r.id]: p })))
+        .catch(() => alive && setPreview((x) => ({ ...x, [r.id]: "error" })));
+    return () => {
+      alive = false;
+    };
+  }, [rooms]);
+  const list = rooms.slice(0, 30);
+  const selectable = list.filter((r) => {
+    const p = preview[r.id];
+    return p && p !== "error" && p.allowed;
+  });
+  const files = [...picked].reduce((n, id) => {
+    const p = preview[id];
+    return n + (p && p !== "error" ? p.files : 0);
+  }, 0);
+  const run = async () => {
+    const ok = await confirm({
+      title: `刪除 ${picked.size} 個聊天室？`,
+      body: `雙方在這些聊天室的訊息${files ? `與 ${files} 個檔案` : ""}都會刪除，無法復原。對方會收到通知。`,
+      confirmLabel: "刪除聊天室",
+      tone: "danger",
+    });
+    if (ok === false) return;
+    setBusy(true);
+    let done = 0;
+    let failed = 0;
+    for (const id of picked) {
+      try {
+        await api(`/api/rooms/${id}`, undefined, "DELETE");
+        done++;
+      } catch {
+        failed++;
+      }
+    }
+    setBusy(false);
+    toast(failed ? `已刪除 ${done} 個聊天室，${failed} 個失敗` : `已刪除 ${done} 個聊天室`, failed ? "danger" : "ok");
+    onDone();
+    onClose();
+  };
+  const fmt = (t: number) => new Date(t).toLocaleDateString("zh-TW");
+  return (
+    <div className="fixed inset-0 z-[60] flex items-end justify-center bg-black/40 sm:items-center" onClick={onClose} role="dialog" aria-modal="true" aria-label="整理聊天室">
+      <div className="flex max-h-[85dvh] w-full max-w-md flex-col rounded-t-3xl bg-surface p-4 pb-[max(env(safe-area-inset-bottom),16px)] shadow-2xl sm:rounded-3xl" onClick={(e) => e.stopPropagation()}>
+        <div className="mb-1 font-semibold">整理聊天室</div>
+        <p className="mb-3 text-xs text-ink-3">超過 90 天沒有新訊息的聊天室。刪除後雙方的訊息與檔案都會消失。</p>
+        <ul className="-mx-1 min-h-0 flex-1 divide-y divide-line overflow-y-auto px-1">
+          {list.map((r) => {
+            const p = preview[r.id];
+            const can = !!p && p !== "error" && p.allowed;
+            return (
+              <li key={r.id}>
+                <label className={cx("flex items-center gap-3 py-2.5", !can && "opacity-60")}>
+                  <input
+                    type="checkbox"
+                    className="size-4 accent-[var(--brand)]"
+                    disabled={!can || busy}
+                    checked={picked.has(r.id)}
+                    onChange={(e) =>
+                      setPicked((x) => {
+                        const n = new Set(x);
+                        if (e.target.checked) n.add(r.id);
+                        else n.delete(r.id);
+                        return n;
+                      })
+                    }
+                  />
+                  <Avatar address={r.peer} handle={r.handle} className="size-9" />
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate text-sm font-medium">{displayName({ address: r.peer, handle: r.handle })}</span>
+                    <span className="block truncate text-xs text-ink-3">
+                      最後使用 {fmt(lastActivity(r))}
+                      {!p ? " · 檢查中…" : p === "error" ? " · 無法檢查" : p.allowed ? (p.files ? ` · ${p.files} 個檔案` : "") : ` · ${p.reason}`}
+                    </span>
+                  </span>
+                </label>
+              </li>
+            );
+          })}
+        </ul>
+        <div className="mt-3 flex gap-2">
+          <Button variant="secondary" className="flex-1" onClick={onClose} disabled={busy}>
+            取消
+          </Button>
+          <Button
+            variant="danger"
+            className="flex-1"
+            busy={busy}
+            disabled={!picked.size}
+            onClick={run}
+            testId="rooms-cleanup-delete"
+          >
+            刪除{picked.size ? `（${picked.size}）` : ""}
+          </Button>
+        </div>
+        {selectable.length > 1 && picked.size < selectable.length && (
+          <button className="mt-2 text-xs text-brand" onClick={() => setPicked(new Set(selectable.map((r) => r.id)))} disabled={busy}>
+            全選可刪除的聊天室
+          </button>
+        )}
+      </div>
+    </div>
+  );
+}
 
 // ───────────────────────── 聊天室 ─────────────────────────
 
-function RoomView({ room, autoAnswer, onAutoAnswered, onBack, onUnlinked }: { room: RoomItem; autoAnswer: number | null; onAutoAnswered: () => void; onBack: () => void; onUnlinked: () => void }) {
+function RoomView({
+  room,
+  autoAnswer,
+  onAutoAnswered,
+  onBack,
+  onUnlinked,
+  onDelete,
+}: {
+  room: RoomItem;
+  autoAnswer: number | null;
+  onAutoAnswered: () => void;
+  onBack: () => void;
+  onUnlinked: () => void;
+  onDelete: () => void;
+}) {
+  const [more, setMore] = useState(false);
   const toast = useToast();
   const inbox = useInbox();
   const [joined, setJoined] = useState<Joined | null>(null);
@@ -686,7 +951,32 @@ function RoomView({ room, autoAnswer, onAutoAnswered, onBack, onUnlinked }: { ro
         >
           <PhoneIcon className="size-5" />
         </button>
+        <button
+          className="grid size-10 shrink-0 place-items-center rounded-xl border border-line bg-surface text-ink"
+          onClick={() => setMore(true)}
+          aria-label="更多"
+          aria-haspopup="dialog"
+          title="更多"
+          data-testid="room-more"
+        >
+          <Icon d={ICON.more} className="size-5" />
+        </button>
       </div>
+      {more && (
+        <ActionSheet title={peerName} onClose={() => setMore(false)}>
+          <button
+            className="w-full rounded-xl px-4 py-3 text-left text-danger hover:bg-surface-2 disabled:opacity-50"
+            disabled={!!call}
+            onClick={() => {
+              setMore(false);
+              onDelete();
+            }}
+            data-testid="room-delete"
+          >
+            刪除聊天室{call ? "（通話中無法刪除）" : ""}
+          </button>
+        </ActionSheet>
+      )}
 
       {notice && <Notice tone="warn">{notice}</Notice>}
       {!peer.linked && <Notice>對方尚未啟用聊天，啟用後就能看到這裡的訊息與檔案。</Notice>}
@@ -1062,8 +1352,8 @@ function FilesTab({
   roomId: string;
   onError: (e: unknown) => void;
 }) {
-  if (files === null) return <div className="flex flex-1 justify-center py-6"><Spinner className="size-5 text-brand" /></div>;
-  if (files.length === 0) return <p className="flex-1 py-6 text-center text-sm text-ink-3">還沒有分享的檔案，按輸入列的「＋」上傳</p>;
+  if (files === null) return <ListSkeleton rows={3} className="flex-1" label="載入檔案中" />;
+  if (files.length === 0) return <EmptyState className="flex-1" art="file" title="還沒有分享的檔案" description="按輸入列的「＋」上傳" />;
   return (
     <ul className="flex-1 divide-y divide-line">
       {files.map((f) => (

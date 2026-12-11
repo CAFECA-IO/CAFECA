@@ -1,5 +1,6 @@
 "use client";
 
+import { ListSkeleton } from "@/components/skeleton";
 import { CheckIcon } from "@/components/icons";
 import Link from "next/link";
 import { useEffect, useState } from "react";
@@ -58,6 +59,9 @@ function IdBody() {
 
       <section className="rounded-3xl border border-line bg-surface p-4">
         <div className="mb-2 text-[15px] font-semibold">身分保護</div>
+        {!chain.loaded ? (
+          <ListSkeleton rows={4} label="載入身分保護狀態中" />
+        ) : (
         <ul className="space-y-2">
           {checks.map((c) => (
             <li key={c.label}>
@@ -69,6 +73,7 @@ function IdBody() {
             </li>
           ))}
         </ul>
+        )}
       </section>
     </>
   );

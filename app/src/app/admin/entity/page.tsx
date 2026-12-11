@@ -105,7 +105,7 @@ export default function EntityReviewPage() {
           {!data ? (
             <AdminLoading />
           ) : data.entities.length === 0 ? (
-            <AdminEmpty>沒有申請</AdminEmpty>
+            <AdminEmpty art="done">沒有申請</AdminEmpty>
           ) : (
             <ul className="divide-y divide-line" data-testid="entity-review-list">
               {data.entities.map((r) => (
@@ -123,7 +123,7 @@ export default function EntityReviewPage() {
           )}
         </Panel>
         {!sel || !a ? (
-          <Panel><AdminEmpty>選擇左側申請</AdminEmpty></Panel>
+          <Panel><AdminEmpty art="search">選擇左側申請</AdminEmpty></Panel>
         ) : (
           <Panel title={a.gcis?.name ?? "查無登記"}>
             <div className="space-y-4 text-sm" data-testid="entity-review-detail">

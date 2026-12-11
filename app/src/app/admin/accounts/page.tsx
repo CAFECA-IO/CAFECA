@@ -185,9 +185,9 @@ export default function AccountsPage() {
       )}
 
       {!data ? (
-        <AdminLoading />
+        <AdminLoading variant="table" />
       ) : rows.length === 0 ? (
-        <Panel><AdminEmpty>沒有符合的帳號</AdminEmpty></Panel>
+        <Panel><AdminEmpty art="search">沒有符合的帳號</AdminEmpty></Panel>
       ) : (
         <Panel className="overflow-hidden p-0">
           <div className="overflow-x-auto">
@@ -357,7 +357,7 @@ function AccountDrawer({ id, onClose, onChanged }: { id: string; onClose: () => 
 
         <div className="space-y-4 p-5">
           {!d ? (
-            <AdminLoading />
+            <AdminLoading variant="cards" />
           ) : (
             <>
               <div className="flex flex-wrap items-center gap-2">

@@ -46,7 +46,7 @@ export default function SiteSettingsPage() {
   return (
     <AdminPage title="網站設定" description="全站的顯示設定，所有會員與管理後台的畫面都會套用。" width="narrow">
       {!data ? (
-        <AdminLoading />
+        <AdminLoading variant="form" rows={1} />
       ) : (
         <Panel title="測試網緞帶">
           <div className="flex items-start gap-4">

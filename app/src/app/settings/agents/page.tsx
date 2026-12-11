@@ -1,11 +1,13 @@
 "use client";
 
+import { EmptyState } from "@/components/empty-state";
+import { ListSkeleton } from "@/components/skeleton";
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { api } from "@/lib/client";
 import { AgentTitle, SCOPE_TEXT, type PublicAgent } from "@/components/agent-ui";
 import { AppShell } from "@/components/app-shell";
-import { Badge, Button, Notice, Panel, Spinner, Switch, errMsg, useToast } from "@/components/ui";
+import { Badge, Button, Notice, Panel, Switch, errMsg, useToast } from "@/components/ui";
 
 type Conn = {
   agentId: string;
@@ -61,7 +63,7 @@ function Body() {
     }
   };
 
-  if (!list) return <Spinner className="mx-auto mt-10 size-6 text-brand" />;
+  if (!list) return <ListSkeleton framed rows={3} label="載入智能代理中" />;
   const active = list.filter((c) => c.status === "active");
   const others = list.filter((c) => c.status !== "active");
 
@@ -71,7 +73,7 @@ function Body() {
         智能代理由已驗證的公司登記並負責。它們找不到你：只有你從智能代理的連結頁同意後，才能在你勾選的範圍內聯絡你；每個智能代理拿到的代號都不同，無法互相比對。
       </Notice>
 
-      {!list.length && <div className="py-10 text-center text-sm text-ink-3">還沒有連結任何智能代理</div>}
+      {!list.length && <EmptyState art="agent" title="還沒有連結任何智能代理" description="在智能代理提供的連結頁同意後，它就會出現在這裡。" />}
 
       {active.map((c) => (
         <Panel key={c.agentId}>

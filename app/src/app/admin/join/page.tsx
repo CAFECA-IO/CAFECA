@@ -1,9 +1,10 @@
 "use client";
 
+import { SkeletonText } from "@/components/skeleton";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useState } from "react";
 import { adminCall, newStaffPasskey } from "@/components/admin-login";
-import { Button, Notice, Panel, Spinner, errMsg } from "@/components/ui";
+import { Button, Notice, Panel, errMsg } from "@/components/ui";
 
 /** 受邀人員加入：在自己的裝置建立管理後台 Passkey */
 export default function JoinPage() {
@@ -30,7 +31,7 @@ function Join() {
         {err ? (
           <Notice tone="danger">{err}</Notice>
         ) : !inv ? (
-          <Spinner className="text-brand" />
+          <SkeletonText lines={3} />
         ) : (
           <div className="space-y-3" data-testid="join-invite">
             <p className="text-sm">

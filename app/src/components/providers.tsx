@@ -4,6 +4,7 @@ import type { ReactNode } from "react";
 import { CardProvider } from "./card-provider";
 import { InboxProvider } from "./inbox-provider";
 import { ChannelInbox } from "./channel-inbox";
+import { ConfirmProvider } from "./admin-ui";
 import { ToastProvider } from "./ui";
 import { WalletProvider } from "./wallet-provider";
 
@@ -13,8 +14,11 @@ export function Providers({ children }: { children: ReactNode }) {
       <WalletProvider>
         <CardProvider>
           <InboxProvider>
-            {children}
-            <ChannelInbox />
+            {/* 確認對話框（會員端與管理後台共用；不用 window.confirm） */}
+            <ConfirmProvider>
+              {children}
+              <ChannelInbox />
+            </ConfirmProvider>
           </InboxProvider>
         </CardProvider>
       </WalletProvider>

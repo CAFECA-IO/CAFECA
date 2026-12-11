@@ -101,7 +101,7 @@ export default function AuditPage() {
           <Button size="sm" variant="secondary" type="submit">查詢</Button>
         </form>
         {!data ? (
-          <AdminLoading />
+          <AdminLoading variant="table" />
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full text-left text-xs" data-testid="audit-table">

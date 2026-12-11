@@ -3,7 +3,10 @@
 import Link from "next/link";
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { AlertIcon, CheckIcon, XIcon } from "./icons";
-import { Button, Panel, Spinner, cx, errMsg, inputCls } from "./ui";
+import type { EmptyArtKind } from "./empty-art";
+import { EmptyState } from "./empty-state";
+import { CardSkeleton, FormSkeleton, ListSkeleton, TableSkeleton } from "./skeleton";
+import { Button, Panel, cx, errMsg, inputCls } from "./ui";
 
 /**
  * 管理後台共用元件（設計規範見 docs/admin-design.md）。
@@ -75,17 +78,17 @@ export function AdminSection({ title, description, action, children }: { title: 
   );
 }
 
-export function AdminLoading() {
-  return (
-    <div className="flex justify-center py-10">
-      <Spinner className="size-6 text-brand" />
-    </div>
-  );
+/** 載入中：依版面選 skeleton（list：案件或卡片清單；table：表格；form：設定頁；cards：多張卡片） */
+export function AdminLoading({ variant = "list", rows }: { variant?: "list" | "table" | "form" | "cards"; rows?: number }) {
+  if (variant === "table") return <TableSkeleton rows={rows ?? 6} />;
+  if (variant === "form") return <FormSkeleton fields={rows ?? 4} />;
+  if (variant === "cards") return <CardSkeleton count={rows ?? 3} />;
+  return <ListSkeleton rows={rows ?? 4} avatar={false} />;
 }
 
-/** 空狀態：放在 Panel 或區塊內 */
-export function AdminEmpty({ children }: { children: ReactNode }) {
-  return <p className="py-6 text-center text-sm text-ink-3">{children}</p>;
+/** 空狀態：放在 Panel 或區塊內的精簡版（靜態插圖＋文字） */
+export function AdminEmpty({ children, art = "list", description }: { children: string; art?: EmptyArtKind; description?: ReactNode }) {
+  return <EmptyState compact art={art} title={children} description={description} />;
 }
 
 /** 檢查項目的狀態圓點 */

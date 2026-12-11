@@ -1,12 +1,13 @@
 "use client";
 
+import { CardSkeleton } from "./skeleton";
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { hashMessage } from "viem";
 import { DEPLOYMENT } from "@/lib/config";
 import { api, type LocalWallet } from "@/lib/client";
 import { encode1271 } from "@/lib/userop";
 import { signWithPasskey } from "@/lib/webauthn";
-import { Button, Notice, Panel, Spinner, errMsg } from "./ui";
+import { Button, Notice, Panel, errMsg } from "./ui";
 
 type Status = { version: string; hash: string; draft: boolean; accepted: boolean; message: string };
 
@@ -28,7 +29,7 @@ export function TermsGate({ w, children }: { w: LocalWallet; children: ReactNode
     load();
   }, [load]);
 
-  if (!st) return <div className="grid place-items-center py-16"><Spinner className="text-brand" /></div>;
+  if (!st) return <CardSkeleton count={1} lines={6} label="載入服務條款中" />;
   if (st.accepted) return <>{children}</>;
 
   const accept = async () => {

@@ -323,6 +323,19 @@ Apple Pay 付款                          NT$950
 
 ---
 
+### 7.16 載入與空狀態（`components/skeleton.tsx`、`components/empty-state.tsx`、`components/empty-art.tsx`）
+
+- **載入**：向伺服器讀資料的頁面或區塊，第一次載入一律用 skeleton，形狀與載入後的版面一致：
+  `ListSkeleton`（清單）、`ChatSkeleton`（對話）、`CardSkeleton`（卡片）、`TableSkeleton`（表格）、`FormSkeleton`（表單）、`PageSkeleton`（App 外框尚未就緒）。
+  - 光澤動畫由左到右；`prefers-reduced-motion` 時改為靜態。
+  - 等待超過 150 毫秒才淡入，避免閃一下。
+  - 外層 `role="status"`，讀屏念「載入中」。
+  - 聊天室第一次載入沿用鯨魚動畫；按鈕處理中、上傳與通話連線等進度仍用小轉圈。
+- **沒有資料**：`EmptyState`——靜態 SVG 插圖＋標題＋一句說明＋可選的動作；`compact` 用在 Panel 內。
+  插圖（`EmptyArt`）：`chat`、`invite`、`contacts`、`agent`、`notice`、`file`、`ticket`、`search`、`list`、`done`、`error`；
+  統一構圖為淡紫圓形背景＋主題物件＋左下角的小鯨魚，顏色取自 CSS 變數，淺色與深色自動切換，不使用動畫。
+- **讀取失敗**：`ErrorState`（`error` 插圖＋「重試」），與「沒有資料」區分。
+
 ## 8. 版面與導覽
 
 ### 8.1 會員 App（Night）

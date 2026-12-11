@@ -1,12 +1,13 @@
 "use client";
 
+import { CardSkeleton } from "@/components/skeleton";
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { api } from "@/lib/client";
 import { borgEnableOwner, borgExecute } from "@/lib/borg-client";
 import { AppShell } from "@/components/app-shell";
 import { useWallet } from "@/components/wallet-provider";
-import { Badge, Button, Field, Notice, Panel, Spinner, cx, errMsg, inputCls, short, useToast } from "@/components/ui";
+import { Badge, Button, Field, Notice, Panel, cx, errMsg, inputCls, short, useToast } from "@/components/ui";
 
 type Owner = { owner: string; chainId: number; keyId: string; deployed: boolean; deployTx: string | null; balance?: string | null };
 type Drone = { drone: string; owner: string; status: "issued" | "active" | "unlinked"; issuedAt: number; registeredAt: number | null; lastSeenAt: number | null };
@@ -52,7 +53,7 @@ function Body() {
     }
   };
 
-  if (!st) return <Spinner className="mx-auto mt-10 size-6 text-brand" />;
+  if (!st) return <CardSkeleton count={2} label="載入區塊鏈智能代理中" />;
   if (!st.enabled) return <Notice>區塊鏈智能代理功能尚未開放。</Notice>;
   const o = st.owner;
 

@@ -1,5 +1,6 @@
 "use client";
 
+import { PageSkeleton, SkeletonText } from "@/components/skeleton";
 import { CheckIcon, XIcon } from "@/components/icons";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -12,7 +13,7 @@ import { PairApprove } from "@/components/pair-approve";
 import { SignInApprove } from "@/components/signin-approve";
 import { ChannelApprove } from "@/components/channel-approve";
 import { useWallet } from "@/components/wallet-provider";
-import { Button, Notice, Panel, Spinner } from "@/components/ui";
+import { Button, Notice, Panel } from "@/components/ui";
 
 /**
  * 深連結入口：https://<host>/dl/<action>?v=1&…（規範見 src/lib/deeplink.ts）
@@ -55,9 +56,7 @@ export default function DeeplinkPage() {
   if (link?.action === "sign" && hydrated) return <SignPage link={link} hasWallet={!!wallet} />;
   if (!link || !hydrated || link.action !== "pair") {
     return (
-      <div className="grid min-h-dvh place-items-center">
-        <Spinner className="size-6 text-brand" />
-      </div>
+      <PageSkeleton />
     );
   }
   if (!wallet) {
@@ -146,7 +145,7 @@ function TicketVerify({ link }: { link: TicketLink }) {
   return (
     <Standalone title="驗票">
       {!r ? (
-        <Spinner className="text-brand" />
+        <SkeletonText lines={3} />
       ) : r.valid && r.ticket ? (
         <div className="space-y-2">
           <Notice tone="ok"><CheckIcon className="mr-1 inline size-4 align-[-3px]" />有效票券：發行方簽章正確，持有人相符</Notice>

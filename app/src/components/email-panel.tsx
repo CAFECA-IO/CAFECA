@@ -1,5 +1,6 @@
 "use client";
 
+import { CardSkeleton } from "./skeleton";
 import { useCallback, useEffect, useState } from "react";
 import { api } from "@/lib/client";
 import { Button, Notice, Panel, errMsg, inputCls, useToast } from "./ui";
@@ -45,7 +46,7 @@ export function EmailPanel() {
     }
   };
 
-  if (!st) return null;
+  if (!st) return <CardSkeleton count={1} lines={2} />;
 
   const pending = st.pending;
   const showForm = !st.email || editing;

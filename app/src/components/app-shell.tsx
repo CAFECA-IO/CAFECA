@@ -1,5 +1,6 @@
 "use client";
 
+import { PageSkeleton } from "./skeleton";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, type ReactNode } from "react";
@@ -10,7 +11,7 @@ import { NoticeBell } from "./notice-bell";
 import { CafecaTile } from "./cafeca-logo";
 import { TermsGate } from "./terms-gate";
 import { PasskeyIcon, ScanIcon } from "./icons";
-import { Badge, Button, cx, Notice, Spinner, errMsg, useToast } from "./ui";
+import { Badge, Button, cx, Notice, errMsg, useToast } from "./ui";
 
 /** match：哪些路徑屬於這個分頁（設定分頁涵蓋實名、裝置、卡片、公司） */
 type Tab = { href: string; label: string; icon: string; match: string[] };
@@ -63,9 +64,7 @@ export function AppShell({
 
   if (!hydrated || !wallet) {
     return (
-      <div className="grid min-h-dvh place-items-center">
-        <Spinner className="size-6 text-brand" />
-      </div>
+      <PageSkeleton />
     );
   }
 

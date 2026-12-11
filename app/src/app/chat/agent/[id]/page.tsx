@@ -1,5 +1,7 @@
 "use client";
 
+import { EmptyState } from "@/components/empty-state";
+import { ChatSkeleton } from "@/components/skeleton";
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -8,7 +10,7 @@ import { scrollToEnd } from "@/lib/scroll";
 import { AgentAvatar, AiBadge } from "@/components/agent-ui";
 import { AppShell } from "@/components/app-shell";
 import { useInbox } from "@/components/inbox-provider";
-import { Badge, Button, Notice, Spinner, cx, errMsg, useToast } from "@/components/ui";
+import { Badge, Button, Notice, cx, errMsg, useToast } from "@/components/ui";
 
 type Note = {
   id: string;
@@ -81,7 +83,7 @@ function Body() {
   };
 
   if (error) return <Notice tone="danger">{error}</Notice>;
-  if (!list) return <Spinner className="mx-auto mt-10 size-6 text-brand" />;
+  if (!list) return <ChatSkeleton rows={4} />;
   const agent = list.find((n) => n.agent)?.agent ?? null;
   const name = agent?.name ?? "已刪除的智能代理";
 
@@ -106,7 +108,7 @@ function Body() {
       </div>
 
       <div className="flex-1 space-y-2 pb-24" data-testid="agent-chat">
-        {!list.length && <p className="py-10 text-center text-sm text-ink-3">還沒有訊息</p>}
+        {!list.length && <EmptyState art="agent" title="還沒有訊息" description="這個智能代理傳來的通知會依時間顯示在這裡。" />}
         {list.map((n, i) => (
           <div key={n.id}>
             {(i === 0 || day(list[i - 1].createdAt) !== day(n.createdAt)) && <div className="my-2 text-center text-[11px] text-ink-3">{day(n.createdAt)}</div>}

@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { AdminLogin, adminCall } from "@/components/admin-login";
-import { AdminLoading, AdminPage, useConfirm, useToast } from "@/components/admin-ui";
+import { AdminEmpty, AdminLoading, AdminPage, useConfirm, useToast } from "@/components/admin-ui";
 import { Badge, Button, Panel, inputCls, short } from "@/components/ui";
 
 type Info =
@@ -174,7 +174,7 @@ export default function HandlesPage() {
         {!data ? (
           <AdminLoading />
         ) : data.reserved.length === 0 ? (
-          <p className="text-sm text-ink-3">沒有平臺保留的代稱。系統保留字（cafeca、admin、support、official 等）不列在這裡，任何人都不能註冊。</p>
+          <AdminEmpty description="系統保留字（cafeca、admin、support、official 等）不列在這裡，任何人都不能註冊。">沒有平臺保留的代稱</AdminEmpty>
         ) : (
           <ul className="divide-y divide-line text-sm">
             {data.reserved.map((x) => (

@@ -140,7 +140,7 @@ export default function DisclosureReviewPage() {
           {!data ? (
             <AdminLoading />
           ) : data.disclosures.length === 0 ? (
-            <AdminEmpty>沒有申請</AdminEmpty>
+            <AdminEmpty art="done">沒有申請</AdminEmpty>
           ) : (
             <ul className="divide-y divide-line" data-testid="disclosure-review-list">
               {data.disclosures.map((x) => (
@@ -163,7 +163,7 @@ export default function DisclosureReviewPage() {
           )}
         </Panel>
         {!d ? (
-          <Panel><AdminEmpty>選擇左側申請</AdminEmpty></Panel>
+          <Panel><AdminEmpty art="search">選擇左側申請</AdminEmpty></Panel>
         ) : (
           <Panel title={`${d.id}`}>
             <div className="space-y-4 text-sm" data-testid="dr-detail">

@@ -98,7 +98,7 @@ export default function KycReviewPage() {
           {!cases ? (
             <AdminLoading />
           ) : cases.length === 0 ? (
-            <AdminEmpty>沒有案件</AdminEmpty>
+            <AdminEmpty art="done">沒有案件</AdminEmpty>
           ) : (
             <ul className="divide-y divide-line" data-testid="review-list">
               {cases.map((c) => (
@@ -117,7 +117,7 @@ export default function KycReviewPage() {
             </ul>
           )}
         </Panel>
-        {sel ? <Detail key={sel.id} c={sel} onDone={() => { setSel(null); load(); }} /> : <Panel><AdminEmpty>選擇左側案件</AdminEmpty></Panel>}
+        {sel ? <Detail key={sel.id} c={sel} onDone={() => { setSel(null); load(); }} /> : <Panel><AdminEmpty art="search">選擇左側案件</AdminEmpty></Panel>}
       </div>
     </AdminPage>
   );

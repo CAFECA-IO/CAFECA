@@ -790,6 +790,22 @@ export async function readNotices(me: Address, ids: string[] | "all", agentId?: 
   });
 }
 
+/**
+ * 邀請已連結的用戶開啟「對話」（第二期權限；AGENT_CHAT=1 才開放，預設關閉，等條款公告生效）。
+ * 智能代理必須在登記時申請「對話」權限；用戶在聊天頁的「邀請」區同意後才會取得。
+ */
+export async function inviteChat(agent: AiAgent, p: { user_id: string; reason: string }) {
+  const reason = (p.reason ?? "").replace(/\s+/g, " ").trim();
+  if (!reason) throw new HttpError(400, "reason 不能空白");
+  if (!agent.scopes.includes("chat")) throw new HttpError(403, "這個智能代理沒有申請「對話」權限");
+  const s = await read();
+  const c = findConnection(s, agent.id, p.user_id);
+  if (!c || !connActive(c, Date.now())) throw new HttpError(404, "這位用戶沒有連結這個智能代理，或已撤銷授權");
+  if (c.scopes.includes("chat")) return { status: "already_granted" };
+  const { sendAgentInvite } = await import("./chat-invites");
+  return { status: "sent", ...(await sendAgentInvite(agent.id, c.account, reason)) };
+}
+
 /** 聊天頁的智能代理清單：每個傳過通知的智能代理一列（最後一則、未讀數） */
 export async function agentThreads(me: Address) {
   const s = await read();

@@ -1,5 +1,6 @@
 "use client";
 
+import { CardSkeleton } from "@/components/skeleton";
 import { CheckIcon, XIcon } from "@/components/icons";
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
@@ -264,7 +265,7 @@ function KycBody() {
           <Submitted v={pending} />
         </>
       )}
-      {pending && pending.status !== "rejected" ? null : !loaded ? null : (
+      {pending && pending.status !== "rejected" ? null : !loaded ? <CardSkeleton count={2} label="載入實名驗證中" /> : (
         <>
       <Panel title="為什麼要實名驗證？">
         <ul className="list-disc space-y-1 pl-5 text-sm text-ink-2">

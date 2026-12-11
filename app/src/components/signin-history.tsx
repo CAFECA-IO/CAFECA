@@ -1,5 +1,6 @@
 "use client";
 
+import { EmptyState } from "./empty-state";
 import { useSyncExternalStore } from "react";
 import type { Address } from "viem";
 import { forgetSignIn, listSignIns, subscribeSignIns, type SignInRecord } from "@/lib/signin-history";
@@ -47,7 +48,7 @@ export function SignInHistory({ account }: { account: Address }) {
   return (
     <Panel title="以 CAFECA 登入的網站">
       {list.length === 0 ? (
-        <p className="text-sm text-ink-3">還沒有用 CAFECA 身分登入過其他網站。</p>
+        <EmptyState compact art="list" title="還沒有登入過其他網站" description="以 CAFECA 身分登入的網站會記在這台裝置。" />
       ) : (
         <ul className="divide-y divide-line" data-testid="signin-history">
           {list.map((r) => (

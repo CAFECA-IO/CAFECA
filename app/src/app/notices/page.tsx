@@ -1,5 +1,7 @@
 "use client";
 
+import { EmptyState } from "@/components/empty-state";
+import { ListSkeleton } from "@/components/skeleton";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
@@ -7,7 +9,7 @@ import { api } from "@/lib/client";
 import { AppShell } from "@/components/app-shell";
 import { CafecaTile } from "@/components/cafeca-logo";
 import { useInbox } from "@/components/inbox-provider";
-import { Badge, Button, Spinner, cx } from "@/components/ui";
+import { Badge, Button, cx } from "@/components/ui";
 
 type Notice = {
   id: string;
@@ -69,16 +71,13 @@ function Body() {
     load();
   }, [load]);
 
-  if (!list) return <Spinner className="mx-auto mt-10 size-6 text-brand" />;
+  if (!list) return <ListSkeleton framed rows={3} label="載入通知中" />;
 
   return (
     <>
       {backBtn}
       {!list.length ? (
-        <div className="py-16 text-center text-sm text-ink-3">
-          沒有通知
-          <p className="mt-1 text-xs">智能代理的訊息在「聊天」</p>
-        </div>
+        <EmptyState art="notice" title="沒有通知" description="CAFECA 的系統通知會出現在這裡；智能代理的訊息在「聊天」。" />
       ) : (
         <ul className="space-y-2" data-testid="notices">
           {list.map((n) => (

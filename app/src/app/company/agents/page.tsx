@@ -1,12 +1,13 @@
 "use client";
 
+import { CardSkeleton } from "@/components/skeleton";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { Suspense, useCallback, useEffect, useState } from "react";
 import { api } from "@/lib/client";
 import { AgentTitle, SCOPE_TEXT, type PublicAgent } from "@/components/agent-ui";
 import { AppShell } from "@/components/app-shell";
-import { Badge, Button, Field, Notice, Panel, Spinner, cx, errMsg, inputCls, useToast } from "@/components/ui";
+import { Badge, Button, Field, Notice, Panel, cx, errMsg, inputCls, useToast } from "@/components/ui";
 
 type Agent = PublicAgent & {
   clientId: string;
@@ -26,7 +27,7 @@ const OPEN = ["notify"];
 export default function CompanyAgentsPage() {
   return (
     <AppShell title="公司的智能代理">
-      <Suspense fallback={<Spinner className="mx-auto mt-10 size-6 text-brand" />}>
+      <Suspense fallback={<CardSkeleton count={2} />}>
         <Body />
       </Suspense>
     </AppShell>
@@ -55,7 +56,7 @@ function Body() {
   }, [load]);
 
   if (error) return <Notice tone="danger">{error}</Notice>;
-  if (!data) return <Spinner className="mx-auto mt-10 size-6 text-brand" />;
+  if (!data) return <CardSkeleton count={2} />;
 
   const act = async (a: Agent, what: "rotate" | "toggle" | "delete") => {
     try {
