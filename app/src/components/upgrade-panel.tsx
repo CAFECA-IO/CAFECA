@@ -7,7 +7,7 @@ import { keyringValidatorAbi, recoveryValidatorAbi } from "@/lib/contracts/abis"
 import { api } from "@/lib/client";
 import { runOp } from "@/lib/actions";
 import { forgetKeyring } from "@/lib/keyring";
-import { installCalls, scheduleCall, sealCall, type UpgradeStatus } from "@/lib/upgrade";
+import { cancelScheduleCall, installCalls, scheduleCall, sealCall, type UpgradeStatus } from "@/lib/upgrade";
 import { execCall } from "@/lib/userop";
 import { useCardConfirm } from "@/components/card-provider";
 import { useWallet } from "@/components/wallet-provider";
@@ -57,6 +57,7 @@ export function UpgradePanel() {
   };
 
   const schedule = () => step("s", async () => (await runOp(w, scheduleCall(), confirmOnCard)).txHash, "已排程，72 小時後可以完成安裝");
+  const cancel = () => step("cs", async () => (await runOp(w, cancelScheduleCall(), confirmOnCard)).txHash, "已取消升級排程");
   const install = () =>
     step(
       "i",
@@ -93,13 +94,18 @@ export function UpgradePanel() {
       </p>
       <ol className="mt-3 space-y-3 text-sm">
         <Step n={1} title="排程安裝新的簽章模組" done={st.stage !== "none"}>
-          為了安全，安裝新模組要等 72 小時；這段期間你的所有裝置都會看到這個排程，不是你操作的話可以取消。
+          為了安全，安裝新模組要等 72 小時；這段期間在任何一台裝置的這一頁都看得到，不是你操作的話可以取消。
           {st.stage === "none" && (
             <Button className="mt-2 w-full" busy={busy === "s"} disabled={!!busy} onClick={schedule}>
               開始升級
             </Button>
           )}
           {st.stage === "scheduled" && st.readyAt && <p className="mt-1 text-xs text-ink-3">{new Date(st.readyAt).toLocaleString("zh-TW")} 之後可以完成安裝</p>}
+          {(st.stage === "scheduled" || st.stage === "ready") && (
+            <Button variant="ghost" size="sm" className="mt-1" busy={busy === "cs"} disabled={!!busy} onClick={cancel}>
+              不是我操作的，取消升級
+            </Button>
+          )}
         </Step>
         <Step n={2} title="完成安裝" done={st.stage === "installed" || st.stage === "sealed"}>
           {st.stage === "ready" && (

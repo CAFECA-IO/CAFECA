@@ -137,12 +137,91 @@ ABI 與部署用 bytecode 已經更新：`app/scripts/artifacts/KeyringValidator
 - **`keyring2` 與 `recovery2` 不可移除**：已建立的 v3 身分和已升級的身分都依賴它們。
 - 鏈上的 keyring2 無法撤回；已遷移的身分無法回到第一代，這是設計上的保證。
 
+## 4b. 正式環境部署
+
+staging 已依第 4 節確認無誤、合約稽核完成後才做。整個過程**不影響現有會員**：身分地址、金鑰、額度都不變。部署後新身分直接使用新版，既有會員要自己在「安全」頁升級。
+
+### 4b.1 部署前
+
+1. **合約與 staging 一致**：正式環境用的程式版本與 staging 驗證時相同（同一個 commit）。`app/scripts/artifacts/KeyringValidator2.json`、`Erc7739Hasher.json` 不要在兩次部署之間重新產生。
+2. **確認部署金鑰**：正式環境的部署者就是完整部署時用的那把金鑰。
+   - cafeca.io 伺服器：`app/.env.local` 的 `DEPLOYER_PRIVATE_KEY`（`deploy:server` 預設就用它）。
+   - 其他機器：`app/.env.deploy.production`。
+   - CREATE3 的地址由部署者決定，用錯金鑰會找不到既有合約，腳本會停下並說明原因。
+3. **餘額**：部署者需要少量 nanite（4 個合約；參考 staging 實際花費，多留一倍）。
+4. **備份**：
+   - `deployments/borgchain.production.json`。
+   - 金鑰檔。
+   - 目前正式 App 的 `CAFECA_DEPLOYMENT`（Caloud App env 或伺服器環境變數）。
+5. **公告**（建議）：「安全」頁會出現「安全性升級」。可以先準備客服說明：升級要等 72 小時，有實體卡的人需要用卡片確認。
+
+### 4b.2 部署
+
+**A. cafeca.io 伺服器（`deploy:server`）**
+
+```bash
+cd app
+git pull
+DEPLOY_ERC7739=1 PUBLIC_ORIGIN=https://cafeca.io npm run deploy:server
+```
+
+`deploy:server` 會依序：
+
+1. 更新程式、安裝套件。
+2. 執行 `npm run deploy -- --erc7739`（`CAFECA_ENV=production`、金鑰 `.env.local`）。
+3. 更新 `deployments/borgchain.production.json`。
+4. 重新建置（`npm run build`）並重新啟動。
+
+沒有加 `DEPLOY_ERC7739=1` 時只會提示、不會部署。已經部署過時會略過這一步。
+
+**B. 只部署合約（其他機器，或正式 App 跑在 Caloud）**
+
+```bash
+cd app
+CAFECA_ENV=production npm run deploy -- --erc7739
+```
+
+- 金鑰檔是 `.env.deploy.production`；也可以用 `CAFECA_ENV_FILE=.env.local` 指定。
+- 部署檔會自動補齊並寫回。
+- 最後印出 `CAFECA_DEPLOYMENT=…`。把這一行設到正式 App 的 env（Caloud App 設定，或伺服器的環境變數），然後重新部署或重新啟動 App。
+- 若正式 App 讀的是環境變數 `CAFECA_DEPLOYMENT`，**一定要更新它**。只更新檔案的話，App 還是沿用舊設定（不會壞，只是新功能不生效）。
+
+中途失敗（網路、gas）時直接重跑同一個指令：已部署的合約會沿用，不會重複部署。
+
+### 4b.3 部署後確認（約 15 分鐘）
+
+1. **合約**：`/.well-known/cafeca-configuration` 的合約位址不變（新合約不需要公布）。在區塊鏈瀏覽器確認 4 個合約已驗證或已部署：
+   - `erc7739Hasher`
+   - `keyring2`
+   - `recovery2`
+   - `factory3`
+2. **新身分**：用一支測試手機建立新身分，`/api/identity/me` 的 `factoryKind` 是 `v3`。接著確認：
+   - 登入一個以 SDK 驗證的網站。
+   - 同意條款。
+   - 查看資料調閱同意。
+   - 新增、移除一台裝置。
+3. **既有身分**：用既有的內部測試身分登入、同意條款、轉帳，確認都正常（這時還是第一代）。
+4. **升級**：用內部測試身分按「開始升級」，72 小時後完成第 2、3 步（有卡、有 KYC 的身分也各走一次第 4、5 步）。升級後確認：
+   - 登入、同意、轉帳都正常。
+   - 鏈上第一代 `keysOf` 只剩封存金鑰。
+   - `keyring2.legacySealed(account)` 為 true。
+5. **後台**：調整一個 v3 身分的額度，確認寫到 keyring2（`LimitsSetByAdmin` 事件出自 keyring2）。
+6. **紀錄**：伺服器 log 沒有 `[key-sync] 同步失敗`。
+
+### 4b.4 出問題時
+
+| 狀況 | 處理 |
+| --- | --- |
+| 新身分建立或登入失敗 | 從正式 App 的 `CAFECA_DEPLOYMENT` 移除 `factory3` 後重新啟動：新身分回到第一代工廠。已建立的 v3 身分仍可使用（保留 `keyring2`、`recovery2`） |
+| 升級中的會員卡在某一步 | 升級畫面會依鏈上狀態顯示下一步，重整頁面即可繼續；完成安裝前，任何一台裝置都可以在升級區塊「取消升級」 |
+| 需要整個停用新版 | 無法撤回：v3 身分與已升級的身分都依賴 `keyring2`、`recovery2`，**不要移除這兩個欄位**，也不要用 `--force` 重新部署 |
+
 ## 5. 使用者升級流程（「安全」頁 › 安全性升級）
 
 | 步驟 | 送出的操作 | 驗證模組 | 需要 |
 | --- | --- | --- | --- |
 | 1. 開始升級 | `keyring.schedule(MODULE, installModule(recovery2))` 與 `keyring.schedule(MODULE, installModule(keyring2, abi.encode(tokens)))`（同一筆） | 第一代 | 裝置金鑰；主金鑰模式需實體卡 |
-| 等待 72 小時 | 所有裝置都看得到排程，不是本人操作可取消 | | |
+| 等待 72 小時 | 任何一台裝置的升級區塊都看得到，不是本人操作可按「取消升級」（`keyring.cancel` 兩個排程） | 第一代 | 裝置金鑰 |
 | 2. 完成安裝 | `installModule(recovery2)`、`installModule(keyring2, …)` | 第一代 | 同上 |
 | 3. 停用舊模組 | `keyring.addDailyKey(封存金鑰)` ＋ 每把裝置金鑰 `keyring.removeKey` | keyring2 | 裝置金鑰 |
 | 4. 移除舊模組的卡片（有卡時） | `keyring.removeKey(卡片)` | keyring2 | 該張卡片本身 |

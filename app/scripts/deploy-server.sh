@@ -14,6 +14,7 @@
 #   SKIP_ENTITY=1      不自動執行 npm run deploy -- --entity（法人帳戶合約）
 #   SKIP_CRON=1        不建立 /api/identity/sync 的 crontab
 #   SKIP_ANCHOR=1      不部署稽核紀錄上鏈合約 AuditAnchor
+#   DEPLOY_ERC7739=1   部署 ERC-7739 世代（KeyringValidator2 等，docs/erc7739-deploy.md）；預設不部署，需明確開啟
 #   PM2_NAME=cafeca    以 pm2 管理時的程序名稱（預設 cafeca）
 #   SYSTEMD_UNIT=xxx   以 systemd 管理時的服務名稱（設定後改用 systemctl restart）
 #   PORT=10002         npm start 的埠（與 package.json 一致）
@@ -173,6 +174,18 @@ elif [ "${SKIP_ANCHOR:-}" = "1" ]; then
 else
   warn "尚未部署，執行 npm run deploy -- --anchor"
   npm run deploy -- --anchor
+fi
+
+# ───────────────────────── 5d. ERC-7739 世代 ─────────────────────────
+step "ERC-7739 世代（KeyringValidator2、RecoveryValidator2、第三版工廠）"
+dep_file="deployments/${CAFECA_NETWORK:-borgchain}.${CAFECA_ENV:-production}.json"
+if node -e "process.exit(require('./$dep_file').keyring2 ? 0 : 1)" 2>/dev/null; then
+  ok "已部署：keyring2 $(node -p "require('./$dep_file').keyring2")"
+elif [ "${DEPLOY_ERC7739:-}" = "1" ]; then
+  warn "部署 ERC-7739 世代（npm run deploy -- --erc7739；不影響既有身分地址）"
+  npm run deploy -- --erc7739
+else
+  warn "尚未部署。確認 staging 驗證與合約稽核完成後，以 DEPLOY_ERC7739=1 npm run deploy:server 部署（docs/erc7739-deploy.md）"
 fi
 
 # ───────────────────────── 6. 建置 ─────────────────────────

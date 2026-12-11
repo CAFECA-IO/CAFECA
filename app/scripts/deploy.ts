@@ -514,7 +514,7 @@ async function main() {
     console.log(`  KYC 簽章者 ${kycSigner.address} → ${signerCls === 2 ? "PRODUCTION" : "PROTOTYPE"}`);
 
     // 3. 遷移 v1 仍有效的證明（自然人、TW；簽章者等級沿用上面的設定）
-    const migrated = await migrateAttestations(d, identityRegistry);
+    const migrated = await migrateAttestations(d as { attestation: Address; startBlock?: number }, identityRegistry);
     console.log(`  已遷移 ${migrated} 筆 v1 證明`);
 
     // 4. 改讀 v2 的 paymaster

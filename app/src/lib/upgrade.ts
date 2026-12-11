@@ -50,6 +50,18 @@ export function scheduleCall(): Hex {
   return execBatch([sched(instR), sched(instK)]);
 }
 
+/** 取消升級排程（72 小時內，任何一台裝置都可以；以第一代金鑰送出） */
+export function cancelScheduleCall(): Hex {
+  const { hashR, hashK } = installCalls();
+  return execBatch(
+    [hashR, hashK].map((h) => ({
+      target: DEPLOYMENT.keyring,
+      value: 0n,
+      data: encodeFunctionData({ abi: keyringValidatorAbi, functionName: "cancel", args: [h] }),
+    })),
+  );
+}
+
 /** 步驟 3：封存第一代（以 keyring2 驗證）：加入封存金鑰、移除其餘裝置金鑰 */
 export function sealCall(deviceKeyIds: Hex[]): Hex {
   return execBatch([
