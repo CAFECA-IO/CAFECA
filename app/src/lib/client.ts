@@ -4,9 +4,10 @@ import { logsInRange } from "./logs";
 import { createPublicClient, getAddress, http, parseAbiItem, sha256 as viemSha256, type Address, type Hex } from "viem";
 import { cafecaChain, DEPLOYMENT, Req } from "./config";
 import { keyringValidatorAbi } from "./contracts/abis";
-import { encode1271, encodeKeyringSignature, encodeSummaries, type TxSummary, type UserOp, type WebAuthnSig } from "./userop";
+import { encodeKeyringSignature, encodeSummaries, type TxSummary, type UserOp, type WebAuthnSig } from "./userop";
 import { keyChangeHash } from "./key-change";
 import { signWithPasskey, type PasskeyInfo } from "./webauthn";
+import { keyringOf, sign1271 } from "./keyring";
 
 export const publicClient = createPublicClient({ chain: cafecaChain, transport: http("/api/rpc") });
 
@@ -118,7 +119,7 @@ export type Preview = { req: number; frozenOk: boolean; summaries: TxSummary[]; 
 
 export async function preview(account: Address, callData: Hex): Promise<Preview> {
   const [req, frozenOk, summaries, ctxd] = await publicClient.readContract({
-    address: DEPLOYMENT.keyring,
+    address: await keyringOf(account),
     abi: keyringValidatorAbi,
     functionName: "previewAssessment",
     args: [account, callData],
@@ -285,7 +286,8 @@ export async function accountsOfKey(keyId: Hex): Promise<Address[]> {
   const ev = parseAbiItem("event KeyAdded(address indexed account, bytes32 indexed keyId, uint8 keyClass)");
   const head = await publicClient.getBlockNumber({ cacheTime: 0 });
   const logs = await logsInRange(
-    (lo, hi) => publicClient.getLogs({ address: DEPLOYMENT.keyring, event: ev, args: { keyId }, fromBlock: lo, toBlock: hi }),
+    (lo, hi) =>
+      publicClient.getLogs({ address: [DEPLOYMENT.keyring, ...(DEPLOYMENT.keyring2 ? [DEPLOYMENT.keyring2] : [])], event: ev, args: { keyId }, fromBlock: lo, toBlock: hi }),
     BigInt(DEPLOYMENT.startBlock),
     head,
   ).catch(() => []);
@@ -309,7 +311,7 @@ export type IdentityKeyRow = {
 export type IdentityMe = {
   address: Address;
   registered: boolean;
-  factoryKind: "v2" | "legacy" | null;
+  factoryKind: "v2" | "legacy" | "v3" | null;
   keys: IdentityKeyRow[];
   pendingRemoval: { keyId: Hex; label: string | null; keyClass: number }[];
 };
@@ -330,6 +332,6 @@ export async function approveKeyChange(
   if (!signers.length) throw new Error("請用另一個裝置移除這個裝置");
   const expires = Math.floor(Date.now() / 1000) + 300;
   const hash = keyChangeHash({ identity: getAddress(w.address), action, keyId, expires });
-  const { keyId: by, sig } = await signWithPasskey(hash, signers);
-  await api("/api/identity/keys", { action, keyId, expires, signature: encode1271(DEPLOYMENT.keyring, by, sig), key });
+  const { signature } = await sign1271({ address: w.address, passkeys: signers }, { hash });
+  await api("/api/identity/keys", { action, keyId, expires, signature, key });
 }

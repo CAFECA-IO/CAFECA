@@ -5,13 +5,14 @@ import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 import QRCode from "qrcode";
 import { getAddress, type Address } from "viem";
-import { DEPLOYMENT, KeyClass } from "@/lib/config";
+import { KeyClass } from "@/lib/config";
 import { keyringValidatorAbi } from "@/lib/contracts/abis";
 import { api, publicClient, saveWallet } from "@/lib/client";
 import { buildDeeplink, pairingCode } from "@/lib/deeplink";
 import { registerPasskey, type PasskeyInfo } from "@/lib/webauthn";
 import { PasskeyIcon } from "@/components/icons";
 import { Badge, Button, Field, inputCls, Notice, Panel, Spinner, errMsg, useToast } from "@/components/ui";
+import { keyringOf } from "@/lib/keyring";
 
 const PK = "cafeca.link.pending.v2";
 type Pending = { passkey: PasskeyInfo; session: string; exp: number };
@@ -77,7 +78,7 @@ export default function LinkDevicePage() {
       if (stop) return;
       if (r?.status === "linked" && r.address) {
         const address = getAddress(r.address);
-        const k = await publicClient.readContract({ address: DEPLOYMENT.keyring, abi: keyringValidatorAbi, functionName: "getKey", args: [address, pending.passkey.keyId] });
+        const k = await publicClient.readContract({ address: await keyringOf(address), abi: keyringValidatorAbi, functionName: "getKey", args: [address, pending.passkey.keyId] });
         if (k.keyClass === KeyClass.DAILY) {
           localStorage.removeItem(PK);
           saveWallet({ address, passkeys: [pending.passkey], createdAt: Date.now() });

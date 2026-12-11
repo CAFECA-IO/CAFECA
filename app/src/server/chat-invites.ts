@@ -23,7 +23,8 @@ export const INVITE = {
 const DAY = 86_400_000;
 const lc = (a: string) => a.toLowerCase();
 export const pairKey = (a: string, b: string) => [lc(a), lc(b)].sort().join("|");
-export const agentChatEnabled = () => process.env.AGENT_CHAT === "1";
+/** 智能代理的「對話」權限（第二期，2026-12-11 已公告）：預設開啟，AGENT_CHAT=0 可關閉 */
+export const agentChatEnabled = () => process.env.AGENT_CHAT !== "0";
 
 function roomBetween(s: Store, a: string, b: string) {
   return Object.values(s.dropHereRooms ?? {}).some((r) => {

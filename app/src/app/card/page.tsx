@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { encodeFunctionData, type Hex } from "viem";
-import { DEPLOYMENT, KeyClass } from "@/lib/config";
+import { KeyClass } from "@/lib/config";
 import { keyringValidatorAbi } from "@/lib/contracts/abis";
 import { api, publicClient } from "@/lib/client";
 import { createCard, getCard, type CardInfo } from "@/lib/card-sim";
@@ -14,6 +14,7 @@ import { CardBack, CardFront } from "@/components/cafeca-card";
 import { useCardConfirm } from "@/components/card-provider";
 import { useWallet } from "@/components/wallet-provider";
 import { Badge, Button, Notice, Panel, TxLink, errMsg, useToast } from "@/components/ui";
+import { keyringOf } from "@/lib/keyring";
 
 export default function CardPage() {
   return (
@@ -40,10 +41,11 @@ function CardBody() {
   const load = useCallback(async () => {
     const c = await getCard();
     setCard(c?.info ?? null);
-    const ids = await publicClient.readContract({ address: DEPLOYMENT.keyring, abi: keyringValidatorAbi, functionName: "keysOf", args: [w.address] });
+    const kr = await keyringOf(w.address);
+    const ids = await publicClient.readContract({ address: kr, abi: keyringValidatorAbi, functionName: "keysOf", args: [w.address] });
     const cards: Hex[] = [];
     for (const id of ids) {
-      const k = await publicClient.readContract({ address: DEPLOYMENT.keyring, abi: keyringValidatorAbi, functionName: "getKey", args: [w.address, id] });
+      const k = await publicClient.readContract({ address: kr, abi: keyringValidatorAbi, functionName: "getKey", args: [w.address, id] });
       if (k.keyClass === KeyClass.MASTER) cards.push(id);
     }
     setBoundCards(cards);
@@ -93,7 +95,7 @@ function CardBody() {
         replacesKeyId,
       });
       const callData = execCall(
-        DEPLOYMENT.keyring,
+        await keyringOf(w.address),
         encodeFunctionData({
           abi: keyringValidatorAbi,
           functionName: "addMasterKey",

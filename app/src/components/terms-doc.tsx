@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 
 /** 條款的簡易 markdown 顯示（# 標題、## 小標、> 引言、- 清單、段落） */
-export function TermsDoc({ md, version, hash }: { md: string; version: string; hash: string }) {
+export function TermsDoc({ md, version, hash, banner }: { md: string; version: string; hash: string; banner?: ReactNode }) {
   const out: ReactNode[] = [];
   const blocks = md.trim().split(/\n\s*\n/);
   blocks.forEach((b, i) => {
@@ -14,6 +14,7 @@ export function TermsDoc({ md, version, hash }: { md: string; version: string; h
   });
   return (
     <div className="mx-auto max-w-2xl space-y-3 px-5 py-10 leading-relaxed">
+      {banner}
       {out}
       <p className="pt-4 text-xs text-ink-3">版本 {version} · 內容雜湊 <span className="font-mono">{hash.slice(0, 16)}…</span></p>
     </div>

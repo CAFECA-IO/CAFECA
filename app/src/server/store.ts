@@ -75,6 +75,8 @@ export type Store = {
   disclosures?: Record<string, Disclosure>;
   /** 條款同意紀錄（P3-B2）：帳戶（小寫）→ 每次同意的版本、內容雜湊、時間與 Passkey 簽章 */
   termsConsents?: Record<string, { version: string; hash: string; at: number; signature: string }[]>;
+  /** 已寄過哪些新版條款的生效前公告（帳戶 → 版本） */
+  termsNotices?: Record<string, string[]>;
   /** 稽核紀錄上鏈紀錄（P3-A6） */
   auditAnchors?: { count: number; head: string; tx: string; block: number; at: number }[];
   /**
@@ -122,6 +124,10 @@ export type Store = {
   aiAgentConnections?: Record<string, AiAgentConnection>;
   /** Agent 送給用戶的通知（收件匣） */
   aiAgentNotices?: Record<string, AiAgentNotice>;
+  /** 智能代理與用戶的對話（第二期「對話」權限） */
+  aiAgentMessages?: Record<string, AiAgentMessage>;
+  /** 每個智能代理的對話序號（list_messages 的游標） */
+  aiAgentMsgSeq?: Record<string, number>;
   /** 聊天邀請（服務條款 2027-01 第五條第 4 項）：其他用戶或智能代理要和你聊天、通話前的邀請 */
   chatInvites?: Record<string, ChatInvite>;
   /** 可以互傳訊息與通話的用戶（鍵為兩個地址排序後以 | 相接）；既有聊天室的雙方也視為聯絡人 */
@@ -300,6 +306,22 @@ export type AiAgentConnection = {
   lastActionAt?: number;
 };
 
+export type AiAgentMessage = {
+  id: string;
+  agentId: string;
+  account: string;
+  /** agent：智能代理傳給用戶；user：用戶傳給智能代理 */
+  from: "agent" | "user";
+  text: string;
+  /** 這個智能代理的對話序號（遞增） */
+  seq: number;
+  createdAt: number;
+  /** 用戶已讀（智能代理傳來的） */
+  readAt?: number;
+  /** 智能代理已取走（用戶傳去的） */
+  deliveredAt?: number;
+};
+
 export type AiAgentNotice = {
   id: string;
   agentId: string;
@@ -348,8 +370,11 @@ export type AccountDeletion = {
 export type IdentityRecord = {
   id: string;
   rootKeyId: string;
-  /** 推導 identityId 用的工廠類型：v2＝確定性部署的工廠；legacy＝Boltchain 時期的舊工廠（在本鏈重建） */
-  factoryKind: "v2" | "legacy";
+  /** 推導 identityId 用的工廠類型：v2＝確定性部署的工廠；legacy＝Boltchain 時期的舊工廠（在本鏈重建）；
+   *  v3＝ERC-7739 世代的工廠（factory3，直接使用 keyring2） */
+  factoryKind: "v2" | "legacy" | "v3";
+  /** 第一代身分已安裝 keyring2（ERC-7739 遷移）的時間；之後只接受 keyring2 格式的簽章 */
+  keyring2At?: number;
   createdAt: number;
   /** 建立方式：register＝以 Passkey 簽章在資料庫建立；chain＝由鏈上事件同步而來 */
   source: "register" | "chain";

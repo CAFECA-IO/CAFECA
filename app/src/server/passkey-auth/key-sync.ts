@@ -7,6 +7,7 @@ import { queryEvents, syncIndex } from "../indexer";
 import { read, update } from "../store";
 import { putDirectoryKey, removeDirectoryKey } from "./key-directory";
 import { revokeKeyFromChain, upsertKeyFromChain } from "./identities";
+import { keyringFor, markKeyring2 } from "../keyring-gen";
 
 /**
  * 金鑰目錄同步：身分模組中唯一會讀區塊鏈的地方，而且只在背景執行。
@@ -25,9 +26,8 @@ function withTimeout<T>(p: Promise<T>, ms = CHAIN_TIMEOUT_MS): Promise<T> {
 /** 從鏈上讀一把金鑰寫進目錄；金鑰不存在時從目錄移除。鏈不可用時丟出錯誤 */
 export async function learnKey(account: Address, keyId: Hex): Promise<boolean> {
   if (!DEPLOYMENT.deployed || !DEPLOYMENT.keyring) throw new Error("尚未部署 KeyringValidator");
-  const k = await withTimeout(
-    publicClient.readContract({ address: DEPLOYMENT.keyring, abi: keyringValidatorAbi, functionName: "getKey", args: [account, keyId] }),
-  );
+  const keyring = await keyringFor(account);
+  const k = await withTimeout(publicClient.readContract({ address: keyring, abi: keyringValidatorAbi, functionName: "getKey", args: [account, keyId] }));
   if (k.keyClass === 0) {
     await removeDirectoryKey(account, keyId);
     await revokeKeyFromChain(account, keyId);
@@ -41,7 +41,8 @@ export async function learnKey(account: Address, keyId: Hex): Promise<boolean> {
 
 /** 重新讀取一個帳戶的全部金鑰（恢復、清除金鑰之後） */
 async function relearnAccount(account: Address) {
-  const ids = await withTimeout(publicClient.readContract({ address: DEPLOYMENT.keyring, abi: keyringValidatorAbi, functionName: "keysOf", args: [account] }));
+  const keyring = await keyringFor(account);
+  const ids = await withTimeout(publicClient.readContract({ address: keyring, abi: keyringValidatorAbi, functionName: "keysOf", args: [account] }));
   await removeDirectoryKey(account);
   await revokeKeyFromChain(account);
   for (const id of ids) await learnKey(account, id);
@@ -60,11 +61,24 @@ export function syncKeyDirectory(opts: { force?: boolean } = {}): Promise<void> 
     const from = st.keyDirectoryKeyring === (DEPLOYMENT.keyring ?? "").toLowerCase() ? (st.keyDirectorySync?.lastBlock ?? -1) : -1;
     // queryEvents 由新到舊取；不設上限，再改成由舊到新處理
     const events = (
-      await queryEvents({ names: ["KeyAdded", "KeyRemoved", "KeysWiped", "RecoveryExecuted"], afterBlock: from, limit: Number.MAX_SAFE_INTEGER })
+      await queryEvents({ names: ["KeyAdded", "KeyRemoved", "KeysWiped", "RecoveryExecuted", "Migrated"], afterBlock: from, limit: Number.MAX_SAFE_INTEGER })
     ).sort((x, y) => x.b - y.b || x.li - y.li);
     let last = from;
     for (const e of events) {
       const account = getAddress(e.a.account as string);
+      if (e.e === "Migrated") {
+        // 第一代身分安裝了 keyring2：之後以 keyring2 的金鑰為準
+        await markKeyring2(account);
+        await relearnAccount(account);
+        last = Math.max(last, e.b);
+        continue;
+      }
+      // 已改用 keyring2 的身分：忽略第一代的事件（遷移時加入封存金鑰、移除其餘金鑰）
+      const src = e.c.toLowerCase();
+      if (src === DEPLOYMENT.keyring.toLowerCase() && DEPLOYMENT.keyring2 && (await keyringFor(account)) !== DEPLOYMENT.keyring) {
+        last = Math.max(last, e.b);
+        continue;
+      }
       if (e.e === "KeyAdded") await learnKey(account, e.a.keyId as Hex);
       else if (e.e === "KeyRemoved") {
         await removeDirectoryKey(account, e.a.keyId as Hex);

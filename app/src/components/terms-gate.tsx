@@ -3,13 +3,14 @@
 import { CardSkeleton } from "./skeleton";
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { hashMessage } from "viem";
-import { DEPLOYMENT } from "@/lib/config";
-import { api, type LocalWallet } from "@/lib/client";
-import { encode1271 } from "@/lib/userop";
-import { signWithPasskey } from "@/lib/webauthn";
-import { Button, Notice, Panel, errMsg } from "./ui";
 
-type Status = { version: string; hash: string; draft: boolean; accepted: boolean; message: string };
+import { api, type LocalWallet } from "@/lib/client";
+
+import { Button, Notice, Panel, errMsg } from "./ui";
+import { sign1271 } from "@/lib/keyring";
+
+type Upcoming = { version: string; effectiveAt: number; summary: string[] } | null;
+type Status = { version: string; hash: string; draft: boolean; accepted: boolean; message: string; upcoming?: Upcoming };
 
 /** 條款版本同意：未同意目前版本前，只能看條款與登出 */
 export function TermsGate({ w, children }: { w: LocalWallet; children: ReactNode }) {
@@ -30,14 +31,20 @@ export function TermsGate({ w, children }: { w: LocalWallet; children: ReactNode
   }, [load]);
 
   if (!st) return <CardSkeleton count={1} lines={6} label="載入服務條款中" />;
-  if (st.accepted) return <>{children}</>;
+  if (st.accepted)
+    return (
+      <>
+        {st.upcoming && <UpcomingNotice u={st.upcoming} />}
+        {children}
+      </>
+    );
 
   const accept = async () => {
     setBusy(true);
     setErr(null);
     try {
-      const { keyId, sig } = await signWithPasskey(hashMessage(st.message), w.passkeys);
-      await api("/api/terms", { version: st.version, signature: encode1271(DEPLOYMENT.keyring, keyId, sig) });
+      const { signature } = await sign1271(w, { hash: hashMessage(st.message) });
+      await api("/api/terms", { version: st.version, signature });
       await load();
     } catch (e) {
       setErr(errMsg(e));
@@ -64,6 +71,49 @@ export function TermsGate({ w, children }: { w: LocalWallet; children: ReactNode
         <p className="text-xs text-ink-3">你的同意會以 Passkey 簽章存證（版本與內容雜湊），可以隨時在「安全」頁查看。</p>
       </div>
     </Panel>
+  );
+}
+
+/** 新版條款的生效前公告（可關閉；每個版本只要關一次） */
+function UpcomingNotice({ u }: { u: NonNullable<Upcoming> }) {
+  const key = `cafeca.terms.dismissed.${u.version}`;
+  const [hidden, setHidden] = useState(true);
+  useEffect(() => {
+    try {
+      // eslint-disable-next-line react-hooks/set-state-in-effect
+      setHidden(localStorage.getItem(key) === "1");
+    } catch {
+      setHidden(false);
+    }
+  }, [key]);
+  if (hidden) return null;
+  const day = new Date(u.effectiveAt).toLocaleDateString("zh-TW", { timeZone: "Asia/Taipei", year: "numeric", month: "long", day: "numeric" });
+  return (
+    <div className="mb-3 flex items-start gap-3 rounded-2xl border border-brand/30 bg-brand-bg px-4 py-3 text-sm" role="status" data-testid="terms-upcoming-notice">
+      <div className="min-w-0 flex-1">
+        <p className="font-medium">服務條款與隱私權告知將於 {day} 更新</p>
+        <p className="mt-0.5 text-xs text-ink-2">
+          生效後請以 Passkey 重新同意。
+          <a className="ml-1 text-brand underline" href={`/terms?v=${u.version}`} target="_blank" rel="noreferrer">
+            查看變更重點
+          </a>
+        </p>
+      </div>
+      <button
+        className="shrink-0 text-xs text-ink-3 hover:text-ink"
+        onClick={() => {
+          try {
+            localStorage.setItem(key, "1");
+          } catch {
+            /* 無法記住時只關閉這一次 */
+          }
+          setHidden(true);
+        }}
+        aria-label="關閉"
+      >
+        知道了
+      </button>
+    </div>
   );
 }
 

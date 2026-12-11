@@ -5,7 +5,7 @@ import { CheckIcon, XIcon } from "@/components/icons";
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { encodeFunctionData, type Address, type Hex } from "viem";
-import { DEPLOYMENT, IdentityStatus } from "@/lib/config";
+import { IdentityStatus } from "@/lib/config";
 import { recoveryValidatorAbi } from "@/lib/contracts/abis";
 import { api } from "@/lib/client";
 import { runOp } from "@/lib/actions";
@@ -15,6 +15,7 @@ import { useCardConfirm } from "@/components/card-provider";
 import { KycCapture, postKyc, type KycEvidence } from "@/components/kyc-capture";
 import { useWallet } from "@/components/wallet-provider";
 import { Badge, Button, Notice, Panel, Spinner, TxLink, cx, errMsg, short, useToast } from "@/components/ui";
+import { keyringOf, recoveryFor } from "@/lib/keyring";
 
 type Guardian = { address: Address; authoritySig: Hex };
 type KycView = {
@@ -112,7 +113,7 @@ function KycBody() {
 
   /** 由此裝置的金鑰送出 setGuardian：備援金鑰一經安裝，裝置與卡片都無法移除 */
   const installGuardian = async (g: Guardian) => {
-    const call = execCall(DEPLOYMENT.recovery, encodeFunctionData({ abi: recoveryValidatorAbi, functionName: "setGuardian", args: [g.address, g.authoritySig] }));
+    const call = execCall(recoveryFor(await keyringOf(w.address)), encodeFunctionData({ abi: recoveryValidatorAbi, functionName: "setGuardian", args: [g.address, g.authoritySig] }));
     const res = await runOp(w, call, confirmOnCard);
     return res.txHash;
   };
@@ -241,7 +242,6 @@ function KycBody() {
       </>
     );
   }
-
 
   return (
     <>

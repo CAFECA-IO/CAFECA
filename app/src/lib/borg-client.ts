@@ -8,7 +8,9 @@ import { signWithPasskey } from "./webauthn";
 /** 主人合約操作（ADR-15）：伺服器組好呼叫與摘要 → 以這台裝置的 Passkey 簽 → CAFECA 代送 */
 export type BorgAction =
   | { kind: "fund"; drone: string; amount: string }
-  | { kind: "reclaim"; drone: string; amount: string };
+  | { kind: "reclaim"; drone: string; amount: string }
+  | { kind: "add-passkey"; qx: string; qy: string; rpIdHash: string }
+  | { kind: "remove-passkey"; keyId: string };
 
 /** WebAuthnSig 的 challengeIndex／typeIndex 是 bigint，JSON 無法直接序列化，送出前轉成字串 */
 const sigJson = (sig: WebAuthnSig) => ({ ...sig, challengeIndex: String(sig.challengeIndex), typeIndex: String(sig.typeIndex) });

@@ -1,10 +1,11 @@
 import "server-only";
 import { decodeAbiParameters, parseEther, zeroAddress, type Address, type Hex } from "viem";
-import { DEPLOYMENT } from "@/lib/config";
+
 import { keyringValidatorAbi } from "@/lib/contracts/abis";
 import { writeAudit } from "./audit";
 import { operatorTx, publicClient } from "./chain";
 import { limitAdmin } from "./limits";
+import { keyringFor } from "./keyring-gen";
 import { HttpError } from "./session";
 
 /**
@@ -25,9 +26,10 @@ export const nativeDefaults = () => ({
 });
 
 export async function nativeLimitsOf(account: Address) {
+  const kr = await keyringFor(account);
   const [[perTx, daily], [spent, windowStart]] = await Promise.all([
-    publicClient.readContract({ address: DEPLOYMENT.keyring, abi: keyringValidatorAbi, functionName: "limits", args: [zeroAddress, account] }),
-    publicClient.readContract({ address: DEPLOYMENT.keyring, abi: keyringValidatorAbi, functionName: "spent", args: [zeroAddress, account] }),
+    publicClient.readContract({ address: kr, abi: keyringValidatorAbi, functionName: "limits", args: [zeroAddress, account] }),
+    publicClient.readContract({ address: kr, abi: keyringValidatorAbi, functionName: "spent", args: [zeroAddress, account] }),
   ]);
   const now = Number((await publicClient.getBlock()).timestamp);
   return { perTx, daily, spent: now - Number(windowStart) < 86400 ? spent : 0n };
@@ -50,12 +52,13 @@ export async function nativeStatus(account: Address) {
 /** v2：由 limitAdmin 為帳戶設定平台預設 BOLT 額度（只在目前為 0 時） */
 export async function enableNativeDefaults(account: Address) {
   if (!(await limitAdmin())) throw new HttpError(409, "目前的合約版本需要由帳戶自己設定（實體卡確認或排程 72 小時）");
-  const st = await publicClient.readContract({ address: DEPLOYMENT.keyring, abi: keyringValidatorAbi, functionName: "accountState", args: [account] });
+  const kr = await keyringFor(account);
+  const st = await publicClient.readContract({ address: kr, abi: keyringValidatorAbi, functionName: "accountState", args: [account] });
   if (!st[2]) throw new HttpError(404, "這個帳戶還沒有開通");
   const l = await nativeLimitsOf(account);
   if (l.perTx > 0n || l.daily > 0n) throw new HttpError(409, "BOLT 額度已經設定過；要調整請聯絡客服");
   const d = nativeDefaults();
-  const rc = await operatorTx({ address: DEPLOYMENT.keyring, abi: keyringValidatorAbi, functionName: "setLimitsFor", args: [account, zeroAddress, d.perTx, d.daily, 5] } as never);
+  const rc = await operatorTx({ address: kr, abi: keyringValidatorAbi, functionName: "setLimitsFor", args: [account, zeroAddress, d.perTx, d.daily, 5] } as never);
   await writeAudit({ who: `user:${account}`, action: "limits.native.default", account, perTx: d.perTx.toString(), daily: d.daily.toString(), tx: rc.transactionHash });
   return rc.transactionHash;
 }

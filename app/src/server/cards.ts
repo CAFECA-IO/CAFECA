@@ -1,8 +1,9 @@
 import "server-only";
 import type { Address, Hex } from "viem";
-import { DEPLOYMENT } from "@/lib/config";
+
 import { keyringValidatorAbi } from "@/lib/contracts/abis";
 import { publicClient } from "./chain";
+import { keyringFor } from "./keyring-gen";
 import { read, update, type CardOrder } from "./store";
 
 /**
@@ -15,7 +16,7 @@ export async function settleOrders(owner: Address): Promise<(CardOrder & { id: s
   for (const [id, o] of mine) {
     if (o.used || !o.issuedFor) continue;
     const k = await publicClient.readContract({
-      address: DEPLOYMENT.keyring,
+      address: await keyringFor(owner),
       abi: keyringValidatorAbi,
       functionName: "getKey",
       args: [owner, o.issuedFor as Hex],

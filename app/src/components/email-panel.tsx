@@ -1,5 +1,6 @@
 "use client";
 
+import { useConfirm } from "./admin-ui";
 import { CardSkeleton } from "./skeleton";
 import { useCallback, useEffect, useState } from "react";
 import { api } from "@/lib/client";
@@ -13,6 +14,7 @@ type Status = { email: string | null; verifiedAt: number | null; pending: { emai
  */
 export function EmailPanel() {
   const toast = useToast();
+  const confirm = useConfirm();
   const [st, setSt] = useState<Status | null>(null);
   const [email, setEmail] = useState("");
   const [code, setCode] = useState("");
@@ -65,8 +67,9 @@ export function EmailPanel() {
               size="sm"
               variant="ghost"
               busy={busy === "remove"}
-              onClick={() => {
-                if (window.confirm("移除聯絡 Email？之後將無法收到帳號刪除等重要通知。")) run("remove", { action: "remove" }, "已移除聯絡 Email");
+              onClick={async () => {
+                if ((await confirm({ title: "移除聯絡 Email？", body: "之後將無法收到帳號即將刪除、代稱被變更等重要通知的 Email；App 內的系統通知不受影響。", confirmLabel: "移除", tone: "danger" })) !== false)
+                  run("remove", { action: "remove" }, "已移除聯絡 Email");
               }}
             >
               移除

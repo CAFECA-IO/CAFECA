@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { api } from "@/lib/client";
 import { borgApprovePair, borgEnableOwner, borgExecute, type PairView } from "@/lib/borg-client";
+import { useConfirm } from "@/components/admin-ui";
 import { AppShell } from "@/components/app-shell";
 import { useWallet } from "@/components/wallet-provider";
 import { Badge, Button, Field, Notice, Panel, cx, errMsg, inputCls, short, useToast } from "@/components/ui";
@@ -94,6 +95,8 @@ function Body() {
           <p className="mt-1 text-xs text-ink-3">區塊鏈平臺的撥款請轉入上方地址。</p>
         </Panel>
       )}
+
+      {o?.deployed && <OwnerDevices w={w} />}
 
       {o?.deployed && (
         <Panel title="新增區塊鏈智能代理">
@@ -229,6 +232,83 @@ function PairRequests({ w, onChanged }: { w: NonNullable<ReturnType<typeof useWa
           </li>
         ))}
       </ul>
+    </Panel>
+  );
+}
+
+type Device = { keyId: string; label: string | null; addedAt: number; qx: string; qy: string; rpIdHash: string; onContract: boolean; root: boolean };
+
+/** 可以管理主人合約的裝置：已加入的裝置以自己的 Passkey 確認後，加入或移除其他裝置（至少保留一把） */
+function OwnerDevices({ w }: { w: NonNullable<ReturnType<typeof useWallet>["wallet"]> }) {
+  const toast = useToast();
+  const confirm = useConfirm();
+  const [list, setList] = useState<Device[] | null>(null);
+  const [busy, setBusy] = useState<string | null>(null);
+  const load = useCallback(() => {
+    api<{ devices: Device[] }>("/api/borg/devices")
+      .then((r) => setList(r.devices))
+      .catch(() => setList([]));
+  }, []);
+  useEffect(() => {
+    load();
+  }, [load]);
+  if (!list) return <CardSkeleton count={1} lines={2} label="讀取裝置中" />;
+  const mine = new Set(w.passkeys.map((p) => p.keyId.toLowerCase()));
+  const here = list.find((d) => mine.has(d.keyId.toLowerCase()));
+  const canManage = !!here?.onContract;
+  const count = list.filter((d) => d.onContract).length;
+  const name = (d: Device) => (mine.has(d.keyId.toLowerCase()) ? "這台裝置" : d.label || `裝置 ${d.keyId.slice(2, 8)}`);
+
+  const act = async (d: Device, add: boolean) => {
+    if (!add) {
+      const ok = await confirm({
+        title: `移除「${name(d)}」？`,
+        body: "這台裝置的 Passkey 將不能再撥款、收回 nanite 或管理主人合約；之後可以再加入。",
+        confirmLabel: "移除",
+        tone: "danger",
+      });
+      if (ok === false) return;
+    }
+    setBusy(d.keyId);
+    try {
+      await borgExecute(w, add ? { kind: "add-passkey", qx: d.qx, qy: d.qy, rpIdHash: d.rpIdHash } : { kind: "remove-passkey", keyId: d.keyId });
+      toast(add ? `已加入「${name(d)}」` : `已移除「${name(d)}」`, "ok");
+      load();
+    } catch (e) {
+      toast(errMsg(e), "danger");
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  return (
+    <Panel title="可以管理主人合約的裝置">
+      {!canManage && (
+        <Notice tone="warn">這台裝置還不能管理主人合約。請在已加入的裝置上開啟這一頁，把這台裝置加入。</Notice>
+      )}
+      <ul className="mt-1 divide-y divide-line" data-testid="owner-devices">
+        {list.map((d) => (
+          <li key={d.keyId} className="flex items-center gap-3 py-2.5">
+            <div className="min-w-0 flex-1">
+              <div className="flex items-center gap-1.5 text-sm font-medium">
+                {name(d)}
+                {d.root && <Badge>建立時使用</Badge>}
+              </div>
+              <div className="text-xs text-ink-3">{d.onContract ? "可以管理主人合約" : "尚未加入"}</div>
+            </div>
+            {d.onContract ? (
+              <Button size="sm" variant="secondary" busy={busy === d.keyId} disabled={!canManage || !!busy || count <= 1} onClick={() => act(d, false)}>
+                移除
+              </Button>
+            ) : (
+              <Button size="sm" busy={busy === d.keyId} disabled={!canManage || !!busy} onClick={() => act(d, true)}>
+                加入
+              </Button>
+            )}
+          </li>
+        ))}
+      </ul>
+      <p className="mt-2 text-xs text-ink-3">加入或移除時要以這台裝置的 Passkey 確認，手續費由 CAFECA 代付。至少要保留一台裝置。</p>
     </Panel>
   );
 }

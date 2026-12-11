@@ -88,13 +88,17 @@ export const SIGNIN_TYPES = {
 } as const;
 
 /** EIP-712：domain 綁定鏈與使用者自己的身分合約，簽章無法挪到其他帳戶或鏈上使用 */
-export function signInHash(account: Address, chainId: number, m: SignInMessage): Hex {
-  return hashTypedData({
+export function signInTypedData(account: Address, chainId: number, m: SignInMessage) {
+  return {
     domain: { name: "CAFECA Sign-In", version: "1", chainId, verifyingContract: account },
     types: SIGNIN_TYPES,
     primaryType: "SignIn",
     message: { ...m, issuedAt: BigInt(m.issuedAt), expiresAt: BigInt(m.expiresAt) },
-  });
+  } as const;
+}
+
+export function signInHash(account: Address, chainId: number, m: SignInMessage): Hex {
+  return hashTypedData(signInTypedData(account, chainId, m));
 }
 
 export function claimsString(claims: readonly string[]): string {

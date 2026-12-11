@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 import { encodeFunctionData, hexToBytes, type Hex } from "viem";
-import { Action, DEPLOYMENT, KeyClass } from "@/lib/config";
+import { Action, KeyClass } from "@/lib/config";
 import { keyringValidatorAbi, recoveryValidatorAbi } from "@/lib/contracts/abis";
 import { identityMe, publicClient, saveWallet } from "@/lib/client";
 import { addDeviceKey, loadSchedules, removeDeviceKey, removeSchedule, runOp, scheduledReadyAt, syncAddKey, syncRemoveKey, type LocalSchedule } from "@/lib/actions";
@@ -16,12 +16,14 @@ import { PairApprove } from "@/components/pair-approve";
 import { SignInHistory } from "@/components/signin-history";
 import { DisclosurePanel } from "@/components/disclosure-panel";
 import { TermsSummary } from "@/components/terms-gate";
+import { UpgradePanel } from "@/components/upgrade-panel";
 import { QrScanner } from "@/components/qr-scanner";
 import { PasskeyIcon, ScanIcon } from "@/components/icons";
 import { AppShell } from "@/components/app-shell";
 import { useCardConfirm } from "@/components/card-provider";
 import { useWallet } from "@/components/wallet-provider";
 import { Badge, Button, inputCls, Notice, Panel, TxLink, errMsg, short, useToast } from "@/components/ui";
+import { keyringOf, recoveryFor } from "@/lib/keyring";
 
 /** addedAt：毫秒。onChain＝鏈上帳戶上已有；inDb＝資料庫的身分金鑰（為準） */
 type KeyRow = { keyId: Hex; keyClass: number; addedAt: number; label: string; qx?: Hex; qy?: Hex; rpIdHash?: Hex; onChain: boolean; inDb: boolean };
@@ -73,7 +75,8 @@ function SecurityBody() {
     let down = false;
     try {
       // 鏈上補充：資料庫尚未登記的身分、或還沒同步進資料庫的金鑰
-      const ids = await publicClient.readContract({ address: DEPLOYMENT.keyring, abi: keyringValidatorAbi, functionName: "keysOf", args: [w.address] });
+      const kr = await keyringOf(w.address);
+      const ids = await publicClient.readContract({ address: kr, abi: keyringValidatorAbi, functionName: "keysOf", args: [w.address] });
       for (const id of ids) {
         const cur = rows.find((r) => r.keyId.toLowerCase() === id.toLowerCase());
         if (cur) {
@@ -81,7 +84,7 @@ function SecurityBody() {
           continue;
         }
         if (me?.registered && me.pendingRemoval.some((p) => p.keyId.toLowerCase() === id.toLowerCase())) continue;
-        const k = await publicClient.readContract({ address: DEPLOYMENT.keyring, abi: keyringValidatorAbi, functionName: "getKey", args: [w.address, id] });
+        const k = await publicClient.readContract({ address: kr, abi: keyringValidatorAbi, functionName: "getKey", args: [w.address, id] });
         if (k.keyClass === KeyClass.NONE) continue;
         rows.push({ keyId: id, keyClass: k.keyClass, addedAt: Number(k.addedAt) * 1000, label: labelOf(id, k.keyClass), onChain: true, inDb: false });
       }
@@ -97,7 +100,7 @@ function SecurityBody() {
     const live = await Promise.all(local.map(async (s) => ({ ...s, live: await scheduledReadyAt(w.address, s.hash) })));
     setSchedules(live.filter((s) => s.live > 0));
 
-    const [active, escalated, readyAt] = await publicClient.readContract({ address: DEPLOYMENT.recovery, abi: recoveryValidatorAbi, functionName: "pending", args: [w.address] });
+    const [active, escalated, readyAt] = await publicClient.readContract({ address: recoveryFor(await keyringOf(w.address)), abi: recoveryValidatorAbi, functionName: "pending", args: [w.address] });
     setRecovery(active ? { readyAt: Number(readyAt), escalated } : null);
   }, [w]);
 
@@ -118,7 +121,6 @@ function SecurityBody() {
       setBusy(null);
     }
   };
-
 
   /** 在這台瀏覽器再建立一把 passkey（例如另一個瀏覽器設定檔、或不同步的安全金鑰） */
   const addPasskey = () =>
@@ -165,7 +167,7 @@ function SecurityBody() {
 
   const execSchedule = (s: LocalSchedule) =>
     wrap("x" + s.hash, async () => {
-      const call = execCall(DEPLOYMENT.keyring, encodeFunctionData({ abi: keyringValidatorAbi, functionName: "executeScheduled", args: [s.action, s.payload] }));
+      const call = execCall(await keyringOf(w.address), encodeFunctionData({ abi: keyringValidatorAbi, functionName: "executeScheduled", args: [s.action, s.payload] }));
       const res = await runOp(w, call, confirmOnCard);
       removeSchedule(s.hash);
       toast(<span>已執行 <TxLink hash={res.txHash} /></span>, "ok");
@@ -173,7 +175,7 @@ function SecurityBody() {
 
   const cancelSchedule = (s: LocalSchedule) =>
     wrap("c" + s.hash, async () => {
-      const call = execCall(DEPLOYMENT.keyring, encodeFunctionData({ abi: keyringValidatorAbi, functionName: "cancel", args: [s.hash] }));
+      const call = execCall(await keyringOf(w.address), encodeFunctionData({ abi: keyringValidatorAbi, functionName: "cancel", args: [s.hash] }));
       const res = await runOp(w, call, confirmOnCard);
       removeSchedule(s.hash);
       toast(<span>已取消 <TxLink hash={res.txHash} /></span>, "ok");
@@ -181,7 +183,7 @@ function SecurityBody() {
 
   const cancelRecovery = () =>
     wrap("cr", async () => {
-      const call = execCall(DEPLOYMENT.recovery, encodeFunctionData({ abi: recoveryValidatorAbi, functionName: "cancelRecovery", args: [] }));
+      const call = execCall(recoveryFor(await keyringOf(w.address)), encodeFunctionData({ abi: recoveryValidatorAbi, functionName: "cancelRecovery", args: [] }));
       const res = await runOp(w, call, confirmOnCard);
       toast(<span>已取消恢復請求 <TxLink hash={res.txHash} /></span>, "ok");
     });
@@ -202,6 +204,8 @@ function SecurityBody() {
           <Row k="帳戶模式" v={chain.masterMode ? <Badge tone="brand">主金鑰模式</Badge> : <Badge>標準模式</Badge>} />
         </dl>
       </Panel>
+
+      <UpgradePanel />
 
       {recovery && (
         <Panel title="進行中的恢復" action={<Badge tone="danger">恢復進行中</Badge>}>

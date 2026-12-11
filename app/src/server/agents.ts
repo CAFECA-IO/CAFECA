@@ -6,7 +6,7 @@ import { writeAudit } from "./audit";
 import { env } from "./env";
 import { Role, roleOf } from "./entity";
 import { HttpError } from "./session";
-import { read, update, type AgentScope, type AiAgent, type AiAgentConnection, type AiAgentNotice, type Store } from "./store";
+import { read, update, type AgentScope, type AiAgent, type AiAgentConnection, type AiAgentMessage, type AiAgentNotice, type Store } from "./store";
 
 /**
  * AI Agent（MCP 第一期：Agent 身分與聯絡）
@@ -21,12 +21,12 @@ import { read, update, type AgentScope, type AiAgent, type AiAgentConnection, ty
 
 // ───────────────────────── 常數與設定 ─────────────────────────
 
-/** 第一期開放的權限 */
-export const AVAILABLE_SCOPES: AgentScope[] = ["notify"];
+/** 目前開放的權限：傳送通知；「對話」第二期（已公告，AGENT_CHAT=0 可關閉） */
+export const AVAILABLE_SCOPES: AgentScope[] = process.env.AGENT_CHAT === "0" ? ["notify"] : ["notify", "chat"];
 export const ALL_SCOPES: AgentScope[] = ["notify", "chat", "info", "sign"];
 export const SCOPE_LABEL: Record<AgentScope, { name: string; desc: string }> = {
   notify: { name: "傳送通知", desc: "在 CAFECA 收件匣傳送通知給你" },
-  chat: { name: "對話", desc: "與你在 CAFECA 聊天室對話與傳送檔案" },
+  chat: { name: "對話", desc: "在 CAFECA 的聊天中與你以文字對話（你可以回覆）" },
   info: { name: "索取資料", desc: "請你填寫資料或提供實名資訊（每次仍需你同意）" },
   sign: { name: "請求簽章", desc: "請你簽署訊息（每次仍需你以 Passkey 確認）" },
 };
@@ -41,6 +41,11 @@ export const QUOTA = {
   notifyPerUserDay: () => num("AGENT_NOTIFY_PER_USER_DAY", 5),
   notifyPerAgentDay: () => num("AGENT_NOTIFY_PER_AGENT_DAY", 10_000),
   callsPerMinute: () => num("AGENT_CALLS_PER_MINUTE", 120),
+  /** 對話：智能代理每位用戶每小時／每日最多幾則；用戶每小時最多傳幾則 */
+  chatPerUserHour: () => num("AGENT_CHAT_PER_USER_HOUR", 30),
+  chatPerUserDay: () => num("AGENT_CHAT_PER_USER_DAY", 200),
+  userChatPerHour: () => num("AGENT_USER_CHAT_PER_HOUR", 60),
+  chatMax: 2000,
   titleMax: 60,
   bodyMax: 500,
   agentsPerEntity: () => num("AGENT_MAX_PER_ENTITY", 10),
@@ -809,26 +814,145 @@ export async function inviteChat(agent: AiAgent, p: { user_id: string; reason: s
 /** 聊天頁的智能代理清單：每個傳過通知的智能代理一列（最後一則、未讀數） */
 export async function agentThreads(me: Address) {
   const s = await read();
-  const by = new Map<string, { last: AiAgentNotice; unread: number }>();
-  for (const n of Object.values(s.aiAgentNotices ?? {})) {
-    if (n.account !== lower(me)) continue;
-    const cur = by.get(n.agentId);
-    if (!cur) by.set(n.agentId, { last: n, unread: n.readAt ? 0 : 1 });
-    else {
-      if (n.createdAt > cur.last.createdAt) cur.last = n;
-      if (!n.readAt) cur.unread++;
-    }
-  }
+  const by = new Map<string, { last: { title: string; at: number }; unread: number }>();
+  const add = (agentId: string, title: string, at: number, unread: boolean) => {
+    const cur = by.get(agentId) ?? { last: { title, at }, unread: 0 };
+    if (at >= cur.last.at) cur.last = { title, at };
+    if (unread) cur.unread++;
+    by.set(agentId, cur);
+  };
+  for (const n of Object.values(s.aiAgentNotices ?? {})) if (n.account === lower(me)) add(n.agentId, n.title, n.createdAt, !n.readAt);
+  for (const m of Object.values(s.aiAgentMessages ?? {})) if (m.account === lower(me)) add(m.agentId, m.from === "user" ? `你：${m.text}` : m.text, m.createdAt, m.from === "agent" && !m.readAt);
   return [...by.entries()]
     .map(([id, t]) => {
       const a = s.aiAgents?.[id];
       return {
         agent: a ? { id: a.id, name: a.name, company: entityName(s, a.entity) } : { id, name: "已刪除的智能代理", company: "" },
-        last: { title: t.last.title, at: t.last.createdAt },
+        last: t.last,
         unread: t.unread,
       };
     })
     .sort((x, y) => y.last.at - x.last.at);
+}
+
+// ───────────────────────── 對話（第二期「對話」權限） ─────────────────────────
+
+const MSG_KEEP = NOTICE_KEEP;
+const cleanText = (v: unknown) => (typeof v === "string" ? v.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, "").trim() : "");
+
+function pruneMessages(s: Store, now = Date.now()) {
+  for (const [k, m] of Object.entries(s.aiAgentMessages ?? {})) if (m.createdAt < now - MSG_KEEP) delete s.aiAgentMessages![k];
+}
+
+function nextSeq(s: Store, agentId: string) {
+  s.aiAgentMsgSeq ??= {};
+  s.aiAgentMsgSeq[agentId] = (s.aiAgentMsgSeq[agentId] ?? 0) + 1;
+  return s.aiAgentMsgSeq[agentId];
+}
+
+/** 智能代理傳訊息給用戶（MCP send_message；需要用戶授權「對話」） */
+export async function agentSendMessage(agent: AiAgent, p: { user_id: string; text: string }) {
+  const text = cleanText(p.text);
+  if (!text) throw new HttpError(400, "text 不能空白");
+  if ([...text].length > QUOTA.chatMax) throw new HttpError(400, `text 最多 ${QUOTA.chatMax} 字`);
+  return update((s) => {
+    const c = findConnection(s, agent.id, p.user_id);
+    const now = Date.now();
+    if (!c || !connActive(c, now) || !c.scopes.includes("chat")) throw new HttpError(404, "這位用戶沒有連結這個智能代理、已撤銷授權，或沒有授權「對話」");
+    pruneMessages(s, now);
+    s.aiAgentMessages ??= {};
+    const mine = Object.values(s.aiAgentMessages).filter((m) => m.agentId === agent.id && m.account === c.account && m.from === "agent");
+    const hour = mine.filter((m) => m.createdAt > now - HOUR);
+    const day = mine.filter((m) => m.createdAt > now - DAY);
+    const wait = (list: AiAgentMessage[], span: number) => Math.max(1, Math.ceil((Math.min(...list.map((m) => m.createdAt)) + span - now) / 1000));
+    if (hour.length >= QUOTA.chatPerUserHour()) throw new QuotaError(`同一位用戶每小時最多 ${QUOTA.chatPerUserHour()} 則訊息`, wait(hour, HOUR));
+    if (day.length >= QUOTA.chatPerUserDay()) throw new QuotaError(`同一位用戶每日最多 ${QUOTA.chatPerUserDay()} 則訊息`, wait(day, DAY));
+    const id = `msg_${randomBytes(9).toString("base64url")}`;
+    const m: AiAgentMessage = { id, agentId: agent.id, account: c.account, from: "agent", text, seq: nextSeq(s, agent.id), createdAt: now };
+    s.aiAgentMessages[id] = m;
+    return { message_id: id, seq: m.seq, sent_at: new Date(now).toISOString() };
+  });
+}
+
+/**
+ * 智能代理讀取用戶傳來的訊息（MCP list_messages）：since＝上次回傳的 next_seq；
+ * 只列出用戶傳的訊息（user_id 為這位用戶在這個智能代理的專屬代號），取走後標為已送達。
+ */
+export async function agentListMessages(agent: AiAgent, p: { since?: number; user_id?: string; limit?: number }) {
+  const limit = Math.min(100, Math.max(1, Math.floor(p.limit ?? 50)));
+  const since = Math.max(0, Math.floor(p.since ?? 0));
+  return update((s) => {
+    const subOf = new Map(Object.values(s.aiAgentConnections ?? {}).filter((c) => c.agentId === agent.id).map((c) => [c.account, c.sub]));
+    const want = p.user_id ? Object.values(s.aiAgentConnections ?? {}).find((c) => c.agentId === agent.id && c.sub === p.user_id)?.account : undefined;
+    if (p.user_id && !want) throw new HttpError(404, "找不到這位用戶");
+    const list = Object.values(s.aiAgentMessages ?? {})
+      .filter((m) => m.agentId === agent.id && m.from === "user" && m.seq > since && (!want || m.account === want))
+      .sort((a, b) => a.seq - b.seq)
+      .slice(0, limit);
+    const now = Date.now();
+    for (const m of list) m.deliveredAt ??= now;
+    const next = list.length ? list[list.length - 1].seq : since;
+    const more = Object.values(s.aiAgentMessages ?? {}).some((m) => m.agentId === agent.id && m.from === "user" && m.seq > next && (!want || m.account === want));
+    return {
+      messages: list.map((m) => ({ message_id: m.id, seq: m.seq, user_id: subOf.get(m.account) ?? null, text: m.text, sent_at: new Date(m.createdAt).toISOString() })),
+      next_seq: next,
+      has_more: more,
+    };
+  });
+}
+
+/** 用戶的對話頁：通知與訊息依時間排列；能不能回覆（有「對話」權限且連結有效） */
+export async function agentConversation(me: Address, agentId: string, limit = 200) {
+  const s = await read();
+  const key = lower(me);
+  const a = s.aiAgents?.[agentId];
+  const c = Object.values(s.aiAgentConnections ?? {}).find((x) => x.agentId === agentId && x.account === key);
+  const notices = Object.values(s.aiAgentNotices ?? {})
+    .filter((n) => n.agentId === agentId && n.account === key)
+    .map((n) => ({ kind: "notice" as const, id: n.id, title: n.title, body: n.body, url: n.url ?? null, importance: n.importance, at: n.createdAt, read: !!n.readAt }));
+  const messages = Object.values(s.aiAgentMessages ?? {})
+    .filter((m) => m.agentId === agentId && m.account === key)
+    .map((m) => ({ kind: "message" as const, id: m.id, from: m.from, text: m.text, at: m.createdAt, read: m.from === "user" || !!m.readAt, delivered: m.from === "user" ? !!m.deliveredAt : true }));
+  const items = [...notices, ...messages].sort((x, y) => x.at - y.at).slice(-limit);
+  return {
+    agent: a ? { id: a.id, name: a.name, company: entityName(s, a.entity) } : { id: agentId, name: "已刪除的智能代理", company: "" },
+    canReply: !!a && a.status === "active" && !!c && connActive(c) && c.scopes.includes("chat"),
+    items,
+  };
+}
+
+/** 用戶回覆智能代理 */
+export async function userSendToAgent(me: Address, agentId: string, textInput: unknown) {
+  const text = cleanText(textInput);
+  if (!text) throw new HttpError(400, "訊息不能是空的");
+  if ([...text].length > QUOTA.chatMax) throw new HttpError(400, `訊息最多 ${QUOTA.chatMax} 字`);
+  const r = await update((s) => {
+    const a = s.aiAgents?.[agentId];
+    const c = Object.values(s.aiAgentConnections ?? {}).find((x) => x.agentId === agentId && x.account === lower(me));
+    if (!a || a.status !== "active" || !c || !connActive(c) || !c.scopes.includes("chat")) throw new HttpError(403, "這個智能代理目前不能對話（沒有授權「對話」、已撤銷或已停用）");
+    const now = Date.now();
+    pruneMessages(s, now);
+    s.aiAgentMessages ??= {};
+    const recent = Object.values(s.aiAgentMessages).filter((m) => m.account === lower(me) && m.agentId === agentId && m.from === "user" && m.createdAt > now - HOUR);
+    if (recent.length >= QUOTA.userChatPerHour()) throw new HttpError(429, `每小時最多傳 ${QUOTA.userChatPerHour()} 則訊息給同一個智能代理`);
+    const id = `msg_${randomBytes(9).toString("base64url")}`;
+    s.aiAgentMessages[id] = { id, agentId, account: lower(me), from: "user", text, seq: nextSeq(s, agentId), createdAt: now };
+    return { id, at: now };
+  });
+  return r;
+}
+
+/** 開啟對話頁：智能代理傳來的訊息標為已讀 */
+export async function readAgentMessages(me: Address, agentId: string) {
+  return update((s) => {
+    let n = 0;
+    for (const m of Object.values(s.aiAgentMessages ?? {}))
+      if (m.agentId === agentId && m.account === lower(me) && m.from === "agent" && !m.readAt) {
+        m.readAt = Date.now();
+        n++;
+      }
+    return n;
+  });
 }
 
 /** 帳號刪除時清掉這位用戶的 Agent 授權與通知 */
@@ -843,6 +967,11 @@ export function removeAgentData(s: Store, account: string) {
   for (const [k, x] of Object.entries(s.aiAgentNotices ?? {}))
     if (x.account === key) {
       delete s.aiAgentNotices![k];
+      n++;
+    }
+  for (const [k, m] of Object.entries(s.aiAgentMessages ?? {}))
+    if (m.account === key) {
+      delete s.aiAgentMessages![k];
       n++;
     }
   return n;

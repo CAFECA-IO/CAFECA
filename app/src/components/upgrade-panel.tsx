@@ -1,0 +1,153 @@
+"use client";
+
+import { useCallback, useEffect, useState } from "react";
+import { encodeFunctionData, type Hex } from "viem";
+import { DEPLOYMENT } from "@/lib/config";
+import { keyringValidatorAbi, recoveryValidatorAbi } from "@/lib/contracts/abis";
+import { api } from "@/lib/client";
+import { runOp } from "@/lib/actions";
+import { forgetKeyring } from "@/lib/keyring";
+import { installCalls, scheduleCall, sealCall, type UpgradeStatus } from "@/lib/upgrade";
+import { execCall } from "@/lib/userop";
+import { useCardConfirm } from "@/components/card-provider";
+import { useWallet } from "@/components/wallet-provider";
+import { Badge, Button, Notice, Panel, TxLink, errMsg, useToast } from "@/components/ui";
+import { CardSkeleton } from "@/components/skeleton";
+
+/**
+ * 安全性升級（ERC-7739）：第一代身分改用第二代 KeyringValidator。
+ * 升級後，你在其他網站簽的內容都綁定這個身分，無法被挪到其他帳戶或其他用途；裝置也不能簽代幣授權（Permit）。
+ */
+export function UpgradePanel() {
+  const { wallet, refresh } = useWallet();
+  const confirmOnCard = useCardConfirm();
+  const toast = useToast();
+  const w = wallet!;
+  const [st, setSt] = useState<UpgradeStatus | null>(null);
+  const [busy, setBusy] = useState<string | null>(null);
+
+  const load = useCallback(() => {
+    api<UpgradeStatus>("/api/identity/upgrade")
+      .then(setSt)
+      .catch(() => setSt(null));
+  }, []);
+  useEffect(() => {
+    load();
+  }, [load]);
+
+  if (!DEPLOYMENT.keyring2) return null;
+  if (!st) return <CardSkeleton count={1} lines={2} label="讀取升級狀態中" />;
+  if (!st.available || st.stage === "native" || st.stage === "unavailable") return null;
+  const finished = st.stage === "sealed" && !st.legacyCards.length && st.guardian !== "legacy";
+  if (finished) return null;
+
+  const step = async (id: string, fn: () => Promise<Hex | undefined | null | void>, ok: string) => {
+    setBusy(id);
+    try {
+      const tx = await fn();
+      forgetKeyring(w.address);
+      toast(<span>{ok}{tx ? <> <TxLink hash={tx} /></> : null}</span>, "ok");
+      load();
+      refresh();
+    } catch (e) {
+      toast(errMsg(e), "danger");
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const schedule = () => step("s", async () => (await runOp(w, scheduleCall(), confirmOnCard)).txHash, "已排程，72 小時後可以完成安裝");
+  const install = () =>
+    step(
+      "i",
+      async () => {
+        const { instR, instK } = installCalls();
+        if (!st.recoveryInstalled) await runOp(w, instR, confirmOnCard);
+        return (await runOp(w, instK, confirmOnCard)).txHash;
+      },
+      "已安裝新的簽章模組",
+    );
+  const seal = () => step("x", async () => (await runOp(w, sealCall(st.legacyDevices), confirmOnCard)).txHash, "已停用舊的簽章模組");
+  const removeCard = (kid: Hex) =>
+    step(
+      "c" + kid,
+      async () => (await runOp(w, execCall(DEPLOYMENT.keyring, encodeFunctionData({ abi: keyringValidatorAbi, functionName: "removeKey", args: [kid] })), confirmOnCard)).txHash,
+      "已從舊模組移除卡片",
+    );
+  const moveGuardian = () =>
+    step(
+      "g",
+      async () => {
+        const r = await api<{ revoked: Hex | null; install: { address: Hex; authoritySig: Hex } | null }>("/api/identity/upgrade", { action: "guardian" });
+        if (!r.install) return r.revoked;
+        const call = execCall(DEPLOYMENT.recovery2!, encodeFunctionData({ abi: recoveryValidatorAbi, functionName: "setGuardian", args: [r.install.address, r.install.authoritySig] }));
+        return (await runOp(w, call, confirmOnCard)).txHash;
+      },
+      "平臺備援金鑰已移到新模組",
+    );
+
+  return (
+    <Panel title="安全性升級" action={<Badge tone="brand">建議</Badge>}>
+      <p className="text-sm text-ink-2">
+        升級後，你在其他網站簽署的內容會綁定這個身分，無法被挪到其他帳戶或其他用途；裝置也不能再簽代幣授權（Permit），需要時改用實體卡。身分地址、金鑰與額度都不會改變。
+      </p>
+      <ol className="mt-3 space-y-3 text-sm">
+        <Step n={1} title="排程安裝新的簽章模組" done={st.stage !== "none"}>
+          為了安全，安裝新模組要等 72 小時；這段期間你的所有裝置都會看到這個排程，不是你操作的話可以取消。
+          {st.stage === "none" && (
+            <Button className="mt-2 w-full" busy={busy === "s"} disabled={!!busy} onClick={schedule}>
+              開始升級
+            </Button>
+          )}
+          {st.stage === "scheduled" && st.readyAt && <p className="mt-1 text-xs text-ink-3">{new Date(st.readyAt).toLocaleString("zh-TW")} 之後可以完成安裝</p>}
+        </Step>
+        <Step n={2} title="完成安裝" done={st.stage === "installed" || st.stage === "sealed"}>
+          {st.stage === "ready" && (
+            <Button className="mt-2 w-full" busy={busy === "i"} disabled={!!busy} onClick={install}>
+              完成安裝
+            </Button>
+          )}
+        </Step>
+        <Step n={3} title="停用舊的簽章模組" done={st.stage === "sealed"}>
+          舊模組無法移除，所以改成只留一把沒有人持有的金鑰，讓它再也不能簽署。
+          {st.stage === "installed" && (
+            <Button className="mt-2 w-full" busy={busy === "x"} disabled={!!busy} onClick={seal}>
+              停用舊模組
+            </Button>
+          )}
+        </Step>
+        {st.stage === "sealed" && st.legacyCards.length > 0 && (
+          <Step n={4} title="從舊模組移除實體卡" done={false}>
+            實體卡在舊模組裡只能由卡片自己移除，請用卡片確認。
+            {st.legacyCards.map((kid) => (
+              <Button key={kid} variant="secondary" className="mt-2 w-full" busy={busy === "c" + kid} disabled={!!busy} onClick={() => removeCard(kid)}>
+                以實體卡移除 {kid.slice(0, 10)}…
+              </Button>
+            ))}
+          </Step>
+        )}
+        {st.stage === "sealed" && st.guardian === "legacy" && (
+          <Step n={st.legacyCards.length ? 5 : 4} title="移動平臺備援金鑰" done={false}>
+            把平臺備援金鑰從舊模組移到新模組，裝置全部遺失時仍能以實名驗證恢復。
+            <Button className="mt-2 w-full" busy={busy === "g"} disabled={!!busy} onClick={moveGuardian}>
+              移動備援金鑰
+            </Button>
+          </Step>
+        )}
+      </ol>
+      {st.stage === "installed" && <Notice tone="warn">新模組已安裝，請盡快停用舊模組；完成前只能進行這一步。</Notice>}
+    </Panel>
+  );
+}
+
+function Step({ n, title, done, children }: { n: number; title: string; done: boolean; children?: React.ReactNode }) {
+  return (
+    <li className="flex gap-3">
+      <span className={`mt-0.5 grid h-6 w-6 shrink-0 place-items-center rounded-full text-xs font-semibold ${done ? "bg-ok-bg text-ok" : "bg-surface-2 text-ink-2"}`}>{done ? "✓" : n}</span>
+      <div className="min-w-0 flex-1">
+        <div className="font-medium">{title}</div>
+        {children && <div className="mt-0.5 text-xs text-ink-3">{children}</div>}
+      </div>
+    </li>
+  );
+}

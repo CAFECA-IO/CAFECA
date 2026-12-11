@@ -5,8 +5,8 @@ import { zeroAddress, type Address } from "viem";
 import { DEPLOYMENT } from "@/lib/config";
 import { attestationRegistryAbi, identityRegistryAbi, keyringValidatorAbi, recoveryValidatorAbi } from "@/lib/contracts/abis";
 import { api, clearWallet, loadWallet, publicClient, type LocalWallet } from "@/lib/client";
-import { encode1271 } from "@/lib/userop";
-import { signWithPasskey } from "@/lib/webauthn";
+
+import { keyringOf, recoveryFor, sign1271 } from "@/lib/keyring";
 
 type ChainState = {
   deployed: boolean;
@@ -85,9 +85,11 @@ export function WalletProvider({ children }: { children: ReactNode }) {
     if (!wallet || !DEPLOYMENT.deployed) return;
     const a = wallet.address;
     try {
+      const kr = await keyringOf(a);
+      const rv = recoveryFor(kr);
       const [code, st, att, pending, guardian] = await Promise.all([
         publicClient.getCode({ address: a }),
-        publicClient.readContract({ address: DEPLOYMENT.keyring, abi: keyringValidatorAbi, functionName: "accountState", args: [a] }),
+        publicClient.readContract({ address: kr, abi: keyringValidatorAbi, functionName: "accountState", args: [a] }),
         // 有 v2 時以 v2 的有效等級為準（撤銷、暫停都會降為 0）
         DEPLOYMENT.identityRegistry
           ? publicClient
@@ -96,8 +98,8 @@ export function WalletProvider({ children }: { children: ReactNode }) {
           : publicClient
               .readContract({ address: DEPLOYMENT.attestation, abi: attestationRegistryAbi, functionName: "levelOf", args: [a] })
               .then((level) => ({ level, status: null as number | null })),
-        publicClient.readContract({ address: DEPLOYMENT.recovery, abi: recoveryValidatorAbi, functionName: "isPending", args: [a] }),
-        publicClient.readContract({ address: DEPLOYMENT.recovery, abi: recoveryValidatorAbi, functionName: "guardianOf", args: [a] }),
+        publicClient.readContract({ address: rv, abi: recoveryValidatorAbi, functionName: "isPending", args: [a] }),
+        publicClient.readContract({ address: rv, abi: recoveryValidatorAbi, functionName: "guardianOf", args: [a] }),
       ]);
       setChain({
         deployed: !!code && code !== "0x",
@@ -119,8 +121,8 @@ export function WalletProvider({ children }: { children: ReactNode }) {
   const unlock = useCallback(async () => {
     if (!wallet) throw new Error("尚未建立身分");
     const { hash } = await api<{ hash: `0x${string}` }>(`/api/auth/challenge?address=${wallet.address}`);
-    const { keyId, sig } = await signWithPasskey(hash, wallet.passkeys);
-    await api("/api/auth/verify", { signature: encode1271(DEPLOYMENT.keyring, keyId, sig) });
+    const { signature } = await sign1271(wallet, { hash });
+    await api("/api/auth/verify", { signature });
     await refreshSession();
   }, [wallet, refreshSession]);
 

@@ -1,0 +1,8 @@
+import { ownerDevices } from "@/server/borg/relay";
+import { handle, requireSession } from "@/server/session";
+
+/** GET → { devices }：這個身分的裝置 Passkey，標示哪些可以管理主人合約 */
+export const GET = handle(async () => {
+  const me = await requireSession();
+  return Response.json({ devices: await ownerDevices(me) }, { headers: { "cache-control": "no-store" } });
+});

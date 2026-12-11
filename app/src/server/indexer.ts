@@ -36,6 +36,7 @@ const ABI = parseAbi([
   "event Suspended(address indexed account, uint8 reason, address by, uint64 nonce)",
   "event Revoked(address indexed account, uint8 reason, address by, uint64 nonce)",
   "event RecoveryExecuted(address indexed account, bytes32 newKeyId)",
+  "event Migrated(address indexed account, uint256 keys)",
   "event MemberSet(address indexed entity, address indexed member, uint8 role)",
   "event MemberAuthorized(address indexed entity, address indexed member, bytes32 indexed userOpHash)",
   "event EntityCreated(address indexed entity, address indexed firstAdmin, bytes32 salt)",
@@ -49,6 +50,9 @@ function sources(): Record<string, string[]> {
     [d.keyring]: ["KeyAdded", "KeyRemoved", "KeysWiped", "LimitsSetByAdmin"],
     [d.recovery]: ["RecoveryExecuted"],
   };
+  // ERC-7739 世代（第二代 KeyringValidator 與對應的 RecoveryValidator）
+  if (d.keyring2) m[d.keyring2] = ["KeyAdded", "KeyRemoved", "KeysWiped", "LimitsSetByAdmin", "Migrated"];
+  if (d.recovery2) m[d.recovery2] = ["RecoveryExecuted"];
   if (d.identityRegistry) m[d.identityRegistry] = ["Attested", "Suspended", "Revoked"];
   if (d.memberValidator) m[d.memberValidator] = ["MemberSet", "MemberAuthorized", "LimitsSetByAdmin"];
   if (d.entityFactory) m[d.entityFactory] = ["EntityCreated"];
@@ -246,15 +250,19 @@ export async function transfersOf(account: Address, limit = 50, before?: number)
 export async function accountsOfKey(keyId: Hex): Promise<Address[]> {
   await ready();
   const k = keyId.toLowerCase();
+  // 第一代與第二代（ERC-7739）各自追蹤：遷移時第一代的金鑰被移除，但第二代仍有
+  const keyrings = [DEPLOYMENT.keyring, DEPLOYMENT.keyring2].filter(Boolean).map((a) => a!.toLowerCase());
   const alive = new Map<string, Address>();
   for (const x of events) {
-    if (x.c.toLowerCase() !== DEPLOYMENT.keyring.toLowerCase()) continue;
+    const c = x.c.toLowerCase();
+    if (!keyrings.includes(c)) continue;
     const acct = String(x.a.account ?? "").toLowerCase();
-    if (x.e === "KeyAdded" && eq(x.a.keyId, k)) alive.set(acct, x.a.account as Address);
-    else if (x.e === "KeyRemoved" && eq(x.a.keyId, k)) alive.delete(acct);
-    else if (x.e === "KeysWiped") alive.delete(acct);
+    const key = `${c}|${acct}`;
+    if (x.e === "KeyAdded" && eq(x.a.keyId, k)) alive.set(key, x.a.account as Address);
+    else if (x.e === "KeyRemoved" && eq(x.a.keyId, k)) alive.delete(key);
+    else if (x.e === "KeysWiped") alive.delete(key);
   }
-  return [...alive.values()];
+  return [...new Map([...alive.values()].map((a) => [a.toLowerCase(), a])).values()];
 }
 
 /** 任意事件查詢（後台用）：依事件名稱與參數篩選，新到舊 */

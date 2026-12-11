@@ -1,5 +1,6 @@
 "use client";
 
+import { useConfirm } from "@/components/admin-ui";
 import { EmptyState } from "@/components/empty-state";
 import { ListSkeleton } from "@/components/skeleton";
 import Link from "next/link";
@@ -38,6 +39,7 @@ export default function AgentSettingsPage() {
 
 function Body() {
   const toast = useToast();
+  const confirm = useConfirm();
   const [list, setList] = useState<Conn[] | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
 
@@ -114,11 +116,17 @@ function Body() {
               className="flex-1"
               busy={busy === `${c.agentId}:revoke`}
               testId={`revoke-${c.agentId}`}
-              onClick={() => window.confirm(`撤銷「${c.agent?.name}」的授權？它將無法再通知你。`) && act(c, "revoke", {}, "已撤銷授權")}
+              onClick={async () => {
+                if ((await confirm({ title: `撤銷「${c.agent?.name}」的授權？`, body: "它將無法再通知你或和你對話；之後要再使用，需重新從它的連結頁同意。", confirmLabel: "撤銷授權", tone: "danger" })) !== false)
+                  act(c, "revoke", {}, "已撤銷授權");
+              }}
             >
               撤銷授權
             </Button>
-            <Button variant="secondary" size="sm" className="flex-1" busy={busy === `${c.agentId}:block`} onClick={() => window.confirm(`封鎖「${c.agent?.name}」？`) && act(c, "block", {}, "已封鎖")}>
+            <Button variant="secondary" size="sm" className="flex-1" busy={busy === `${c.agentId}:block`} onClick={async () => {
+                if ((await confirm({ title: `封鎖「${c.agent?.name}」？`, body: "封鎖後它無法再通知你、和你對話，也不能再請你連結。之後可以在這裡解除。", confirmLabel: "封鎖", tone: "danger" })) !== false)
+                  act(c, "block", {}, "已封鎖");
+              }}>
               封鎖
             </Button>
             <Button
@@ -126,9 +134,15 @@ function Body() {
               size="sm"
               className="flex-1"
               busy={busy === `${c.agentId}:report`}
-              onClick={() => {
-                const reason = window.prompt(`檢舉「${c.agent?.name}」的原因（例如騷擾、詐騙、冒用）：`);
-                if (reason !== null) act(c, "report", { reason }, "已檢舉並封鎖，CAFECA 會進行複核");
+              onClick={async () => {
+                const reason = await confirm({
+                  title: `檢舉「${c.agent?.name}」？`,
+                  body: "檢舉後會同時封鎖這個智能代理；CAFECA 會進行複核。",
+                  confirmLabel: "檢舉並封鎖",
+                  tone: "danger",
+                  input: { label: "原因（例如騷擾、詐騙、冒用）", minLength: 2, multiline: true },
+                });
+                if (reason !== false) act(c, "report", { reason }, "已檢舉並封鎖，CAFECA 會進行複核");
               }}
             >
               檢舉

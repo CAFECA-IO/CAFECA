@@ -1,11 +1,12 @@
 import "server-only";
 import { encodeFunctionData, getAddress, type Address, type Hex } from "viem";
-import { DEPLOYMENT } from "@/lib/config";
+
 import { recoveryValidatorAbi } from "@/lib/contracts/abis";
 import { execCall } from "@/lib/userop";
 import { prepareUserOp, sendUserOp } from "./bundler";
 import { publicClient } from "./chain";
 import { guardianSigner } from "./guardian";
+import { recoveryFor } from "./keyring-gen";
 import { attestIdentity, claimsRootOf } from "./identity";
 import { runPipeline, sameSubject } from "./kyc-pipeline";
 import { read, update, type KycCase } from "./store";
@@ -133,15 +134,16 @@ export async function finalize(account: string, id: string, reviewer?: string) {
       c.checks.sameSubject = { ok: true, detail: `人工複核確認為同一人（${reviewer}）` };
     }
     if (!c.recovery) throw new Error("案件沒有新裝置金鑰");
+    const recovery = await recoveryFor(a);
     const callData = execCall(
-      DEPLOYMENT.recovery,
+      recovery,
       encodeFunctionData({ abi: recoveryValidatorAbi, functionName: "initiateRecovery", args: [c.recovery.qx as Hex, c.recovery.qy as Hex, c.recovery.rpIdHash as Hex, false] }),
     );
-    const { userOp, userOpHash } = await prepareUserOp({ sender: a, validator: DEPLOYMENT.recovery, callData });
+    const { userOp, userOpHash } = await prepareUserOp({ sender: a, validator: recovery, callData });
     userOp.signature = await guardianSigner(a).signMessage({ message: { raw: userOpHash } });
     const res = await sendUserOp(userOp);
     if (!res.success) throw new Error(`恢復請求執行失敗：${res.reason ?? "未知原因"}`);
-    const p = await publicClient.readContract({ address: DEPLOYMENT.recovery, abi: recoveryValidatorAbi, functionName: "pending", args: [a] });
+    const p = await publicClient.readContract({ address: recovery, abi: recoveryValidatorAbi, functionName: "pending", args: [a] });
     await saveCase(account, { ...c, result: { recoveryTx: res.txHash, readyAt: Number(p[2]) } });
   } catch (e) {
     await saveCase(account, { ...c, result: { error: (e as Error).message.slice(0, 300) } });

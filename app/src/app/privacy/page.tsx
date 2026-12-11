@@ -1,10 +1,21 @@
 import { connection } from "next/server";
 import { TermsDoc } from "@/components/terms-doc";
-import { termsDocs } from "@/server/terms";
+import { TermsVersionBanner } from "@/components/terms-banner";
+import { termsDocs, upcomingInfo } from "@/server/terms";
 
-/** 隱私權告知（目前版本，依 TERMS_VERSION） */
-export default async function PrivacyPage() {
+/** 隱私權告知：目前版本（依 TERMS_VERSION）；?v=<新版> 顯示已排定、尚未生效的新版，並在上方標示 */
+export default async function Page({ searchParams }: { searchParams: Promise<{ v?: string }> }) {
   await connection();
-  const d = await termsDocs();
-  return <TermsDoc md={d.privacy} version={d.version} hash={d.hash} />;
+  const { v } = await searchParams;
+  const upcoming = await upcomingInfo();
+  const showUpcoming = !!upcoming && v === upcoming.version;
+  const d = await termsDocs(showUpcoming ? upcoming.version : undefined);
+  return (
+    <TermsDoc
+      md={d.privacy}
+      version={d.version}
+      hash={d.hash}
+      banner={upcoming && <TermsVersionBanner kind="privacy" upcoming={upcoming} viewing={showUpcoming ? "upcoming" : "current"} />}
+    />
+  );
 }

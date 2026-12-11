@@ -80,7 +80,8 @@ export async function assertNoSelfLimitChange(callData: Hex, sender?: Address) {
     return;
   }
   for (const e of execs) {
-    if (e.target.toLowerCase() !== DEPLOYMENT.keyring.toLowerCase() || e.data.length < 10) continue;
+    const keyrings = [DEPLOYMENT.keyring, DEPLOYMENT.keyring2].filter(Boolean).map((x) => x!.toLowerCase());
+    if (!keyrings.includes(e.target.toLowerCase()) || e.data.length < 10) continue;
     let fn: string;
     let fargs: readonly unknown[] = [];
     try {

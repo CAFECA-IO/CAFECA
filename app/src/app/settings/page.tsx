@@ -1,5 +1,6 @@
 "use client";
 
+import { useConfirm } from "@/components/admin-ui";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import type { ReactNode } from "react";
@@ -22,9 +23,14 @@ function SettingsBody() {
   const { wallet, chain, logout } = useWallet();
   const router = useRouter();
   const w = wallet!;
+  const confirm = useConfirm();
 
   const signOut = async () => {
-    if (!window.confirm("確定要登出此裝置嗎？金鑰仍保留在裝置上，之後可以直接用 Passkey 登入。")) return;
+    if ((await confirm({
+      title: "登出這台裝置？",
+      body: "金鑰仍保留在裝置上，之後可以直接用 Passkey 登入。",
+      confirmLabel: "登出",
+    })) === false) return;
     await logout();
     router.replace("/start");
   };

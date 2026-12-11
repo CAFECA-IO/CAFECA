@@ -1,5 +1,6 @@
 import { encodeAbiParameters, getAddress, isAddress, keccak256, type Address, type Hex } from "viem";
-import { DEPLOYMENT, KeyClass } from "@/lib/config";
+import { keyringFor } from "@/server/keyring-gen";
+import { KeyClass } from "@/lib/config";
 import { keyringValidatorAbi } from "@/lib/contracts/abis";
 import { publicClient } from "@/server/chain";
 import { handle, HttpError } from "@/server/session";
@@ -20,7 +21,7 @@ export const POST = handle(async (req: Request) => {
   const inDb = !!(await activeKeysOf(getAddress(b.address)))[keyId.toLowerCase()];
   if (!inDb) {
     const k = await publicClient
-      .readContract({ address: DEPLOYMENT.keyring, abi: keyringValidatorAbi, functionName: "getKey", args: [getAddress(b.address), keyId] })
+      .readContract({ address: await keyringFor(getAddress(b.address)), abi: keyringValidatorAbi, functionName: "getKey", args: [getAddress(b.address), keyId] })
       .catch(() => null);
     if (!k) throw new HttpError(503, "暫時無法確認這把金鑰，請稍後再試");
     if (k.keyClass !== KeyClass.DAILY) throw new HttpError(409, "這把金鑰尚未加入該身分");

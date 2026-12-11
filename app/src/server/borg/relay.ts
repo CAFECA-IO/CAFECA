@@ -108,7 +108,8 @@ export async function enableOwner(account: string, proof?: EnableProof, proven?:
 export type ExecAction =
   | { kind: "fund"; drone: string; amount: string }
   | { kind: "reclaim"; drone: string; amount: string }
-  | { kind: "add-passkey"; qx: string; qy: string; rpIdHash: string };
+  | { kind: "add-passkey"; qx: string; qy: string; rpIdHash: string }
+  | { kind: "remove-passkey"; keyId: string };
 
 type Pending = { account: string; owner: Address; target: Address; value: bigint; data: Hex; nonce: bigint; deadline: bigint; digest: Hex; action: ExecAction; exp: number };
 
@@ -159,7 +160,17 @@ export async function prepareExecute(account: string, action: ExecAction) {
     }
     case "add-passkey": {
       data = encodeFunctionData({ abi: cafecaBorgOwnerAbi, functionName: "addPasskey", args: [action.qx as Hex, action.qy as Hex, action.rpIdHash as Hex] });
-      summary = "讓這台裝置的 Passkey 也能管理主人合約";
+      summary = "讓另一台裝置的 Passkey 也能管理主人合約";
+      // 只能加入這個身分自己的裝置金鑰
+      const keyId = rootKeyIdOf(action.qx as Hex, action.qy as Hex).toLowerCase();
+      const k = (await read()).identityKeys?.[lower(account)]?.[keyId];
+      if (!k || k.revokedAt || k.rpIdHash.toLowerCase() !== lower(action.rpIdHash)) throw new HttpError(403, "只能加入你帳號中的裝置 Passkey");
+      break;
+    }
+    case "remove-passkey": {
+      if (!/^0x[0-9a-fA-F]{64}$/.test(action.keyId)) throw new HttpError(400, "keyId 格式錯誤");
+      data = encodeFunctionData({ abi: cafecaBorgOwnerAbi, functionName: "removePasskey", args: [action.keyId as Hex] });
+      summary = "讓這台裝置的 Passkey 不能再管理主人合約";
       break;
     }
     default:
@@ -264,4 +275,23 @@ export async function verifyAccountPasskey(account: string, digest: Hex, passkey
   }
   if (!known) throw new HttpError(403, "這把 Passkey 不屬於目前登入的帳號，或已從帳號移除");
   return { keyId, qx, qy, rpIdHash };
+}
+
+/**
+ * 可以管理主人合約的裝置：這個身分的裝置 Passkey（不含實體卡），標示哪些已在主人合約上。
+ * 已加入的裝置可以在自己的 Passkey 確認後把其他裝置加入或移除（至少保留一把）。
+ */
+export async function ownerDevices(account: string) {
+  const rec = await ownerOf(account);
+  if (!rec?.deployedAt) return [];
+  const s = await read();
+  const keys = Object.entries(s.identityKeys?.[lower(account)] ?? {}).filter(([, k]) => !k.revokedAt && k.keyClass !== 2);
+  const pub = await borgPublic();
+  const out = [];
+  for (const [keyId, k] of keys) {
+    const p = await pub.readContract({ address: rec.owner as Address, abi: cafecaBorgOwnerAbi, functionName: "passkeys", args: [keyId as Hex] }).catch(() => null);
+    const onContract = !!p && (BigInt(p[0]) !== 0n || BigInt(p[1]) !== 0n);
+    out.push({ keyId, label: k.label ?? null, addedAt: k.addedAt, qx: k.qx, qy: k.qy, rpIdHash: k.rpIdHash, onContract, root: keyId === lower(rec.keyId) });
+  }
+  return out.sort((a, b) => Number(b.onContract) - Number(a.onContract) || a.addedAt - b.addedAt);
 }

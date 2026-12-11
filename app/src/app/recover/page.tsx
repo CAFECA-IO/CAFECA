@@ -14,6 +14,7 @@ import { useCardConfirm } from "@/components/card-provider";
 import { KycCapture, postKyc, type KycEvidence } from "@/components/kyc-capture";
 import { Badge, Button, Notice, Panel, TxLink, errMsg, short, useToast } from "@/components/ui";
 import { AddressInput } from "@/components/address-input";
+import { keyringOf, recoveryFor } from "@/lib/keyring";
 
 type Info = { master: boolean; level: number; guardian: boolean; pending: { readyAt: number } | null; hasCard: boolean };
 type PendingLocal = { address: Address; passkey: PasskeyInfo; caseId?: string };
@@ -61,11 +62,13 @@ function Recover() {
 
   const loadInfo = useCallback(async (a: Address) => {
     setNow(Math.floor(Date.now() / 1000));
+    const kr = await keyringOf(a);
+    const rv = recoveryFor(kr);
     const [st, level, pending, guardian, card] = await Promise.all([
-      publicClient.readContract({ address: DEPLOYMENT.keyring, abi: keyringValidatorAbi, functionName: "accountState", args: [a] }),
+      publicClient.readContract({ address: kr, abi: keyringValidatorAbi, functionName: "accountState", args: [a] }),
       publicClient.readContract({ address: DEPLOYMENT.attestation, abi: attestationRegistryAbi, functionName: "levelOf", args: [a] }),
-      publicClient.readContract({ address: DEPLOYMENT.recovery, abi: recoveryValidatorAbi, functionName: "pending", args: [a] }),
-      publicClient.readContract({ address: DEPLOYMENT.recovery, abi: recoveryValidatorAbi, functionName: "guardianOf", args: [a] }),
+      publicClient.readContract({ address: rv, abi: recoveryValidatorAbi, functionName: "pending", args: [a] }),
+      publicClient.readContract({ address: rv, abi: recoveryValidatorAbi, functionName: "guardianOf", args: [a] }),
       getCard(),
     ]);
     if (!st[2]) throw new Error("這個地址不是 CAFECA 數位身分");
@@ -104,12 +107,10 @@ function Recover() {
     if (!address || !pk) return;
     setBusy("card");
     try {
-      const callData = execCall(
-        DEPLOYMENT.keyring,
-        encodeFunctionData({ abi: keyringValidatorAbi, functionName: "addDailyKey", args: [pk.qx, pk.qy, pk.rpIdHash] }),
-      );
+      const kr = await keyringOf(address);
+      const callData = execCall(kr, encodeFunctionData({ abi: keyringValidatorAbi, functionName: "addDailyKey", args: [pk.qx, pk.qy, pk.rpIdHash] }));
       const signer = await cardSigner(address, callData, confirmOnCard);
-      const res = await submitOp({ sender: address, validator: DEPLOYMENT.keyring, callData, signer });
+      const res = await submitOp({ sender: address, validator: kr, callData, signer });
       saveWallet({ address, passkeys: [pk], createdAt: Date.now() });
       setDone({ tx: res.txHash, immediate: true });
     } catch (e) {
@@ -163,11 +164,9 @@ function Recover() {
   const execute = async (rec: PendingLocal) => {
     setBusy("exec");
     try {
-      const callData = execCall(
-        DEPLOYMENT.recovery,
-        encodeFunctionData({ abi: recoveryValidatorAbi, functionName: "executeRecovery", args: [rec.address] }),
-      );
-      const res = await submitOp({ sender: rec.address, validator: DEPLOYMENT.recovery, callData, signer: async () => "0x" });
+      const rv = recoveryFor(await keyringOf(rec.address));
+      const callData = execCall(rv, encodeFunctionData({ abi: recoveryValidatorAbi, functionName: "executeRecovery", args: [rec.address] }));
+      const res = await submitOp({ sender: rec.address, validator: rv, callData, signer: async () => "0x" });
       saveWallet({ address: rec.address, passkeys: [rec.passkey], createdAt: Date.now() });
       localStorage.removeItem(PK);
       // 恢復後更新實名證明（以恢復時的重新驗證重新簽發，或暫停待重驗），依賴方會收到事件

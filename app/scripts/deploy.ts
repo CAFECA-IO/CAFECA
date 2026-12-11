@@ -10,6 +10,9 @@
  *   兩者都不進 git。部署完成後印出 CAFECA_DEPLOYMENT=…，貼到該環境（Caloud App）的 env。
  *   例：CAFECA_ENV=staging npm run deploy -- --cafeca-anchor
  *
+ * 增量部署 ERC-7739 世代（docs/erc7739-deploy.md）：npm run deploy -- --erc7739
+ *   部署 Erc7739Hasher、KeyringValidator2、第二代 RecoveryValidator 與第三版工廠；不動既有合約與身分地址。
+ *
  * 增量部署法人帳戶（規格 §16.4）：npm run deploy -- --entity
  *   只部署 MemberValidator 與 EntityAccountFactory（讀 IdentityRegistry v2），不動既有自然人帳戶。
  *
@@ -189,7 +192,7 @@ async function main() {
   const tokensOnly = process.argv.includes("--tokens");
   const deposit = factoryOnly ? 0n : parseEther(env.PAYMASTER_DEPOSIT ?? "5");
   const stake = factoryOnly ? 0n : parseEther(env.PAYMASTER_STAKE ?? "1");
-  if (!identityOnly && !entityOnly && !cafecaAnchorOnly && !create3Only && !tokensOnly && balance < deposit + stake + parseEther(factoryOnly ? "0.2" : "1")) {
+  if (!identityOnly && !entityOnly && !cafecaAnchorOnly && !create3Only && !tokensOnly && !process.argv.includes("--erc7739") && balance < deposit + stake + parseEther(factoryOnly ? "0.2" : "1")) {
     console.error(`\n部署者地址：${deployer.address}`);
     console.error(`請轉入 ${NETWORK.native.symbol} 到這個地址（目前 ${formatEther(balance)} ${NETWORK.native.symbol}），再執行一次 npm run deploy。`);
     console.error("私鑰已存在 .env.local 的 DEPLOYER_PRIVATE_KEY，請妥善保管。\n");
@@ -450,6 +453,49 @@ async function main() {
     const auditAnchor = await deploy("AuditAnchor", [deployer.address]);
     saveDeployment({ ...d, auditAnchor });
     console.log(`完成 ✓ 已寫入 ${path.relative(ROOT, OUT_FILE)}；請重新啟動 npm run dev／start（或更新該環境的 CAFECA_DEPLOYMENT）`);
+    return;
+  }
+
+  // ───────── ERC-7739 世代（docs/erc7739-deploy.md）：npm run deploy -- --erc7739 ─────────
+  // 不動既有合約與身分地址：部署 Erc7739Hasher、KeyringValidator2、RecoveryValidator（第二代）與第三版工廠。
+  // 建構子參數一律從鏈上的第一代合約讀取（卡片發行者登記、額度管理者、通道合約、預設額度都與第一代相同）。
+  if (process.argv.includes("--erc7739")) {
+    if (!existsSync(IN_FILE)) throw new Error("找不到既有部署，請先完整部署");
+    const d = JSON.parse(readFileSync(IN_FILE, "utf8"));
+    if (!d.deployed || d.chainId !== chainId) throw new Error("既有部署不在這條鏈上，請先完整部署");
+    if (d.keyring2 && !process.argv.includes("--force")) throw new Error(`已經部署過 KeyringValidator2（${d.keyring2}）；要重新部署請加 --force`);
+    const kAbi = artifact("KeyringValidator").abi;
+    const rAbi = artifact("RecoveryValidator").abi;
+    const fAbi = artifact("IdentityAccountFactory").abi;
+    const rd = (address: Address, abi: Abi, functionName: string) => pub.readContract({ address, abi, functionName } as never) as Promise<never>;
+    const [channelManager, channelControl, deviceDirectory, cardIssuerRegistry, limitAdmin] = await Promise.all(
+      ["channelManager", "channelControl", "deviceDirectory", "cardIssuerRegistry", "limitAdmin"].map((f) => rd(d.keyring, kAbi, f)),
+    );
+    const authority = await rd(d.recovery, rAbi, "authority");
+    const [accountImpl, defaultToken, defaultPerTx, defaultDaily, nativePerTx, nativeDaily] = await Promise.all(
+      ["accountImpl", "defaultToken", "defaultPerTx", "defaultDaily", "nativePerTx", "nativeDaily"].map((f) => rd(d.factory, fAbi, f)),
+    );
+    console.log(`第一代：keyring ${d.keyring}、recovery ${d.recovery}、factory ${d.factory}`);
+    console.log(`沿用：limitAdmin ${limitAdmin}、cardIssuerRegistry ${cardIssuerRegistry}、guardian authority ${authority}`);
+    const erc7739Hasher = await deploy("Erc7739Hasher");
+    // KeyringValidator2 與 RecoveryValidator（第二代）互相以 immutable 綁定：先預測 recovery2 的地址
+    const n = await pub.getTransactionCount({ address: deployer.address });
+    const pRecovery2 = C3 ? await predicted("RecoveryValidator2") : getContractAddress({ from: deployer.address, nonce: BigInt(n + 1) });
+    const keyring2 = await deploy(
+      "KeyringValidator2",
+      [pRecovery2, channelManager, channelControl, deviceDirectory, cardIssuerRegistry, limitAdmin, d.keyring, erc7739Hasher],
+      "KeyringValidator2",
+    );
+    const recovery2 = await deploy("RecoveryValidator", [keyring2, authority], "RecoveryValidator2");
+    if (getAddress(recovery2) !== getAddress(pRecovery2)) throw new Error(`RecoveryValidator2 地址與預測不符（${recovery2} ≠ ${pRecovery2}），請改用確定性部署或重新執行`);
+    const factory3 = await deploy(
+      "IdentityAccountFactory",
+      [accountImpl, keyring2, recovery2, defaultToken, defaultPerTx, defaultDaily, nativePerTx, nativeDaily],
+      "IdentityAccountFactory3",
+    );
+    saveDeployment({ ...d, erc7739Hasher, keyring2, recovery2, factory3 });
+    console.log(`完成 ✓ keyring2 ${keyring2}、recovery2 ${recovery2}、factory3 ${factory3}`);
+    console.log("下一步：把印出的 CAFECA_DEPLOYMENT 設到該環境並重新啟動。之後新建立的身分使用第三版工廠，既有身分在「安全」頁升級。");
     return;
   }
 

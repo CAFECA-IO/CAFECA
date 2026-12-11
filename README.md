@@ -25,25 +25,23 @@
 
 ## 開發狀態與待開發功能
 
-> 2026-12-11 更新。2027-01 版服務條款與隱私權告知（`app/content/terms/2027-01/`）將於 2027-01-01 生效，下列多項依賴它。
+> 2026-12-11 更新。2027-01 版服務條款與隱私權告知（`app/content/terms/2027-01/`）已審閱通過，將於 2027-01-01 生效；生效前的公告已在 App 顯示。
 
 ### 等待外部或需要決定
 
 | 項目 | 狀態 | 需要 |
 | --- | --- | --- |
-| 2027-01 版條款與隱私權告知 | 內容已定稿（含智能代理、區塊鏈智能代理、聊天邀請與刪除、配對） | 律師審閱；生效前的公告（`upcomingTerms` 已備好，畫面尚未顯示） |
-| 區塊鏈智能代理對會員開放的時機 | 目前在後台已開放，早於新條款生效 | 決定是否在 2027-01-01 前只對管理者開放 |
-| 區塊鏈智能代理的實機測試 | CAFECA 端（收件匣、配對、第 1／2 版憑證）以本機鏈與 Borg 測試向量驗證過 | 以真的 `droned pair` 與 BorgChain 測試網跑兩種配對方式；Borg 的協定升級（`claimOwner`、第 2 版憑證） |
+| 區塊鏈智能代理的實機測試 | CAFECA 端（收件匣、配對、第 1／2 版憑證、主人合約多裝置）以本機鏈與 Borg 測試向量驗證過 | 以真的 `droned pair` 與 BorgChain 跑兩種配對方式；Borg 的協定升級（`claimOwner`、第 2 版憑證） |
 | 區塊鏈智能代理的金鑰 | 發行者與代送錢包金鑰加密保存在資料庫（非正式模式） | nanite 有實際價值前改用 HSM、開啟正式模式，發行者地址請 Borg 平臺重新認可 |
-| 智能代理第二期（「對話」權限） | 邀請與聯絡人的資料模型、畫面與 MCP 工具 `invite_chat` 已完成，以 `AGENT_CHAT=1` 開啟（預設關閉） | 依條款第六條之一第 3 項公告；之後再做雙向對話（智能代理回覆、用戶回覆） |
-| 正式的實名簽章者 | 目前 L2 皆為原型簽章（`PROTOTYPE`） | 門檻校準、kycSigner 放進 HSM 後換成 `PRODUCTION` |
+| 正式的實名簽章者 | 已排入。目前 L2 皆為原型簽章（`PROTOTYPE`） | 門檻校準、kycSigner 放進 HSM 後換成 `PRODUCTION` |
+
+已開放：區塊鏈智能代理對會員開放；智能代理第二期（「對話」權限）已公告並預設開啟，`AGENT_CHAT=0` 可關閉。
 
 ### CAFECA 待開發
 
-- **區塊鏈智能代理**：主人合約加入其他裝置 Passkey 的畫面（API 已支援 `add-passkey`）；配對頁在 App 內開啟的深連結。
-- **會員端確認對話框**：仍有幾處使用 `window.confirm`／`window.prompt`（設定的登出與聯絡 Email、智能代理的撤銷／檢舉／封鎖、公司智能代理的重新產生密鑰與刪除），改用共用的確認對話框。
-- **合約**：ERC-7739 防重放封裝（見第 7 節 TODO）。
-- **測試**：新功能（載入與空狀態、刪除聊天室、聊天邀請、配對頁、管理後台）的瀏覽器實測與端對端測試。
+- **區塊鏈智能代理**：配對頁在 App 內開啟的深連結（需要原生 App 的 universal link）。
+- **合約**：ERC-7739 防重放封裝已完成（合約、錢包、伺服器、升級流程、測試），**尚未部署**；部署方法見 `docs/erc7739-deploy.md`，建議先稽核 `KeyringValidator2.sol`。
+- **測試**：`npm test`（在 `app/`）已涵蓋聊天邀請、智能代理對話與訊息保留、2027-01 條款公告、配對規格測試向量、ERC-7739（鏈下計算與合約一致、伺服器驗證）；合約以 `forge test`（在 `contracts/`）測試；每個測試檔在暫存資料夾使用獨立的 `data/store.json`（`src/test/sandbox.ts`），不會動到開發資料。仍缺：畫面的瀏覽器實測、刪除聊天室（需模擬 DropHere）與主人合約裝置（需本機鏈）的自動化測試。
 
 ### 近期完成（2026-12）
 
@@ -52,6 +50,10 @@
 - 所有載入改用 skeleton 與載入動畫；沒有資料時顯示靜態插圖（`docs/design-system.md` 7.16）。
 - 刪除聊天室（C3）、聊天邀請與聯絡人（C2）、區塊鏈智能代理配對（C1，Borg 配對規格第 2 版）。
 - 修正主人身分憑證摘要的編碼錯誤（之前簽出的第 1 版憑證無法在鏈上登記）。
+- 2027-01 版條款生效前公告：App 頂端提示、一次性系統通知，條款與隱私權頁可預覽新版（`?v=2027-01`）。
+- 智能代理雙向對話：智能代理以 MCP `send_message`／`list_messages` 傳訊，會員在聊天的智能代理對話中回覆。
+- 主人合約多裝置：設定 › 區塊鏈智能代理可把帳號中其他裝置的 Passkey 加入或移除（至少保留一台）。
+- 會員端改用共用的確認對話框，不再使用 `window.confirm`／`window.prompt`。
 
 ## 區塊鏈與網路
 
@@ -265,7 +267,7 @@ CAFECA 身分是智能合約帳戶，簽章由使用者的 FIDO2 金鑰（Passke
 **建議一律呼叫 `account.isValidSignature(hash, signature)` 驗證，不要自行解析。** 原因有兩個：
 
 - 金鑰會新增、移除、輪替，只有合約知道目前哪些有效。
-- 上線前會加上 ERC-7739 包裝（見第 7 節），格式會改變，但 `isValidSignature` 的呼叫方式不變。
+- 身分會從第一代 KeyringValidator 換到 ERC-7739 的第二代（見 5.6 節），簽章格式不同，但 `isValidSignature` 的呼叫方式不變。
 
 以下規格給需要除錯、稽核，或在沒有 EVM 函式庫的環境實作的人。
 
@@ -347,6 +349,8 @@ WebAuthnSig    = (bytes   authenticatorData,
 
 #### 5.5 解析範例（viem）
 
+以下是第一代（`contracts.keyring`）的格式；第二代見 5.6 節。
+
 ```ts
 import { decodeAbiParameters, slice, type Hex } from "viem";
 
@@ -374,6 +378,22 @@ export function decodeCafecaSignature(signature: Hex) {
 
 錢包端的編碼實作見 [`app/src/lib/userop.ts`](app/src/lib/userop.ts)（`encode1271`、`encodeKeyringSignature`）與 [`app/src/lib/webauthn.ts`](app/src/lib/webauthn.ts)。合約端的驗證見 [`contracts/src/lib/WebAuthnLib.sol`](contracts/src/lib/WebAuthnLib.sol) 與 `KeyringValidator.isValidSignatureWithSender`。
 
+#### 5.6 第二代（ERC-7739）
+
+新身分與升級後的身分使用 `KeyringValidator2`。金鑰不直接簽 `hash`，而是簽綁定帳戶本身的 EIP-712 結構，同一把金鑰簽的東西不能挪到其他帳戶。
+
+```
+signature = keyring2 (20 bytes) ‖ abi.encode(Sig7739)
+Sig7739   = (bytes32 keyId, WebAuthnSig sig, bytes32 appDomainSeparator, bytes32 contents, string contentsDescription)
+```
+
+- `appDomainSeparator = 0`：PersonalSign。金鑰簽 `keccak256("\x19\x01" ‖ 帳戶 domainSeparator ‖ keccak256(abi.encode(keccak256("PersonalSign(bytes prefixed)"), hash)))`。
+- 其他：TypedDataSign（巢狀 EIP-712）。`hash` 必須等於 `keccak256("\x19\x01" ‖ appDomainSeparator ‖ contents)`。
+- 帳戶 domain：`name = "CafecaAccount"`、`version = "1"`、`chainId`、`verifyingContract = 帳戶`。
+- 裝置金鑰不能簽名稱以 `Permit` 開頭的結構（ERC-2612、Permit2），只有實體卡可以。
+
+詳細規則、部署與升級方式見 `docs/erc7739-deploy.md`。
+
 ### 6. 網站資訊（選填）
 
 在 `https://<你的網域>/.well-known/cafeca-site.json` 放上以下內容，並加上 `Access-Control-Allow-Origin: *`：
@@ -397,7 +417,7 @@ export function decodeCafecaSignature(signature: Hex) {
   - 敏感網站建議 QR 有效時間設短（例如 2 分鐘），在電腦畫面同時顯示登入裝置與位置，或者只提供 popup／redirect。
 - **AI 子錢包**是獨立地址，也能產生有效簽章。如果只接受本人登入，可以要求 `kyc_level ≥ 2`（AI 子錢包不會有實名等級）。
 - **登入簽章不能拿去做其他事**：登入畫面只會簽署錢包自己組出的 `SignIn` 結構。網站要簽其他內容必須走簽章通道，而通道會拒絕 `CAFECA Sign-In`、UserOperation 與以 CAFECA 合約為對象的結構，Permit 等授權也會顯示紅色警示。
-- **TODO：合約層的 ERC-7739 防重放封裝尚未實作。** 目前「登入簽章無法挪用到其他用途」是靠錢包端限制來保證，上線前會補上合約層保護。
+- **合約層的 ERC-7739 防重放封裝**：第二代 KeyringValidator 已完成，部署後新身分直接使用，既有身分在「安全」頁升級（`docs/erc7739-deploy.md`）。升級前的身分仍靠錢包端限制保證「登入簽章無法挪用到其他用途」。
 - **登入後的 session 由你的網站自行管理。** CAFECA 不發 access token，也無法替使用者撤銷你網站的 session；使用者在 CAFECA 的「安全 → 以 CAFECA 登入的網站」只看得到本機紀錄。
 
 ### 8. 簽章通道：登入後請使用者簽署

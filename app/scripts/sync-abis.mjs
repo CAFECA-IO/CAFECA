@@ -19,6 +19,8 @@ const names = {
   CafecaStable: "CafecaStable.sol/CafecaStable",
   CafecaBorgOwner: "CafecaBorgOwner.sol/CafecaBorgOwner",
   CafecaBorgOwnerFactory: "CafecaBorgOwner.sol/CafecaBorgOwnerFactory",
+  KeyringValidator2: "KeyringValidator2.sol/KeyringValidator2",
+  Erc7739Hasher: "Erc7739Lib.sol/Erc7739Hasher",
 };
 const ts = ["// 由 contracts/out 自動產生，請勿手動編輯", ""];
 for (const [k, v] of Object.entries(names)) {

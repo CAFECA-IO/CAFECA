@@ -23,6 +23,14 @@ export type Deployment = {
   legacyFactory?: Address;
   legacyAccountImpl?: Address;
   multisig?: Address;
+  /**
+   * ERC-7739 世代（docs/erc7739-deploy.md；npm run deploy -- --erc7739 增量部署）：
+   * 新身分由 factory3 建立（身分種類 v3），第一代身分可遷移到 keyring2。沒有時為 undefined，一切維持第一代。
+   */
+  keyring2?: Address;
+  recovery2?: Address;
+  factory3?: Address;
+  erc7739Hasher?: Address;
   entityFactory?: Address;
   paymaster: Address;
   /** 額度計價代幣（KeyringValidator、工廠的預設額度）；新部署＝CTWD */

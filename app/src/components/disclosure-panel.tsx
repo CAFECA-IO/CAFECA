@@ -4,11 +4,11 @@ import { EmptyState } from "./empty-state";
 import { ListSkeleton } from "./skeleton";
 import { useCallback, useEffect, useState } from "react";
 import { hashMessage } from "viem";
-import { DEPLOYMENT } from "@/lib/config";
+
 import { api, type LocalWallet } from "@/lib/client";
-import { encode1271 } from "@/lib/userop";
-import { signWithPasskey } from "@/lib/webauthn";
+
 import { Badge, Button, Panel, errMsg, useToast } from "./ui";
+import { sign1271 } from "@/lib/keyring";
 
 type Item = {
   id: string;
@@ -54,8 +54,8 @@ export function DisclosurePanel({ w }: { w: LocalWallet }) {
     if (!d.consentMessage) return;
     setBusy(d.id + decision);
     try {
-      const { keyId, sig } = await signWithPasskey(hashMessage(d.consentMessage[decision]), w.passkeys);
-      await api("/api/me/disclosures", { id: d.id, decision, signature: encode1271(DEPLOYMENT.keyring, keyId, sig) });
+      const { signature } = await sign1271(w, { hash: hashMessage(d.consentMessage[decision]) });
+      await api("/api/me/disclosures", { id: d.id, decision, signature });
       toast(decision === "approve" ? "已同意，CAFECA 審核後會提供" : "已拒絕提供", "ok");
       await load();
     } catch (e) {

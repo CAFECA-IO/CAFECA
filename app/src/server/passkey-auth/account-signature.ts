@@ -1,6 +1,8 @@
 import "server-only";
 import { getAddress, type Address, type Hex } from "viem";
-import { DEPLOYMENT } from "@/lib/config";
+import { CHAIN_ID, DEPLOYMENT } from "@/lib/config";
+import { decode7739, signedHashFor } from "@/lib/erc7739";
+import { keyringFor } from "../keyring-gen";
 import { decode1271, verifyWebAuthn } from "./webauthn-verify";
 import { getDirectoryKey } from "./key-directory";
 import { activeKeysOf, isKeyRevoked } from "./identities";
@@ -12,6 +14,8 @@ import { learnKey, syncKeyDirectory } from "./key-sync";
  * 1. 以鏈下金鑰目錄中的公鑰驗證 WebAuthn 斷言：區塊鏈異常時登入照常。
  * 2. 目錄還沒有這把金鑰（剛新增的裝置）時，才嘗試從鏈上補讀；鏈不可用則回報暫時無法驗證這把新金鑰。
  * 3. 每次驗證都在背景觸發目錄同步（最多每 30 秒一次），讓移除、恢復盡快反映。
+ * 4. 簽章格式依身分使用的 KeyringValidator：第一代直接簽 hash；keyring2（ERC-7739）簽重雜湊後的 hash。
+ *    已改用 keyring2 的身分不再接受第一代格式（與鏈上相同：第一代已封存）。
  */
 
 export type SignatureResult =
@@ -20,9 +24,23 @@ export type SignatureResult =
 
 export async function verifyAccountSignature(account: Address, hash: Hex, signature: Hex): Promise<SignatureResult> {
   void syncKeyDirectory();
-  const d = decode1271(signature);
+  if (!/^0x[0-9a-fA-F]{40,}$/.test(signature)) return { ok: false, reason: "malformed" };
+  const expected = await keyringFor(account);
+  if (getAddress(`0x${signature.slice(2, 42)}`) !== getAddress(expected)) return { ok: false, reason: "unsupported-validator" };
+  let challengeHash: Hex = hash;
+  let d: { keyId: Hex; sig: Parameters<typeof verifyWebAuthn>[1] } | null;
+  if (DEPLOYMENT.keyring2 && getAddress(expected) === getAddress(DEPLOYMENT.keyring2)) {
+    const x = decode7739(signature);
+    if (!x) return { ok: false, reason: "malformed" };
+    const signed = signedHashFor(account, CHAIN_ID, hash, x);
+    // CAFECA 自己的訊息不會是 Permit 類授權
+    if (!signed || signed.isPermit) return { ok: false, reason: "invalid" };
+    challengeHash = signed.hash;
+    d = x;
+  } else {
+    d = decode1271(signature);
+  }
   if (!d) return { ok: false, reason: "malformed" };
-  if (!DEPLOYMENT.keyring || getAddress(d.validator) !== getAddress(DEPLOYMENT.keyring)) return { ok: false, reason: "unsupported-validator" };
 
   // 資料庫已移除的金鑰：即使鏈上還沒同步也拒絕
   if (await isKeyRevoked(account, d.keyId)) return { ok: false, reason: "unknown-key" };
@@ -40,7 +58,7 @@ export async function verifyAccountSignature(account: Address, hash: Hex, signat
     source = "chain";
     if (!key) return { ok: false, reason: "unknown-key" };
   }
-  const challenge = Buffer.from(hash.slice(2), "hex");
+  const challenge = Buffer.from(challengeHash.slice(2), "hex");
   if (!verifyWebAuthn(challenge, d.sig, key.rpIdHash as Hex, key.qx as Hex, key.qy as Hex)) return { ok: false, reason: "invalid" };
   return { ok: true, keyId: d.keyId, source };
 }

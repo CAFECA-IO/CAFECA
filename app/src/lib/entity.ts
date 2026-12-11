@@ -2,8 +2,9 @@ import { concat, encodeAbiParameters, encodeFunctionData, keccak256, toHex, type
 import { CHAIN_ID, DEPLOYMENT } from "./config";
 import { entityAccountFactoryAbi, memberValidatorAbi } from "./contracts/abis";
 import { publicClient, submitOp, type LocalWallet } from "./client";
-import { encode1271, execCall } from "./userop";
-import { signWithPasskey } from "./webauthn";
+import { execCall } from "./userop";
+
+import { sign1271 } from "./keyring";
 
 /**
  * 法人帳戶（規格 §16.4）的錢包端：成員以自己的 Passkey 代法人簽署。
@@ -30,8 +31,8 @@ function memberSig(member: Address, sig1271: Hex): Hex {
 
 /** 以成員身分代法人簽一個雜湊，回傳 MemberValidator 的簽章資料（不含 validator 前綴） */
 export async function signAsMember(w: LocalWallet, entity: Address, hash: Hex): Promise<Hex> {
-  const { keyId, sig } = await signWithPasskey(entityHash(entity, hash), w.passkeys);
-  return memberSig(w.address, encode1271(DEPLOYMENT.keyring, keyId, sig));
+  const { signature } = await sign1271(w, { hash: entityHash(entity, hash) });
+  return memberSig(w.address, signature);
 }
 
 /** 法人的 ERC-1271 簽章（例如 Sign in with CAFECA「以公司身分」）：MemberValidator(20) ‖ MemberSig */

@@ -1,5 +1,6 @@
 import { encodeAbiParameters, keccak256, toHex, zeroHash, type Hex } from "viem";
-import { DEPLOYMENT } from "@/lib/config";
+import { keyringFor } from "@/server/keyring-gen";
+
 import { keyringValidatorAbi } from "@/lib/contracts/abis";
 import { publicClient, signerOf } from "@/server/chain";
 import { env } from "@/server/env";
@@ -22,7 +23,7 @@ export const POST = handle(async (req: Request) => {
   if (level < 2) throw new HttpError(403, "需先完成實名驗證才能取得實體卡");
   const replaces = replacesKeyId ?? zeroHash;
   if (replaces !== zeroHash) {
-    const k = await publicClient.readContract({ address: DEPLOYMENT.keyring, abi: keyringValidatorAbi, functionName: "getKey", args: [me, replaces] });
+    const k = await publicClient.readContract({ address: await keyringFor(me), abi: keyringValidatorAbi, functionName: "getKey", args: [me, replaces] });
     if (k.keyClass !== 2) throw new HttpError(400, "要汰換的不是這個身分的卡片");
   }
   const order = (await settleOrders(me)).find((o) => !o.used);
@@ -30,7 +31,7 @@ export const POST = handle(async (req: Request) => {
 
   const serialHash = keccak256(toHex(crypto.getRandomValues(new Uint8Array(32))));
   const digest = await publicClient.readContract({
-    address: DEPLOYMENT.keyring,
+    address: await keyringFor(me),
     abi: keyringValidatorAbi,
     functionName: "cardAttestationDigest",
     args: [me, qx, qy, rpIdHash, serialHash, replaces],

@@ -1,24 +1,15 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { hashMessage, type Hex } from "viem";
-import { DEPLOYMENT } from "@/lib/config";
-import { encode1271 } from "@/lib/userop";
-import { signWithPasskey } from "@/lib/webauthn";
-import {
-  guardTypedData,
-  open,
-  seal,
-  validateRequest,
-  type Box,
-  type ChannelRequest,
-  type ChannelResponse,
-} from "@/lib/channel";
+import { hashMessage, hashTypedData, type Hex, type TypedDataDefinition } from "viem";
+
+import { guardTypedData, open, seal, validateRequest, type Box, type ChannelRequest, type ChannelResponse } from "@/lib/channel";
 import { channelKey, getChannel, guardContext, markSeen, type ChannelRecord } from "@/lib/channel-store";
 import { PasskeyIcon, AlertIcon, CheckIcon, XIcon } from "./icons";
 import { useNow } from "./signin-approve";
 import { useWallet } from "./wallet-provider";
 import { Badge, Button, Notice, Spinner, cx, errMsg, short } from "./ui";
+import { sign1271 } from "@/lib/keyring";
 
 type Analysis = { hash?: Hex; warnings: string[]; blocked?: string };
 type State =
@@ -111,8 +102,11 @@ export function ChannelApprove({ channelId, requestId }: { channelId: string; re
     setErr(null);
     try {
       if (req.method === "send_calls" || !a.hash) throw new Error("CAFECA 已不提供鏈上交易與轉帳");
-      const { keyId, sig } = await signWithPasskey(a.hash, w.passkeys);
-      const res: ChannelResponse = { v: 1, id: req.id, result: { signature: encode1271(DEPLOYMENT.keyring, keyId, sig) } };
+      // ERC-7739：signTypedData 走巢狀 EIP-712（要與審查時的 hash 相同），signMessage 走 PersonalSign
+      const typed = req.method === "sign_typed_data" ? (req.params.typedData as unknown as TypedDataDefinition) : undefined;
+      if (typed && hashTypedData(typed) !== a.hash) throw new Error("簽署內容與審查時不同");
+      const { signature } = await sign1271(w, typed ? { typed } : { hash: a.hash });
+      const res: ChannelResponse = { v: 1, id: req.id, result: { signature } };
       markSeen(w.address, rec!.id, req.id);
       await respond(res, key);
       setSt({ phase: "done", ok: true, text: "已簽署" });

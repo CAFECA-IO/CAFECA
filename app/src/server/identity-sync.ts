@@ -39,7 +39,11 @@ async function run(): Promise<SyncResult> {
   const head = await syncIndex({ force: true }).catch(() => indexedHead() ?? from - 1);
   const processed: SyncResult["processed"] = [];
   let done = from - 1;
-  const logs = (await queryEvents({ names: ["RecoveryExecuted"], contract: DEPLOYMENT.recovery, afterBlock: from - 1, limit: 10_000 })).filter((l) => l.b <= head).sort((a, b) => a.b - b.b || a.li - b.li);
+  const recs = [DEPLOYMENT.recovery, ...(DEPLOYMENT.recovery2 ? [DEPLOYMENT.recovery2] : [])];
+  const logs = (await Promise.all(recs.map((c) => queryEvents({ names: ["RecoveryExecuted"], contract: c, afterBlock: from - 1, limit: 10_000 }))))
+    .flat()
+    .filter((l) => l.b <= head)
+    .sort((a, b) => a.b - b.b || a.li - b.li);
   for (const l of logs) {
     const account = getAddress(String(l.a.account));
     const block = l.b;

@@ -57,11 +57,45 @@ export function termsMessage(account: Address, version: string, hash: string) {
   return ["CAFECA 服務條款與隱私權告知", `版本：${version}`, `內容雜湊：${hash}`, `帳戶：${account}`, "我已閱讀並同意"].join("\n");
 }
 
+/** 已排定、尚未生效的新版：版本、生效時間與重點摘要（content/terms/<版本>/summary.md，不列入內容雜湊） */
+export async function upcomingInfo(now = Date.now()) {
+  const u = upcomingTerms(now);
+  if (!u) return null;
+  const summary = await fs.readFile(path.join(dir(u.version), "summary.md"), "utf8").catch(() => "");
+  return { version: u.version, effectiveAt: u.from, summary: summary.split("\n").map((l) => l.replace(/^- /, "").trim()).filter(Boolean) };
+}
+
 export async function termsStatus(me: Address) {
   const d = await termsDocs();
-  const list = (await read()).termsConsents?.[me.toLowerCase()] ?? [];
+  const s = await read();
+  const list = s.termsConsents?.[me.toLowerCase()] ?? [];
   const cur = list.find((c) => c.version === d.version && c.hash === d.hash);
-  return { version: d.version, hash: d.hash, draft: d.draft, accepted: !!cur, acceptedAt: cur?.at ?? null, message: termsMessage(me, d.version, d.hash), history: list.map((c) => ({ version: c.version, at: c.at })) };
+  const upcoming = await upcomingInfo();
+  // 生效前公告：每位會員對每個新版收到一次系統通知（小鈴鐺；有登記 Email 時另寄）
+  if (upcoming && !s.termsNotices?.[me.toLowerCase()]?.includes(upcoming.version)) {
+    await update((st) => {
+      st.termsNotices ??= {};
+      st.termsNotices[me.toLowerCase()] = [...(st.termsNotices[me.toLowerCase()] ?? []), upcoming.version];
+    });
+    const day = new Date(upcoming.effectiveAt).toLocaleDateString("zh-TW", { timeZone: "Asia/Taipei", year: "numeric", month: "long", day: "numeric" });
+    const { notify } = await import("./email");
+    await notify(
+      me,
+      "CAFECA 服務條款與隱私權告知將於" + day + "更新",
+      `新版（${upcoming.version}）將於 ${day} 生效，生效後請以 Passkey 重新同意。主要變更：\n${upcoming.summary.map((x) => `・${x}`).join("\n")}`,
+      { url: `/terms?v=${upcoming.version}`, importance: "important" },
+    ).catch(() => undefined);
+  }
+  return {
+    version: d.version,
+    hash: d.hash,
+    draft: d.draft,
+    accepted: !!cur,
+    acceptedAt: cur?.at ?? null,
+    message: termsMessage(me, d.version, d.hash),
+    history: list.map((c) => ({ version: c.version, at: c.at })),
+    upcoming,
+  };
 }
 
 export async function acceptTerms(me: Address, version: string, signature: Hex) {

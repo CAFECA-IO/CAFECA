@@ -1,9 +1,9 @@
-import { CHAIN_ID, DEPLOYMENT } from "./config";
+import { CHAIN_ID } from "./config";
 import { api, type LocalWallet } from "./client";
-import { encode1271 } from "./userop";
-import { signWithPasskey } from "./webauthn";
+
 import { recordSignIn } from "./signin-history";
-import { claimsString, signInHash, type SignInMessage, type SignInResponse } from "./signin";
+import { claimsString, signInTypedData, type SignInMessage, type SignInResponse } from "./signin";
+import { sign1271 } from "./keyring";
 
 /**
  * 啟用聊天：以 Passkey 簽署綁定 DropHere 網域的 Sign in with CAFECA 訊息，
@@ -21,14 +21,14 @@ export async function linkDropHere(w: LocalWallet, handle: string | null) {
     claims: claimsString(handle ? ["handle"] : []),
     channel: "",
   };
-  const { keyId, sig } = await signWithPasskey(signInHash(w.address, CHAIN_ID, message), w.passkeys);
+  const { signature } = await sign1271(w, { typed: signInTypedData(w.address, CHAIN_ID, message) });
   const res: SignInResponse = {
     v: 1,
     type: "cafeca:auth",
     account: w.address,
     chainId: CHAIN_ID,
     message,
-    signature: encode1271(DEPLOYMENT.keyring, keyId, sig),
+    signature,
     claims: handle ? { handle } : {},
   };
   await api("/api/drophere/link/complete", res);

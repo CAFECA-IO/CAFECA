@@ -20,9 +20,9 @@ export function predictAccount(factory: Address, accountImpl: Address, qx: Hex, 
   return getAddress(getContractAddress({ opcode: "CREATE2", from: factory, salt: rootKeyIdOf(qx, qy), bytecode }));
 }
 
-export function identityIdFor(kind: "v2" | "legacy", qx: Hex, qy: Hex): Address | null {
-  const f = kind === "v2" ? DEPLOYMENT.factory : DEPLOYMENT.legacyFactory;
-  const impl = kind === "v2" ? DEPLOYMENT.accountImpl : DEPLOYMENT.legacyAccountImpl;
+export function identityIdFor(kind: "v2" | "legacy" | "v3", qx: Hex, qy: Hex): Address | null {
+  const f = kind === "v2" ? DEPLOYMENT.factory : kind === "v3" ? DEPLOYMENT.factory3 : DEPLOYMENT.legacyFactory;
+  const impl = kind === "legacy" ? DEPLOYMENT.legacyAccountImpl : DEPLOYMENT.accountImpl;
   return f && impl ? predictAccount(f, impl, qx, qy) : null;
 }
 
@@ -50,7 +50,7 @@ export async function identitiesOfKey(keyId: Hex, qx?: Hex, qy?: Hex): Promise<A
 
 /** 登記身分與根金鑰（冪等）；呼叫端必須已驗證使用者持有這把金鑰 */
 export async function registerIdentity(p: {
-  kind: "v2" | "legacy";
+  kind: "v2" | "legacy" | "v3";
   qx: Hex;
   qy: Hex;
   rpIdHash: Hex;
@@ -84,10 +84,11 @@ export async function upsertKeyFromChain(account: Address, keyId: Hex, k: { qx: 
     if (!s.identities[id]) {
       const isRootV2 = identityIdFor("v2", k.qx, k.qy)?.toLowerCase() === id;
       const isRootLegacy = identityIdFor("legacy", k.qx, k.qy)?.toLowerCase() === id;
+      const isRootV3 = identityIdFor("v3", k.qx, k.qy)?.toLowerCase() === id;
       s.identities[id] = {
         id: getAddress(account),
-        rootKeyId: isRootV2 || isRootLegacy ? keyId.toLowerCase() : "",
-        factoryKind: isRootLegacy ? "legacy" : "v2",
+        rootKeyId: isRootV2 || isRootLegacy || isRootV3 ? keyId.toLowerCase() : "",
+        factoryKind: isRootLegacy ? "legacy" : isRootV3 ? "v3" : "v2",
         createdAt: Date.now(),
         source: "chain",
       };

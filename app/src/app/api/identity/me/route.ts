@@ -13,7 +13,7 @@ export const GET = handle(async () => {
   // 鏈上同步的金鑰目錄＝錢包合約目前的狀態（不直接讀鏈，區塊鏈異常時也能回應）
   const onChain = Object.fromEntries(Object.keys(await keysOfAccount(me)).map((k) => [k.toLowerCase(), true]));
   const root = id?.rootKeyId ? keys[id.rootKeyId] : undefined;
-  const factory = id?.factoryKind === "legacy" ? DEPLOYMENT.legacyFactory : DEPLOYMENT.factory;
+  const factory = id?.factoryKind === "legacy" ? DEPLOYMENT.legacyFactory : id?.factoryKind === "v3" ? DEPLOYMENT.factory3 : DEPLOYMENT.factory;
   return Response.json(
     {
       address: me,

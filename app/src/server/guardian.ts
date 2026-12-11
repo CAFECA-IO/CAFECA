@@ -3,8 +3,10 @@ import { encodeAbiParameters, keccak256, type Address, type Hex } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
 import { DEPLOYMENT } from "@/lib/config";
 import { recoveryValidatorAbi } from "@/lib/contracts/abis";
-import { publicClient, signerOf } from "./chain";
+import { operatorTx, publicClient, signerOf } from "./chain";
 import { env } from "./env";
+import { keyringValidator2Abi } from "@/lib/contracts/abis";
+import { recoveryFor } from "./keyring-gen";
 
 /**
  * 平台備援金鑰（測試網模擬 HSM）
@@ -30,14 +32,15 @@ export function guardianSigner(account: Address, generation = 0) {
 
 /** 平台根金鑰（離線）授權：把這把備援金鑰安裝到帳戶 */
 export async function authorizeGuardian(account: Address, guardian: Address) {
+  const recovery = await recoveryFor(account);
   const st = await publicClient.readContract({
-    address: DEPLOYMENT.recovery,
+    address: recovery,
     abi: recoveryValidatorAbi,
     functionName: "state",
     args: [account],
   });
   const digest = await publicClient.readContract({
-    address: DEPLOYMENT.recovery,
+    address: recovery,
     abi: recoveryValidatorAbi,
     functionName: "guardianDigest",
     args: [account, guardian, st[3]],
@@ -47,9 +50,29 @@ export async function authorizeGuardian(account: Address, guardian: Address) {
 
 export async function currentGuardian(account: Address): Promise<Address> {
   return publicClient.readContract({
-    address: DEPLOYMENT.recovery,
+    address: await recoveryFor(account),
     abi: recoveryValidatorAbi,
     functionName: "guardianOf",
     args: [account],
   });
+}
+
+/**
+ * ERC-7739 遷移：第一代已封存後，撤銷第一代 RecoveryValidator 的備援金鑰（平台根金鑰授權 rotateGuardian → 0），
+ * 避免舊的恢復流程把裝置金鑰加回第一代。備援金鑰之後改裝在第二代（/api/kyc/guardian）。
+ * 第一代沒有備援金鑰、或尚未封存時不做任何事。
+ */
+export async function revokeLegacyGuardian(account: Address): Promise<Hex | null> {
+  if (!DEPLOYMENT.keyring2) return null;
+  const sealedOk = await publicClient.readContract({ address: DEPLOYMENT.keyring2, abi: keyringValidator2Abi, functionName: "legacySealed", args: [account] });
+  const inited = await publicClient.readContract({ address: DEPLOYMENT.keyring2, abi: keyringValidator2Abi, functionName: "accountState", args: [account] });
+  if (!sealedOk || !inited[2]) return null;
+  const old = await publicClient.readContract({ address: DEPLOYMENT.recovery, abi: recoveryValidatorAbi, functionName: "guardianOf", args: [account] });
+  if (old === "0x0000000000000000000000000000000000000000") return null;
+  const st = await publicClient.readContract({ address: DEPLOYMENT.recovery, abi: recoveryValidatorAbi, functionName: "state", args: [account] });
+  const zero = "0x0000000000000000000000000000000000000000" as Address;
+  const digest = await publicClient.readContract({ address: DEPLOYMENT.recovery, abi: recoveryValidatorAbi, functionName: "guardianDigest", args: [account, zero, st[3]] });
+  const sig = await signerOf(env.guardianRootKey()).sign({ hash: digest });
+  const rc = await operatorTx({ address: DEPLOYMENT.recovery, abi: recoveryValidatorAbi, functionName: "rotateGuardian", args: [account, zero, sig] } as never);
+  return rc.transactionHash;
 }

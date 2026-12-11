@@ -10,8 +10,7 @@ export default function AgentDocsPage() {
       <header>
         <h1 className="text-2xl font-bold">CAFECA 智能代理開發文件</h1>
         <p className="mt-2 text-ink-2">
-          以 MCP（Model Context Protocol）讓你的智能代理聯絡同意的 CAFECA 用戶。第一期提供連結頁、連結名單與通知；對話、資料請求與簽章請求會在後續開放。
-        </p>
+          以 MCP（Model Context Protocol）讓你的智能代理聯絡同意的 CAFECA 用戶。目前提供連結頁、連結名單、通知與「對話」（第二期，已公告）；資料請求與簽章請求會在後續開放。</p>
       </header>
 
       <Section title="原則">
@@ -60,7 +59,16 @@ export default function AgentDocsPage() {
             連結你的用戶：<Code>user_id</Code>、<Code>status</Code>、<Code>permissions</Code>、<Code>handle</Code>（用戶同意時）、<Code>ref</Code>、到期時間。可用 <Code>updated_since</Code> 增量同步，<Code>status: &quot;all&quot;</Code> 也列出已撤銷與過期的連結。
           </Tool>
           <Tool name="notify_user">
-            傳送通知到用戶的 CAFECA 收件匣：<Code>user_id</Code>、<Code>title</Code>（60 字）、<Code>body</Code>（500 字）、<Code>url</Code>（https，選填）、<Code>importance</Code>（normal 或 important）。important 且用戶有開啟時，CAFECA 另外轉寄到用戶的 Email。
+            傳送通知到用戶的 CAFECA 聊天（與一般用戶分開的「智能代理」區）：<Code>user_id</Code>、<Code>title</Code>（60 字）、<Code>body</Code>（500 字）、<Code>url</Code>（https，選填）、<Code>importance</Code>（normal 或 important）。important 且用戶有開啟時，CAFECA 另外轉寄到用戶的 Email。
+          </Tool>
+          <Tool name="invite_chat">
+            邀請已連結、但還沒授權「對話」的用戶開啟對話（需要你在登記時申請「對話」）：<Code>user_id</Code>、<Code>reason</Code>（100 字）。用戶在聊天頁的「邀請」區同意後才能對話；拒絕不會通知你，邀請 30 天到期，同一位用戶 7 天內不能重複邀請。
+          </Tool>
+          <Tool name="send_message">
+            在用戶授權「對話」後傳送對話訊息：<Code>user_id</Code>、<Code>text</Code>（2,000 字）。訊息標示 AI 與負責公司，用戶可以回覆。
+          </Tool>
+          <Tool name="list_messages">
+            讀取用戶傳給你的回覆：<Code>since</Code>（上次的 <Code>next_seq</Code>）、<Code>user_id</Code>（選填）、<Code>limit</Code>。回傳 <Code>messages</Code>、<Code>next_seq</Code>、<Code>has_more</Code>；建議每 10–30 秒輪詢一次。
           </Tool>
         </dl>
       </Section>
@@ -68,6 +76,7 @@ export default function AgentDocsPage() {
       <Section title="配額">
         <ul className="list-disc space-y-1 pl-5">
           <li>通知：同一位用戶每小時 2 則、每日 5 則；每個智能代理每日 10,000 則（可申請提高）。</li>
+          <li>對話：同一位用戶每小時 30 則、每日 200 則；用戶每小時最多回覆同一個智能代理 60 則。對話與通知保存 180 天。</li>
           <li>所有 MCP 呼叫：每個智能代理每分鐘 120 次，超過回應 HTTP 429 與 Retry-After。</li>
           <li>工具層級的配額不足時，工具結果 <Code>isError: true</Code>，並帶 <Code>retry_after_seconds</Code>。</li>
         </ul>

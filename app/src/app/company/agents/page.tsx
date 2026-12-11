@@ -1,5 +1,6 @@
 "use client";
 
+import { useConfirm } from "@/components/admin-ui";
 import { CardSkeleton } from "@/components/skeleton";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
@@ -37,6 +38,7 @@ export default function CompanyAgentsPage() {
 function Body() {
   const entity = useSearchParams().get("entity") ?? "";
   const toast = useToast();
+  const confirm = useConfirm();
   const [data, setData] = useState<{ usable: boolean; agents: Agent[] } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [secret, setSecret] = useState<{ agent: string; secret: string } | null>(null);
@@ -61,14 +63,14 @@ function Body() {
   const act = async (a: Agent, what: "rotate" | "toggle" | "delete") => {
     try {
       if (what === "rotate") {
-        if (!window.confirm("重新產生 client secret？舊的立即失效，使用中的智能代理需要更新設定。")) return;
+        if ((await confirm({ title: `重新產生「${a.name}」的 client secret？`, body: "舊的立即失效，使用中的智能代理需要更新設定。新的只會顯示一次。", confirmLabel: "重新產生", tone: "danger" })) === false) return;
         const r = await api<{ clientSecret: string }>(`/api/company/agents/${a.id}`, { action: "rotate-secret" });
         setSecret({ agent: a.name, secret: r.clientSecret });
       } else if (what === "toggle") {
         await api(`/api/company/agents/${a.id}`, { status: a.status === "active" ? "disabled" : "active" }, "PATCH");
         toast(a.status === "active" ? "已停用" : "已啟用", "ok");
       } else {
-        if (!window.confirm(`刪除「${a.name}」？所有用戶的授權會失效，無法復原。`)) return;
+        if ((await confirm({ title: `刪除「${a.name}」？`, body: "所有用戶的授權會失效，通知與對話紀錄不再顯示，無法復原。", confirmLabel: "刪除智能代理", tone: "danger", requireText: a.name })) === false) return;
         await api(`/api/company/agents/${a.id}`, undefined, "DELETE");
         toast("已刪除", "ok");
       }

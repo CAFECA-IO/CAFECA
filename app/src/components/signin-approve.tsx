@@ -2,29 +2,20 @@
 
 import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import type { Address, Hex } from "viem";
-import { CHAIN_ID, DEPLOYMENT } from "@/lib/config";
+import { CHAIN_ID } from "@/lib/config";
 import { api } from "@/lib/client";
-import { encode1271 } from "@/lib/userop";
+
 import { entity1271 } from "@/lib/entity";
-import { signWithPasskey } from "@/lib/webauthn";
+
 import { findSignIn, recordSignIn, subscribeSignIns } from "@/lib/signin-history";
 import { newChannel, storeChannel } from "@/lib/channel-store";
 import { CREDENTIAL_CLAIMS, DOC_TYPE_LABEL, type CredentialClaim, type DocType, type KycCredential } from "@/lib/kyc-credential";
-import {
-  channelString,
-  claimsString,
-  encodePayload,
-  signInHash,
-  type Claim,
-  type SignInError,
-  type SignInMessage,
-  type SignInRequest,
-  type SignInResponse,
-} from "@/lib/signin";
+import { channelString, claimsString, encodePayload, signInHash, signInTypedData, type Claim, type SignInError, type SignInMessage, type SignInRequest, type SignInResponse } from "@/lib/signin";
 import { CafecaTile } from "./cafeca-logo";
 import { PasskeyIcon, CheckIcon, XIcon } from "./icons";
 import { useWallet } from "./wallet-provider";
 import { Badge, Button, Notice, Switch, cx, errMsg, short } from "./ui";
+import { sign1271 } from "@/lib/keyring";
 
 type SiteMeta = { name?: string; icon?: string };
 
@@ -232,8 +223,8 @@ export function SignInApprove({ request }: { request: SignInRequest }) {
       if (asEntity) {
         signature = await entity1271(w, subject, hash);
       } else {
-        const { keyId, sig } = await signWithPasskey(hash, w.passkeys);
-        signature = encode1271(DEPLOYMENT.keyring, keyId, sig);
+        // ERC-7739：keyring2 的身分以巢狀 EIP-712 簽 SignIn（網站仍以 isValidSignature(hash) 驗證）
+        signature = (await sign1271(w, { typed: signInTypedData(subject, CHAIN_ID, message) })).signature;
       }
       const res: SignInResponse = {
         v: 1,

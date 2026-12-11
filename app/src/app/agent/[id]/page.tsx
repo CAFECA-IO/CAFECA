@@ -1,5 +1,6 @@
 "use client";
 
+import { useConfirm } from "@/components/admin-ui";
 import { CardSkeleton } from "@/components/skeleton";
 import Link from "next/link";
 import { useParams, useSearchParams } from "next/navigation";
@@ -35,6 +36,7 @@ function ConnectBody() {
   const { id } = useParams<{ id: string }>();
   const ref = useSearchParams().get("ref") ?? undefined;
   const toast = useToast();
+  const confirm = useConfirm();
   const [info, setInfo] = useState<Info | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [scopes, setScopes] = useState<string[]>([]);
@@ -79,7 +81,7 @@ function ConnectBody() {
     }
   };
   const block = async () => {
-    if (!window.confirm(`封鎖「${agent.name}」？封鎖後它無法再通知你，也無法再請你連結。可以在「設定 → 智能代理」解除。`)) return;
+    if ((await confirm({ title: `封鎖「${agent.name}」？`, body: "封鎖後它無法再通知你，也無法再請你連結。可以在「設定 → 智能代理」解除。", confirmLabel: "封鎖", tone: "danger" })) === false) return;
     setBusy("block");
     try {
       await api(`/api/agents/connections/${agent.id}`, { action: "block" });

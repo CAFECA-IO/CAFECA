@@ -1,15 +1,16 @@
 "use client";
 
 import { encodeFunctionData, keccak256, toHex, type Address, type Hex } from "viem";
-import { DEPLOYMENT } from "./config";
+
 import { keyringValidatorAbi } from "./contracts/abis";
 import { approveKeyChange, identityMe, publicClient, smartSigner, submitOp, type CardConfirm, type LocalWallet } from "./client";
 import { execCall } from "./userop";
+import { keyringOf } from "./keyring";
 
 /** 以權限矩陣自動選擇簽署方式並送出主帳戶 UserOp */
 export async function runOp(wallet: LocalWallet, callData: Hex, confirmOnCard: CardConfirm) {
   const { signer, needs } = await smartSigner(wallet.address, callData, wallet.passkeys, confirmOnCard);
-  const res = await submitOp({ sender: wallet.address, validator: DEPLOYMENT.keyring, callData, signer });
+  const res = await submitOp({ sender: wallet.address, validator: await keyringOf(wallet.address), callData, signer });
   return { ...res, needs };
 }
 
@@ -62,21 +63,21 @@ export async function removeDeviceKey(
 /** 把資料庫已有的裝置金鑰同步到錢包合約（鏈上已有就略過） */
 export async function syncAddKey(wallet: LocalWallet, key: { keyId: Hex; qx: Hex; qy: Hex; rpIdHash: Hex }, confirmOnCard: CardConfirm): Promise<Hex | undefined> {
   if (await keyOnChain(wallet.address, key.keyId)) return undefined;
-  const call = execCall(DEPLOYMENT.keyring, encodeFunctionData({ abi: keyringValidatorAbi, functionName: "addDailyKey", args: [key.qx, key.qy, key.rpIdHash] }));
+  const call = execCall(await keyringOf(wallet.address), encodeFunctionData({ abi: keyringValidatorAbi, functionName: "addDailyKey", args: [key.qx, key.qy, key.rpIdHash] }));
   return (await runOp(wallet, call, confirmOnCard)).txHash;
 }
 
 /** 把資料庫已移除的裝置金鑰從錢包合約移除（鏈上已沒有就略過） */
 export async function syncRemoveKey(wallet: LocalWallet, keyId: Hex, confirmOnCard: CardConfirm): Promise<Hex | undefined> {
   if (!(await keyOnChain(wallet.address, keyId))) return undefined;
-  const call = execCall(DEPLOYMENT.keyring, encodeFunctionData({ abi: keyringValidatorAbi, functionName: "removeKey", args: [keyId] }));
+  const call = execCall(await keyringOf(wallet.address), encodeFunctionData({ abi: keyringValidatorAbi, functionName: "removeKey", args: [keyId] }));
   return (await runOp(wallet, call, confirmOnCard)).txHash;
 }
 
 async function keyOnChain(account: Address, keyId: Hex): Promise<boolean> {
   const code = await publicClient.getCode({ address: account });
   if (!code || code === "0x") return false;
-  const k = await publicClient.readContract({ address: DEPLOYMENT.keyring, abi: keyringValidatorAbi, functionName: "getKey", args: [account, keyId] });
+  const k = await publicClient.readContract({ address: await keyringOf(account), abi: keyringValidatorAbi, functionName: "getKey", args: [account, keyId] });
   return k.keyClass !== 0;
 }
 
@@ -117,7 +118,7 @@ export function removeSchedule(hash: Hex) {
 
 export async function scheduledReadyAt(account: Address, hash: Hex): Promise<number> {
   return publicClient.readContract({
-    address: DEPLOYMENT.keyring,
+    address: await keyringOf(account),
     abi: keyringValidatorAbi,
     functionName: "scheduledAt",
     args: [hash, account],

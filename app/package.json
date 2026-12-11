@@ -23,7 +23,7 @@
     "cutover": "tsx --conditions react-server scripts/signer-cutover.mts",
     "multisig": "tsx scripts/multisig.mts",
     "hsm": "tsx --conditions react-server scripts/hsm.mts",
-    "test": "tsx --test \"src/**/*.test.ts\"",
+    "test": "tsx --conditions react-server --test \"src/**/*.test.ts\"",
     "probe": "node scripts/probe.mjs",
     "legacy:replay": "tsx scripts/legacy-replay.mts",
     "token:mint": "tsx scripts/token-mint.mts",

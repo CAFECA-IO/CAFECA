@@ -4,6 +4,7 @@ import { DEPLOYMENT, TWDC_DECIMALS } from "@/lib/config";
 import { keyringValidatorAbi } from "@/lib/contracts/abis";
 import { operatorTx, publicClient } from "./chain";
 import { queryEvents, syncIndex } from "./indexer";
+import { keyringFor } from "./keyring-gen";
 
 /**
  * 交易額度管理（KeyringValidator v2）：只有 limitAdmin 能調升或調降，使用者不能自行修改。
@@ -19,10 +20,11 @@ export async function limitAdmin(): Promise<Address | null> {
 }
 
 export async function limitsOf(account: Address) {
+  const kr = await keyringFor(account);
   const [lim, sp, st] = await Promise.all([
-    publicClient.readContract({ address: DEPLOYMENT.keyring, abi: keyringValidatorAbi, functionName: "limits", args: [DEPLOYMENT.twdc, account] }),
-    publicClient.readContract({ address: DEPLOYMENT.keyring, abi: keyringValidatorAbi, functionName: "spent", args: [DEPLOYMENT.twdc, account] }),
-    publicClient.readContract({ address: DEPLOYMENT.keyring, abi: keyringValidatorAbi, functionName: "accountState", args: [account] }),
+    publicClient.readContract({ address: kr, abi: keyringValidatorAbi, functionName: "limits", args: [DEPLOYMENT.twdc, account] }),
+    publicClient.readContract({ address: kr, abi: keyringValidatorAbi, functionName: "spent", args: [DEPLOYMENT.twdc, account] }),
+    publicClient.readContract({ address: kr, abi: keyringValidatorAbi, functionName: "accountState", args: [account] }),
   ]);
   const now = Number((await publicClient.getBlock()).timestamp);
   const inWindow = now - Number(sp[1]) < 24 * 3600;
@@ -36,7 +38,8 @@ export async function limitsOf(account: Address) {
 
 export async function limitHistory(account: Address) {
   // 伺服器事件索引（P0-d），不再每次從部署區塊掃描
-  const logs = await queryEvents({ names: ["LimitsSetByAdmin"], contract: DEPLOYMENT.keyring, where: { account } });
+  const krs = [DEPLOYMENT.keyring, ...(DEPLOYMENT.keyring2 ? [DEPLOYMENT.keyring2] : [])];
+  const logs = (await Promise.all(krs.map((c) => queryEvents({ names: ["LimitsSetByAdmin"], contract: c, where: { account } })))).flat().sort((a, b) => b.b - a.b || b.li - a.li);
   return logs.map((l) => ({
     block: l.b,
     tx: l.tx,
@@ -50,7 +53,7 @@ export async function limitHistory(account: Address) {
 export async function setLimitsFor(account: Address, perTx: string, daily: string, reason: number): Promise<Hex> {
   const p = parseUnits(perTx, TWDC_DECIMALS);
   const d = parseUnits(daily, TWDC_DECIMALS);
-  const rc = await operatorTx({ address: DEPLOYMENT.keyring, abi: keyringValidatorAbi, functionName: "setLimitsFor", args: [account, DEPLOYMENT.twdc, p, d, reason] } as never);
+  const rc = await operatorTx({ address: await keyringFor(account), abi: keyringValidatorAbi, functionName: "setLimitsFor", args: [account, DEPLOYMENT.twdc, p, d, reason] } as never);
   await syncIndex({ force: true }).catch(() => undefined); // 讓紀錄立刻出現
   return rc.transactionHash;
 }
