@@ -7,7 +7,7 @@ import { keyringValidatorAbi, recoveryValidatorAbi } from "@/lib/contracts/abis"
 import { api } from "@/lib/client";
 import { runOp } from "@/lib/actions";
 import { forgetKeyring } from "@/lib/keyring";
-import { cancelScheduleCall, installCalls, scheduleCall, sealCall, type UpgradeStatus } from "@/lib/upgrade";
+import { cancelScheduleCall, installCalls, scheduleCall, sealCall, upgradeBadge, type UpgradeStatus } from "@/lib/upgrade";
 import { execCall } from "@/lib/userop";
 import { useCardConfirm } from "@/components/card-provider";
 import { useWallet } from "@/components/wallet-provider";
@@ -25,12 +25,15 @@ export function UpgradePanel() {
   const w = wallet!;
   const [st, setSt] = useState<UpgradeStatus | null>(null);
   const [failed, setFailed] = useState(false);
+  /** 讀到狀態的時間（算剩幾小時用） */
+  const [loadedAt, setLoadedAt] = useState(0);
   const [busy, setBusy] = useState<string | null>(null);
 
   const load = useCallback(() => {
     api<UpgradeStatus>("/api/identity/upgrade")
       .then((r) => {
         setSt(r);
+        setLoadedAt(Date.now());
         setFailed(false);
       })
       .catch(() => setFailed(true));
@@ -58,6 +61,7 @@ export function UpgradePanel() {
   if (!st.available || st.stage === "native" || st.stage === "unavailable") return null;
   const finished = st.stage === "sealed" && !st.legacyCards.length && st.guardian !== "legacy";
   if (finished) return null;
+  const badge = upgradeBadge(st);
 
   const step = async (id: string, fn: () => Promise<Hex | undefined | null | void>, ok: string) => {
     setBusy(id);
@@ -74,13 +78,13 @@ export function UpgradePanel() {
     }
   };
 
-  const schedule = () => step("s", async () => (await runOp(w, scheduleCall(), confirmOnCard)).txHash, "已排程，72 小時後可以完成安裝");
-  const cancel = () => step("cs", async () => (await runOp(w, cancelScheduleCall(), confirmOnCard)).txHash, "已取消升級排程");
+  const schedule = () => step("s", async () => (await runOp(w, scheduleCall(st.tokens), confirmOnCard)).txHash, "已排入升級，72 小時後回到這裡完成安裝");
+  const cancel = () => step("cs", async () => (await runOp(w, cancelScheduleCall(st.tokens), confirmOnCard)).txHash, "已取消升級排程");
   const install = () =>
     step(
       "i",
       async () => {
-        const { instR, instK } = installCalls();
+        const { instR, instK } = installCalls(st.tokens);
         if (!st.recoveryInstalled) await runOp(w, instR, confirmOnCard);
         return (await runOp(w, instK, confirmOnCard)).txHash;
       },
@@ -106,12 +110,25 @@ export function UpgradePanel() {
     );
 
   return (
-    <Panel title={<span id="upgrade">安全性升級</span>} action={<Badge tone="brand">建議</Badge>}>
+    <Panel title={<span id="upgrade">安全性升級</span>} action={badge && <Badge tone={badge.tone}>{badge.label}</Badge>}>
       <p className="text-sm text-ink-2">
         升級後，你在其他網站簽署的內容會綁定這個身分，無法被挪到其他帳戶或其他用途；裝置也不能再簽代幣授權（Permit），需要時改用實體卡。身分地址、金鑰與額度都不會改變。
       </p>
+      {st.stage === "scheduled" && st.readyAt && (
+        <div className="mt-3" data-testid="upgrade-scheduled">
+          <Notice tone="brand">
+            已排入升級。{new Date(st.readyAt).toLocaleString("zh-TW", { month: "numeric", day: "numeric", weekday: "short", hour: "2-digit", minute: "2-digit" })}
+            之後（約 {Math.max(1, Math.ceil((st.readyAt - loadedAt) / 3_600_000))} 小時後）回到這裡按「完成安裝」。
+          </Notice>
+        </div>
+      )}
+      {st.stage === "ready" && (
+        <div className="mt-3">
+          <Notice tone="ok">72 小時已到，可以完成安裝了。</Notice>
+        </div>
+      )}
       <ol className="mt-3 space-y-3 text-sm">
-        <Step n={1} title="排程安裝新的簽章模組" done={st.stage !== "none"}>
+        <Step n={1} title={st.stage === "none" ? "排程安裝新的簽章模組" : "已排程安裝新的簽章模組"} done={st.stage !== "none"}>
           為了安全，安裝新模組要等 72 小時；這段期間在任何一台裝置的這一頁都看得到，不是你操作的話可以取消。
           {st.undeployed && st.stage === "none" && <p className="mt-1 text-xs text-ink-3">你的錢包合約還沒上鏈，開始升級時會一併上鏈；身分地址不變。</p>}
           {st.stage === "none" && (
@@ -119,7 +136,6 @@ export function UpgradePanel() {
               開始升級
             </Button>
           )}
-          {st.stage === "scheduled" && st.readyAt && <p className="mt-1 text-xs text-ink-3">{new Date(st.readyAt).toLocaleString("zh-TW")} 之後可以完成安裝</p>}
           {(st.stage === "scheduled" || st.stage === "ready") && (
             <Button variant="ghost" size="sm" className="mt-1" busy={busy === "cs"} disabled={!!busy} onClick={cancel}>
               不是我操作的，取消升級

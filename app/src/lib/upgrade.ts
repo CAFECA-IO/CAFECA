@@ -21,27 +21,30 @@ export const BURN_KEY = {
   keyId: "0x58dbb524a620b9da5f0d756c17fe86c4f34b9fd0385030fa1319d1029fcd8fbf",
 } as const;
 
-/** 要從第一代複製額度的代幣（額度、當日用量） */
+/**
+ * 要從第一代複製額度的代幣（額度、當日用量）。只能在伺服器呼叫：瀏覽器拿到的部署資訊不含代幣地址，
+ * 在瀏覽器算會漏掉 TWDC，排程的 hash 也會和伺服器對不上。瀏覽器一律用 /api/identity/upgrade 回傳的 tokens。
+ */
 export function migrateTokens(): Address[] {
   const list = [DEPLOYMENT.twdc, zeroAddress, DEPLOYMENT.ctwd, DEPLOYMENT.cusd].filter(Boolean) as Address[];
   return [...new Map(list.map((a) => [a.toLowerCase(), a])).values()];
 }
 
-export function installCalls() {
+export function installCalls(tokens: Address[]) {
   if (!DEPLOYMENT.keyring2 || !DEPLOYMENT.recovery2) throw new Error("尚未部署 ERC-7739 世代的合約");
   const instR = encodeFunctionData({ abi: cafecaAccountAbi, functionName: "installModule", args: [MODULE_TYPE_VALIDATOR, DEPLOYMENT.recovery2, "0x"] });
   const instK = encodeFunctionData({
     abi: cafecaAccountAbi,
     functionName: "installModule",
-    args: [MODULE_TYPE_VALIDATOR, DEPLOYMENT.keyring2, encodeAbiParameters([{ type: "address[]" }], [migrateTokens()])],
+    args: [MODULE_TYPE_VALIDATOR, DEPLOYMENT.keyring2, encodeAbiParameters([{ type: "address[]" }], [tokens])],
   });
   const hash = (cd: Hex) => keccak256(encodeAbiParameters([{ type: "uint8" }, { type: "bytes" }], [ACTION_MODULE, cd]));
   return { instR, instK, hashR: hash(instR), hashK: hash(instK) };
 }
 
 /** 步驟 1：以第一代金鑰排程兩個安裝（同一筆 UserOp） */
-export function scheduleCall(): Hex {
-  const { instR, instK } = installCalls();
+export function scheduleCall(tokens: Address[]): Hex {
+  const { instR, instK } = installCalls(tokens);
   const sched = (cd: Hex) => ({
     target: DEPLOYMENT.keyring,
     value: 0n,
@@ -51,8 +54,8 @@ export function scheduleCall(): Hex {
 }
 
 /** 取消升級排程（72 小時內，任何一台裝置都可以；以第一代金鑰送出） */
-export function cancelScheduleCall(): Hex {
-  const { hashR, hashK } = installCalls();
+export function cancelScheduleCall(tokens: Address[]): Hex {
+  const { hashR, hashK } = installCalls(tokens);
   return execBatch(
     [hashR, hashK].map((h) => ({
       target: DEPLOYMENT.keyring,
@@ -91,6 +94,8 @@ export type UpgradeStatus = {
   guardian: "legacy" | "moved" | "none";
   /** 錢包合約還沒上鏈（第一次鏈上操作時才部署）：開始升級時一併部署 */
   undeployed?: boolean;
+  /** 安裝 keyring2 時複製額度的代幣（由伺服器決定；排程與安裝都要用同一份） */
+  tokens: Address[];
 };
 
 /** 設定頁的提示：需要使用者處理的升級狀態（沒有時為 null） */

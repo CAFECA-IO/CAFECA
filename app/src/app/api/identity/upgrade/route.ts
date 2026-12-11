@@ -1,7 +1,7 @@
 import { zeroAddress, type Address, type Hex } from "viem";
 import { DEPLOYMENT } from "@/lib/config";
 import { cafecaAccountAbi, keyringValidator2Abi, keyringValidatorAbi, recoveryValidatorAbi } from "@/lib/contracts/abis";
-import { BURN_KEY, installCalls, MODULE_TYPE_VALIDATOR, type UpgradeStatus } from "@/lib/upgrade";
+import { BURN_KEY, installCalls, migrateTokens, MODULE_TYPE_VALIDATOR, type UpgradeStatus } from "@/lib/upgrade";
 import { writeAudit } from "@/server/audit";
 import { publicClient } from "@/server/chain";
 import { authorizeGuardian, guardianAddress, revokeLegacyGuardian } from "@/server/guardian";
@@ -35,7 +35,7 @@ export const POST = handle(async (req: Request) => {
 });
 
 async function status(me: Address): Promise<UpgradeStatus> {
-  const base: UpgradeStatus = { available: false, stage: "unavailable", readyAt: null, recoveryInstalled: false, legacyDevices: [], legacyCards: [], guardian: "none" };
+  const base: UpgradeStatus = { available: false, stage: "unavailable", readyAt: null, recoveryInstalled: false, legacyDevices: [], legacyCards: [], guardian: "none", tokens: migrateTokens() };
   if (!DEPLOYMENT.keyring2 || !DEPLOYMENT.recovery2) return base;
   const id = (await read()).identities?.[me.toLowerCase()];
   if (id?.factoryKind === "v3") return { ...base, stage: "native" };
@@ -68,7 +68,7 @@ async function status(me: Address): Promise<UpgradeStatus> {
     out.guardian = g1 !== zeroAddress ? "legacy" : g2 !== zeroAddress ? "moved" : "none";
     return out;
   }
-  const { hashR, hashK } = installCalls();
+  const { hashR, hashK } = installCalls(out.tokens);
   const [rR, rK] = await Promise.all(
     [hashR, hashK].map((h) => publicClient.readContract({ address: DEPLOYMENT.keyring, abi: keyringValidatorAbi, functionName: "scheduledAt", args: [h, me] })),
   );
