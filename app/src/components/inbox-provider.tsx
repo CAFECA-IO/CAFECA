@@ -63,7 +63,7 @@ type Ctx = {
   clearAnswer: () => void;
   /** 系統通知（小鈴鐺）的未讀數 */
   notices: number;
-  /** 聊天裡智能代理與區塊鏈智能代理的未讀數（計入「聊天」徽章） */
+  /** 聊天裡待回應的邀請、智能代理與區塊鏈智能代理的未讀數（計入「聊天」徽章） */
   agentUnread: number;
   refreshNotices: () => void;
 };
@@ -270,7 +270,8 @@ export function InboxProvider({ children }: { children: ReactNode }) {
       Promise.all([
         api<{ unread: number }>("/api/agents/notices?threads=1").then((r) => r.unread, () => 0),
         api<{ conversations: { unread: number }[] }>("/api/borg/conversations").then((r) => r.conversations.reduce((n, c) => n + c.unread, 0), () => 0),
-      ]).then(([a, b]) => !stop && setAgentUnread(a + b));
+        api<{ pending: number }>("/api/chat/invites?count=1").then((r) => r.pending, () => 0),
+      ]).then(([a, b, c]) => !stop && setAgentUnread(a + b + c));
     };
     load();
     const t = setInterval(load, 60_000);

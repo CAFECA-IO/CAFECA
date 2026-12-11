@@ -1,5 +1,5 @@
 import { callRateLimit, OAuthError, verifyAccessToken } from "@/server/agents";
-import { callTool, INSTRUCTIONS, JsonRpcError, PROTOCOL_VERSIONS, SERVER_INFO, TOOLS } from "@/server/mcp";
+import { callTool, INSTRUCTIONS, JsonRpcError, PROTOCOL_VERSIONS, SERVER_INFO, toolsList } from "@/server/mcp";
 import { publicOrigin } from "@/server/origin";
 import type { AiAgent } from "@/server/store";
 
@@ -47,7 +47,7 @@ async function dispatch(agent: AiAgent, origin: string, m: RpcRequest): Promise<
     case "ping":
       return {};
     case "tools/list":
-      return { tools: TOOLS };
+      return { tools: toolsList() };
     case "tools/call": {
       const name = typeof p.name === "string" ? p.name : "";
       const args = (p.arguments && typeof p.arguments === "object" ? p.arguments : {}) as Record<string, unknown>;

@@ -17,8 +17,9 @@ import { preview, previewKind, useInbox } from "@/components/inbox-provider";
 import { ClipIcon, PinIcon } from "@/components/icons";
 import { WhaleHello, WhaleLoading } from "@/components/room-art";
 import { useWallet } from "@/components/wallet-provider";
-import { Badge, Button, cx, Notice, Panel, Spinner, errMsg, short, useToast } from "@/components/ui";
+import { Badge, Button, Notice, Panel, Spinner, cx, errMsg, inputCls, short, useToast } from "@/components/ui";
 import { AddressInput } from "@/components/address-input";
+import { ContactsPanel, InvitesPanel, type Overview } from "./contacts";
 import { useConfirm } from "@/components/admin-ui";
 
 /**
@@ -103,6 +104,11 @@ function ChatBody({ room, setRoom }: { room: RoomItem | null; setRoom: (r: RoomI
   const [linked, setLinked] = useState<boolean | null>(null);
   const [rooms, setRooms] = useState<RoomItem[] | null>(null);
   const [newPeer, setNewPeer] = useState("");
+  const [note, setNote] = useState("");
+  /** 邀請與聯絡人（服務條款 2027-01 第五條第 4 項） */
+  const [overview, setOverview] = useState<Overview | null>(null);
+  /** 從「可以通話的對象」按通話：開啟聊天室後自動撥出 */
+  const [startCall, setStartCall] = useState<{ roomId: string; at: number } | null>(null);
   const [busy, setBusy] = useState(false);
   const inbox = useInbox();
   /** 從來電畫面接聽：開啟該聊天室並加入通話 */
@@ -171,6 +177,18 @@ function ChatBody({ room, setRoom }: { room: RoomItem | null; setRoom: (r: RoomI
     // eslint-disable-next-line react-hooks/set-state-in-effect
     if (linked) loadRooms();
   }, [linked, loadRooms]);
+
+  const loadOverview = useCallback(() => {
+    api<Overview>("/api/chat/invites")
+      .then(setOverview)
+      .catch(() => undefined);
+  }, []);
+  useEffect(() => {
+    if (!linked) return;
+    loadOverview();
+    const t = setInterval(() => document.visibilityState === "visible" && loadOverview(), 30_000);
+    return () => clearInterval(t);
+  }, [linked, loadOverview]);
 
   // 對方剛建立的聊天室（收件匣先收到）：重新讀取清單
   const known = useMemo(() => new Set((rooms ?? []).map((r) => r.id)), [rooms]);
@@ -255,15 +273,34 @@ function ChatBody({ room, setRoom }: { room: RoomItem | null; setRoom: (r: RoomI
     }
   };
 
+  /** 開啟與聯絡人的聊天室（第一次開啟時建立）；call：開啟後自動撥出 */
+  const openPeer = async (p: { address: Address; handle: string | null }, call = false) => {
+    try {
+      const { id } = await api<{ id: string }>("/api/rooms", { peer: p.address });
+      const existing = rooms?.find((r) => r.id === id);
+      if (call) setStartCall({ roomId: id, at: Date.now() });
+      open(existing ?? { id, peer: p.address, handle: p.handle, peerLinked: true, lastAt: Date.now() });
+    } catch (e) {
+      if (errMsg(e) === NOT_LINKED) setLinked(false);
+      else toast(errMsg(e), "danger");
+    }
+  };
+
+  /** 送出邀請：已經是聯絡人就直接開啟聊天室；對方也邀請過我時直接成為聯絡人 */
   const start = async () => {
     setBusy(true);
     try {
       const q = newPeer.trim();
       const p = isAddress(q) ? await api<{ address: Address; handle: string | null }>(`/api/profile?q=${getAddress(q)}`) : await api<{ address: Address; handle: string | null }>(`/api/profile?q=${encodeURIComponent(q)}`);
-      const { id } = await api<{ id: string }>("/api/rooms", { peer: p.address });
-      const existing = rooms?.find((r) => r.id === id);
-      open(existing ?? { id, peer: p.address, handle: p.handle, peerLinked: true, lastAt: Date.now() });
+      const r = await api<{ status: "sent" | "contact" | "accepted" }>("/api/chat/invites", { action: "send", peer: p.address, note: note.trim() || undefined });
       setNewPeer("");
+      setNote("");
+      loadOverview();
+      if (r.status === "sent") toast(`已送出邀請，${displayName(p)} 同意後就能聊天`, "ok");
+      else {
+        if (r.status === "accepted") toast(`${displayName(p)} 也邀請過你，現在可以聊天`, "ok");
+        await openPeer(p);
+      }
     } catch (e) {
       if (errMsg(e) === NOT_LINKED) setLinked(false);
       else toast(errMsg(e), "danger");
@@ -290,6 +327,8 @@ function ChatBody({ room, setRoom }: { room: RoomItem | null; setRoom: (r: RoomI
       <RoomView
         room={room}
         autoAnswer={pendingCall?.roomId === room.id ? pendingCall.at : null}
+        autoCall={startCall?.roomId === room.id ? startCall.at : null}
+        onAutoCalled={() => setStartCall(null)}
         onAutoAnswered={() => setPendingCall(null)}
         onBack={back}
         onUnlinked={() => { setRoom(null); setLinked(false); }}
@@ -315,9 +354,19 @@ function ChatBody({ room, setRoom }: { room: RoomItem | null; setRoom: (r: RoomI
   return (
     <>
       <div className="flex gap-2">
-        <AddressInput value={newPeer} onChange={setNewPeer} placeholder="輸入 @代稱 或地址開始聊天" />
-        <Button variant="secondary" onClick={start} disabled={!newPeer} busy={busy}>開始</Button>
+        <AddressInput value={newPeer} onChange={setNewPeer} placeholder="輸入 @代稱 或地址邀請聊天" />
+        <Button variant="secondary" onClick={start} disabled={!newPeer} busy={busy} testId="invite-send">送出邀請</Button>
       </div>
+      {newPeer.trim() && (
+        <input
+          className={cx(inputCls, "-mt-1 h-10 text-sm")}
+          placeholder={`附一句介紹（選填，${overview?.limits.noteMax ?? 100} 字內）`}
+          maxLength={overview?.limits.noteMax ?? 100}
+          value={note}
+          onChange={(e) => setNote(e.target.value)}
+          data-testid="invite-note"
+        />
+      )}
 
       {notifyPerm === "default" && (
         <button
@@ -331,6 +380,9 @@ function ChatBody({ room, setRoom }: { room: RoomItem | null; setRoom: (r: RoomI
           開啟通知：網頁在背景時也能收到來電與新訊息提醒
         </button>
       )}
+
+      {overview && <InvitesPanel data={overview} reload={loadOverview} />}
+      {overview && <ContactsPanel data={overview} reload={loadOverview} onMessage={(p) => openPeer(p)} onCall={(p) => openPeer(p, true)} />}
 
       <Panel
         title="用戶"
@@ -686,6 +738,8 @@ function CleanupSheet({ rooms, lastActivity, onClose, onDone }: { rooms: RoomIte
 
 function RoomView({
   room,
+  autoCall,
+  onAutoCalled,
   autoAnswer,
   onAutoAnswered,
   onBack,
@@ -693,6 +747,9 @@ function RoomView({
   onDelete,
 }: {
   room: RoomItem;
+  /** 從「可以通話的對象」按通話：進入後自動撥出（只用一次） */
+  autoCall: number | null;
+  onAutoCalled: () => void;
   autoAnswer: number | null;
   onAutoAnswered: () => void;
   onBack: () => void;
@@ -839,6 +896,14 @@ function RoomView({
     setCall("incoming");
     onAutoAnswered();
   }, [autoAnswer, onAutoAnswered]);
+
+  // 從聯絡人清單按通話：等聊天連線就緒（可以通話）後撥出
+  useEffect(() => {
+    if (!autoCall || !joined) return;
+    onAutoCalled();
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    if (joined.call.enabled !== false) setCall("outgoing");
+  }, [autoCall, joined, onAutoCalled]);
 
   // 檔案：加一筆瀏覽紀錄，返回（按鈕或手勢）回到聊天
   const openFiles = () => {

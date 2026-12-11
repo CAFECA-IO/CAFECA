@@ -79,7 +79,9 @@ export async function sendInvite(me: Address, peerInput: string, note?: unknown)
       return { status: "accepted" as const, invite: reverse.id };
     }
     const mine = all.filter((x) => x.kind === "user" && lc(x.from) === lc(me));
-    if (mine.some((x) => x.status === "pending" && lc(x.to) === lc(peer))) throw new HttpError(409, "已經送出邀請，等待對方回應");
+    // 被拒絕但還沒到期的邀請，對邀請者來說仍是「等待中」（不透露對方拒絕）
+    if (mine.some((x) => (x.status === "pending" || (x.status === "declined" && x.expiresAt > Date.now())) && lc(x.to) === lc(peer)))
+      throw new HttpError(409, "已經送出邀請，等待對方回應");
     // 冷卻期：被拒絕、取消或到期後 7 天內不能再邀請同一位（不透露是哪一種）
     if (mine.some((x) => lc(x.to) === lc(peer) && x.status !== "pending" && x.status !== "accepted" && (x.respondedAt ?? 0) > Date.now() - INVITE.cooldownDays * DAY))
       throw new HttpError(429, `暫時無法再邀請這位用戶，請 ${INVITE.cooldownDays} 天後再試`);
@@ -134,8 +136,9 @@ export async function chatOverview(me: Address) {
     .filter((x) => live(x) && x.to === key && !x.muted && (x.kind === "user" || agentChatEnabled()))
     .sort((a, b) => b.createdAt - a.createdAt)
     .map((x) => ({ id: x.id, kind: x.kind, note: x.note ?? null, createdAt: x.createdAt, expiresAt: x.expiresAt, ...(x.kind === "user" ? { user: person(s, x.from) } : { agent: agentInfo(s, x.from) }) }));
+  // 我送出的：被拒絕的也顯示為等待中，直到到期（拒絕不通知邀請者）
   const outgoing = invites
-    .filter((x) => live(x) && x.kind === "user" && x.from === key)
+    .filter((x) => (x.status === "pending" || x.status === "declined") && x.expiresAt > now && x.kind === "user" && x.from === key)
     .sort((a, b) => b.createdAt - a.createdAt)
     .map((x) => ({ id: x.id, user: person(s, x.to), note: x.note ?? null, createdAt: x.createdAt, expiresAt: x.expiresAt }));
   // 聯絡人：邀請同意的＋既有聊天室的對方
@@ -200,7 +203,8 @@ export async function respondInvite(me: Address, id: string, action: "accept" | 
 export async function cancelInvite(me: Address, id: string) {
   await update((s) => {
     const inv = s.chatInvites?.[id];
-    if (!inv || inv.kind !== "user" || inv.from !== lc(me) || inv.status !== "pending") throw new HttpError(404, "找不到這則邀請");
+    // 被拒絕的邀請也可以取消（邀請者看到的是等待中）
+    if (!inv || inv.kind !== "user" || inv.from !== lc(me) || (inv.status !== "pending" && inv.status !== "declined")) throw new HttpError(404, "找不到這則邀請");
     inv.status = "cancelled";
     inv.respondedAt = Date.now();
   });

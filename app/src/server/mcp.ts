@@ -1,6 +1,7 @@
 import "server-only";
 import QRCode from "qrcode";
-import { AVAILABLE_SCOPES, QUOTA, QuotaError, SCOPE_LABEL, connectLink, listConnections, notifyUser, publicAgent } from "./agents";
+import { AVAILABLE_SCOPES, QUOTA, QuotaError, SCOPE_LABEL, connectLink, inviteChat, listConnections, notifyUser, publicAgent } from "./agents";
+import { agentChatEnabled } from "./chat-invites";
 import { HttpError } from "./session";
 import { read, type AiAgent } from "./store";
 
@@ -86,6 +87,26 @@ export const TOOLS: Tool[] = [
   },
 ];
 
+/** 第二期「對話」：AGENT_CHAT=1 時才列出（等條款公告生效） */
+const INVITE_CHAT: Tool = {
+  name: "invite_chat",
+  title: "邀請對話",
+  description:
+    "邀請已連結你的用戶開啟「對話」權限（需要你在登記時申請「對話」）。用戶會在 CAFECA 聊天頁的「邀請」區看到你的名稱、負責公司與 reason，同意後才能對話；拒絕不會通知你，邀請 30 天後到期，同一位用戶 7 天內不能重複邀請。",
+  inputSchema: {
+    type: "object",
+    properties: {
+      user_id: { type: "string", description: "list_connections 回傳的 user_id" },
+      reason: { type: "string", maxLength: 100, description: "給用戶看的邀請理由（最多 100 字）" },
+    },
+    required: ["user_id", "reason"],
+    additionalProperties: false,
+  },
+  annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+};
+
+export const toolsList = () => (agentChatEnabled() ? [...TOOLS, INVITE_CHAT] : TOOLS);
+
 type CallResult = { content: { type: string; [k: string]: unknown }[]; structuredContent?: Record<string, unknown>; isError?: boolean };
 
 const ok = (data: Record<string, unknown>, extra: CallResult["content"] = []): CallResult => ({
@@ -135,6 +156,10 @@ export async function callTool(agent: AiAgent, origin: string, name: string, arg
       case "notify_user": {
         const importance = args.importance === "important" ? "important" : "normal";
         return ok(await notifyUser(agent, { user_id: str(args.user_id) ?? "", title: str(args.title) ?? "", body: str(args.body) ?? "", url: str(args.url), importance }));
+      }
+      case "invite_chat": {
+        if (!agentChatEnabled()) throw new JsonRpcError(-32602, `未知的工具：${name}`);
+        return ok(await inviteChat(agent, { user_id: str(args.user_id) ?? "", reason: str(args.reason) ?? "" }));
       }
       default:
         throw new JsonRpcError(-32602, `未知的工具：${name}`);
