@@ -76,6 +76,8 @@ html,
 body {
   background: var(--bg);
   color: var(--ink);
+  /* 停用手機瀏覽器「往下拉重新整理」與頁面邊緣的回彈連鎖（聊天、通話中誤觸會中斷） */
+  overscroll-behavior-y: none;
 }
 
 .brand-gradient {

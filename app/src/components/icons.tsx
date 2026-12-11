@@ -73,3 +73,8 @@ export function PenIcon({ className }: { className?: string }) {
 export function PhoneIcon({ className }: { className?: string }) {
   return <Line className={className} d="M5 4h4l2 5-2.5 1.5a11 11 0 005 5L15 13l5 2v4a2 2 0 01-2 2A16 16 0 013 6a2 2 0 012-2" />;
 }
+
+/** 垃圾桶（刪除） */
+export function TrashIcon({ className }: { className?: string }) {
+  return <Line className={className} d="M4 7h16M10 11v6M14 11v6M5 7l1 12a2 2 0 002 2h8a2 2 0 002-2l1-12M9 7V4h6v3" />;
+}

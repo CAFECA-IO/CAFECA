@@ -148,7 +148,7 @@ staging 已依第 4 節確認無誤、合約稽核完成後才做。整個過程
    - cafeca.io 伺服器：`app/.env.local` 的 `DEPLOYER_PRIVATE_KEY`（`deploy:server` 預設就用它）。
    - 其他機器：`app/.env.deploy.production`。
    - CREATE3 的地址由部署者決定，用錯金鑰會找不到既有合約，腳本會停下並說明原因。
-3. **餘額**：部署者需要少量 nanite（4 個合約；參考 staging 實際花費，多留一倍）。
+3. **餘額**：部署者需要少量 nanite（4 個合約）。腳本開始部署前會估算手續費；不夠時，從 `app/` 下其他金鑰檔裡有餘額的部署錢包轉入差額。都沒有時會停下，並說明要轉多少到哪個地址。增量部署必須沿用同一個部署者，不能換金鑰。
 4. **備份**：
    - `deployments/borgchain.production.json`。
    - 金鑰檔。

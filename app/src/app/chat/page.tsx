@@ -1,5 +1,6 @@
 "use client";
 
+import { SwipeRow } from "@/components/swipe-row";
 import { EmptyState } from "@/components/empty-state";
 import { ListSkeleton } from "@/components/skeleton";
 import Link from "next/link";
@@ -130,7 +131,8 @@ function ChatBody({ room, setRoom }: { room: RoomItem | null; setRoom: (r: RoomI
 
   // 刪除聊天室：先檢查（通話中、對方的內容），再以確認對話框說明影響；雙方的訊息與檔案都會刪除
   const confirm = useConfirm();
-  const [sheet, setSheet] = useState<RoomItem | null>(null);
+  /** 向左滑開的聊天室（同一時間只開一列） */
+  const [swiped, setSwiped] = useState<string | null>(null);
   const [cleanup, setCleanup] = useState(false);
   /** 判斷「久未使用」的基準時間（開啟頁面時） */
   const [now] = useState(() => Date.now());
@@ -332,9 +334,6 @@ function ChatBody({ room, setRoom }: { room: RoomItem | null; setRoom: (r: RoomI
         onAutoAnswered={() => setPendingCall(null)}
         onBack={back}
         onUnlinked={() => { setRoom(null); setLinked(false); }}
-        onDelete={async () => {
-          if (await removeRoom(room)) back();
-        }}
       />
     );
 
@@ -407,15 +406,13 @@ function ChatBody({ room, setRoom }: { room: RoomItem | null; setRoom: (r: RoomI
               const last = x?.lastMessage;
               return (
                 <li key={r.id}>
-                  <button
-                    className="flex w-full min-w-0 items-center gap-3 py-3 text-left"
+                  <SwipeRow
+                    open={swiped === r.id}
+                    onOpenChange={(o) => setSwiped(o ? r.id : null)}
                     onClick={() => open(r)}
-                    onContextMenu={(e) => {
-                      e.preventDefault();
-                      setSheet(r);
-                    }}
-                    {...longPress(() => setSheet(r))}
-                    data-testid="chat-room"
+                    onAction={() => void removeRoom(r)}
+                    actionLabel="刪除"
+                    testId="chat-room"
                   >
                     <Avatar address={r.peer} handle={r.handle} />
                     <div className="min-w-0 flex-1">
@@ -440,31 +437,17 @@ function ChatBody({ room, setRoom }: { room: RoomItem | null; setRoom: (r: RoomI
                         )}
                       </div>
                     </div>
-                  </button>
+                  </SwipeRow>
                 </li>
               );
             })}
           </ul>
         )}
+        {rooms && rooms.length > 0 && <p className="mt-2 text-xs text-ink-3 [@media(hover:hover)]:hidden">向左滑可以刪除聊天室</p>}
       </Panel>
 
       <AgentConversations fmtTime={fmtTime} />
 
-      {sheet && (
-        <ActionSheet title={displayName({ address: sheet.peer, handle: sheet.handle })} onClose={() => setSheet(null)}>
-          <button
-            className="w-full rounded-xl px-4 py-3 text-left text-danger hover:bg-surface-2"
-            onClick={() => {
-              const r = sheet;
-              setSheet(null);
-              void removeRoom(r);
-            }}
-            data-testid="room-delete"
-          >
-            刪除聊天室
-          </button>
-        </ActionSheet>
-      )}
       {cleanup && (
         <CleanupSheet
           rooms={inactiveRooms}
@@ -576,48 +559,6 @@ const ICON = {
   folder: "M3 6.5A1.5 1.5 0 014.5 5H9l2 2.5h8.5A1.5 1.5 0 0121 9v9.5a1.5 1.5 0 01-1.5 1.5h-15A1.5 1.5 0 013 18.5z",
   more: "M5 12h.01M12 12h.01M19 12h.01",
 };
-
-/** 長按（觸控）開啟選單；移動或提早放開就取消 */
-function longPress(fn: () => void, ms = 550) {
-  let t: ReturnType<typeof setTimeout> | null = null;
-  const clear = () => {
-    if (t) clearTimeout(t);
-    t = null;
-  };
-  return {
-    onTouchStart: () => {
-      clear();
-      t = setTimeout(() => {
-        t = null;
-        navigator.vibrate?.(10);
-        fn();
-      }, ms);
-    },
-    onTouchMove: clear,
-    onTouchEnd: clear,
-    onTouchCancel: clear,
-  };
-}
-
-/** 底部動作選單（手機）／置中選單（桌面）；Esc 或點背景關閉 */
-function ActionSheet({ title, onClose, children }: { title: string; onClose: () => void; children: React.ReactNode }) {
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [onClose]);
-  return (
-    <div className="fixed inset-0 z-[60] flex items-end justify-center bg-black/40 sm:items-center" onClick={onClose} role="dialog" aria-modal="true" aria-label={title}>
-      <div className="w-full max-w-md rounded-t-3xl bg-surface p-3 pb-[max(env(safe-area-inset-bottom),12px)] shadow-2xl sm:rounded-3xl" onClick={(e) => e.stopPropagation()}>
-        <div className="truncate px-4 pb-2 pt-1 text-center text-sm font-medium text-ink-3">{title}</div>
-        {children}
-        <button className="mt-1 w-full rounded-xl px-4 py-3 text-center font-medium hover:bg-surface-2" onClick={onClose}>
-          取消
-        </button>
-      </div>
-    </div>
-  );
-}
 
 /** 整理：列出久未使用的聊天室，多選後一次刪除（逐間檢查能不能刪、各有幾個檔案） */
 function CleanupSheet({ rooms, lastActivity, onClose, onDone }: { rooms: RoomItem[]; lastActivity: (r: RoomItem) => number; onClose: () => void; onDone: () => void }) {
@@ -744,7 +685,6 @@ function RoomView({
   onAutoAnswered,
   onBack,
   onUnlinked,
-  onDelete,
 }: {
   room: RoomItem;
   /** 從「可以通話的對象」按通話：進入後自動撥出（只用一次） */
@@ -754,9 +694,7 @@ function RoomView({
   onAutoAnswered: () => void;
   onBack: () => void;
   onUnlinked: () => void;
-  onDelete: () => void;
 }) {
-  const [more, setMore] = useState(false);
   const toast = useToast();
   const inbox = useInbox();
   const [joined, setJoined] = useState<Joined | null>(null);
@@ -1016,32 +954,7 @@ function RoomView({
         >
           <PhoneIcon className="size-5" />
         </button>
-        <button
-          className="grid size-10 shrink-0 place-items-center rounded-xl border border-line bg-surface text-ink"
-          onClick={() => setMore(true)}
-          aria-label="更多"
-          aria-haspopup="dialog"
-          title="更多"
-          data-testid="room-more"
-        >
-          <Icon d={ICON.more} className="size-5" />
-        </button>
       </div>
-      {more && (
-        <ActionSheet title={peerName} onClose={() => setMore(false)}>
-          <button
-            className="w-full rounded-xl px-4 py-3 text-left text-danger hover:bg-surface-2 disabled:opacity-50"
-            disabled={!!call}
-            onClick={() => {
-              setMore(false);
-              onDelete();
-            }}
-            data-testid="room-delete"
-          >
-            刪除聊天室{call ? "（通話中無法刪除）" : ""}
-          </button>
-        </ActionSheet>
-      )}
 
       {notice && <Notice tone="warn">{notice}</Notice>}
       {!peer.linked && <Notice>對方尚未啟用聊天，啟用後就能看到這裡的訊息與檔案。</Notice>}

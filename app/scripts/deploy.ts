@@ -312,6 +312,46 @@ async function main() {
     return addr;
   }
 
+  /**
+   * 增量部署前確認部署錢包夠付手續費。增量部署必須沿用同一個部署者（CREATE3 地址由部署者決定），不能換金鑰，
+   * 所以不足時從 app/ 下其他金鑰檔裡有餘額的部署錢包轉入差額（只轉不足的部分＋兩成緩衝）；都沒有時停下並說明要轉多少。
+   * 估算：每個合約 (initcode bytes × 216 + 30 萬) gas × 目前的 gas 價格 × 1.5。
+   */
+  async function ensureDeployerFunds(contracts: string[]) {
+    const gas = contracts.reduce((t, n) => t + BigInt((artifact(n).bytecode.length - 2) / 2) * 216n + 300_000n, 0n);
+    const fees = legacy ? { gasPrice: await pub.getGasPrice() } : await pub.estimateFeesPerGas();
+    const unit = "gasPrice" in fees && fees.gasPrice ? fees.gasPrice : (fees as { maxFeePerGas: bigint }).maxFeePerGas;
+    const need = (gas * unit * 3n) / 2n;
+    const have = await pub.getBalance({ address: deployer.address });
+    const sym = NETWORK.native.symbol;
+    console.log(`手續費估計約 ${formatEther(need)} ${sym}（部署 ${contracts.length} 個合約）；部署錢包 ${deployer.address} 餘額 ${formatEther(have)} ${sym}`);
+    if (have >= need) return;
+    const short = ((need - have) * 6n) / 5n;
+    // 其他金鑰檔裡的部署錢包（不含目前這把）
+    const others: { file: string; account: ReturnType<typeof privateKeyToAccount>; balance: bigint }[] = [];
+    for (const f of readdirSync(ROOT).filter((x) => x.startsWith(".env") && x !== ".env.example").map((x) => path.join(ROOT, x))) {
+      if (!statSync(f).isFile()) continue;
+      const k = parseEnv(readFileSync(f, "utf8")).DEPLOYER_PRIVATE_KEY;
+      if (!k || !/^0x[0-9a-fA-F]{64}$/.test(k)) continue;
+      const a = privateKeyToAccount(k as Hex);
+      if (getAddress(a.address) === getAddress(deployer.address) || others.some((o) => o.account.address === a.address)) continue;
+      others.push({ file: f, account: a, balance: await pub.getBalance({ address: a.address }) });
+    }
+    const gasCost = 21_000n * unit * 2n;
+    const donor = others.filter((o) => o.balance > short + gasCost).sort((a, b) => (b.balance > a.balance ? 1 : -1))[0];
+    if (!donor) {
+      throw new Error(
+        `部署錢包 ${deployer.address}（${path.relative(ROOT, KEY_FILE)}）的 ${sym} 不足：餘額 ${formatEther(have)}，需要約 ${formatEther(need)}。\n` +
+          `請轉入至少 ${formatEther(short)} ${sym} 到 ${deployer.address} 後重跑同一個指令（增量部署必須用同一個部署者，不能換金鑰）。`,
+      );
+    }
+    const dw = createWalletClient({ account: donor.account, chain, transport: http(rpc, { timeout: 120_000 }) });
+    const h = await dw.sendTransaction({ to: deployer.address, value: short, ...(await feeOpts()) } as never);
+    const rc = await pub.waitForTransactionReceipt({ hash: h, timeout: 180_000 });
+    if (rc.status !== "success") throw new Error(`轉入手續費失敗 ${h}`);
+    console.log(`已由 ${donor.account.address}（${path.relative(ROOT, donor.file)}）轉入 ${formatEther(short)} ${sym} 給部署錢包（${NETWORK.explorer}/tx/${h}）`);
+  }
+
   async function send(address: Address, name: string, fn: string, args: unknown[] = [], value = 0n) {
     const a = artifact(name);
     const hash = await wallet.writeContract({ address, abi: a.abi, functionName: fn, args, value, ...(await feeOpts()) } as never);
@@ -613,6 +653,7 @@ async function main() {
     );
     console.log(`第一代：keyring ${d.keyring}、recovery ${d.recovery}、factory ${d.factory}`);
     console.log(`沿用：limitAdmin ${limitAdmin}、cardIssuerRegistry ${cardIssuerRegistry}、guardian authority ${authority}`);
+    await ensureDeployerFunds(["Erc7739Hasher", "KeyringValidator2", "RecoveryValidator", "IdentityAccountFactory"]);
     const erc7739Hasher = await deploy("Erc7739Hasher");
     // KeyringValidator2 與 RecoveryValidator（第二代）互相以 immutable 綁定：先預測 recovery2 的地址
     const n = await pub.getTransactionCount({ address: deployer.address });
