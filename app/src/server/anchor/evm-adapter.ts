@@ -3,6 +3,7 @@ import { createPublicClient, createWalletClient, http, type Hex } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
 import { cafecaChain, DEPLOYMENT, EXPLORER, NETWORK } from "@/lib/config";
 import { cafecaAnchorAbi } from "@/lib/contracts/abis";
+import { checkGenesis } from "../chain-guard";
 import { env } from "../env";
 import type { AnchorSubmission, ChainAdapter } from "./chain-adapter";
 import { seqTypeId } from "./header";
@@ -27,6 +28,9 @@ export class EvmAnchorAdapter implements ChainAdapter {
     try {
       const [id, block] = await Promise.all([this.pub.getChainId(), this.pub.getBlockNumber()]);
       if (id !== this.chainId) return { ok: false, error: `chainId ${id} 與設定 ${this.chainId} 不符` };
+      // 鏈重置後 chainId 與合約地址都不變：以創世區塊確認還是部署時的那條鏈
+      const g = await checkGenesis();
+      if (!g.ok) return { ok: false, error: g.error };
       return { ok: true, block: Number(block) };
     } catch (e) {
       return { ok: false, error: e instanceof Error ? e.message.split("\n")[0] : String(e) };
@@ -43,9 +47,28 @@ export class EvmAnchorAdapter implements ChainAdapter {
     return { seqId: Number(seqId), headerHash };
   }
 
+  contract() {
+    return DEPLOYMENT.cafecaAnchor;
+  }
+
+  private wallet() {
+    return createWalletClient({ account: privateKeyToAccount(env.anchorKey()), chain: cafecaChain, transport: http(env.rpcUrl, { timeout: TIMEOUT_MS }) });
+  }
+
+  async checkpoint(c: { seqType: string; seqId: number; headerHash: Hex; historyRoot: Hex; meta: Hex }) {
+    const hash = await this.wallet().writeContract({
+      address: DEPLOYMENT.cafecaAnchor!,
+      abi: cafecaAnchorAbi,
+      functionName: "checkpoint",
+      args: [seqTypeId(c.seqType), BigInt(c.seqId), c.headerHash, c.historyRoot, c.meta],
+    });
+    const r = await this.pub.waitForTransactionReceipt({ hash, timeout: 120_000 });
+    if (r.status !== "success") throw new Error(`checkpoint 交易失敗 ${hash}`);
+    return hash;
+  }
+
   async submit(s: AnchorSubmission) {
-    const wallet = createWalletClient({ account: privateKeyToAccount(env.anchorKey()), chain: cafecaChain, transport: http(env.rpcUrl, { timeout: TIMEOUT_MS }) });
-    return wallet.writeContract({
+    return this.wallet().writeContract({
       address: DEPLOYMENT.cafecaAnchor!,
       abi: cafecaAnchorAbi,
       functionName: "anchor",

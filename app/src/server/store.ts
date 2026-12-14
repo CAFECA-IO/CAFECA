@@ -68,7 +68,8 @@ export type Store = {
       pendingDelete?: { by: string; at: number };
     }
   >;
-  identitySync?: { lastBlock: number; log: { account: string; block: number; action: "reattest" | "suspend" | "skip"; tx?: string; at: number }[] };
+  /** deployment：同步進度所屬的部署（deploymentTag）；與目前部署不同時從 startBlock 重新掃描 */
+  identitySync?: { lastBlock: number; deployment?: string; log: { account: string; block: number; action: "reattest" | "suspend" | "skip"; tx?: string; at: number }[] };
   /** 依賴方（資料調閱 API 的使用者，規格 §16.6 P2）：id → 登記資料；API 金鑰只存 SHA-256 */
   relyingParties?: Record<string, RelyingParty>;
   /** 資料調閱申請 */
@@ -94,14 +95,23 @@ export type Store = {
   identityKeys?: Record<string, Record<string, IdentityKey>>;
   /** 已使用的裝置變更同意（雜湊 → 到期時間），防止重放 */
   usedKeyChanges?: Record<string, number>;
-  /** keyDirectory 對應的 KeyringValidator（小寫）；與目前部署不同時整份目錄視為過期 */
+  /** 舊版：keyDirectory 對應的 KeyringValidator（小寫）。已由 keyDirectoryDeployment 取代，只為相容保留 */
   keyDirectoryKeyring?: string;
+  /**
+   * keyDirectory 對應的部署（deploymentTag：chainId、startBlock、創世區塊、KeyringValidator）。
+   * 與目前部署不同時整份目錄與同步進度視為過期：鏈重置後 chainId 與 CREATE3 地址都不變，只看 keyring 地址會沿用舊鏈的目錄。
+   */
+  keyDirectoryDeployment?: string;
   /** 金鑰目錄同步進度（處理到哪個區塊的 KeyAdded／KeyRemoved／KeysWiped／RecoveryExecuted） */
   keyDirectorySync?: { lastBlock: number; at: number };
   /** 上鏈排隊（server/anchor/outbox.ts）：鏈不可用時保留，恢復後依序送出 */
   anchorOutbox?: AnchorJob[];
   /** 已上鏈紀錄：同一筆可有多條鏈（換鏈時重新上傳） */
   anchorRecords?: AnchorRecord[];
+  /** 新的 CafecaAnchor 從既有歷史接續的紀錄（鏈重置或換鏈後；server/anchor/checkpoint.ts） */
+  anchorCheckpoints?: AnchorCheckpoint[];
+  /** 鏈重置後重新簽發身分證明的紀錄（server/chain-reset.ts）：deploymentTag → 已處理的帳戶 */
+  reattestRuns?: Record<string, { at: number; done: Record<string, { tx?: string; error?: string; at: number }> }>;
   /** 最後使用時間（帳號生命週期，server/accounts.ts）：帳戶（小寫）→ 毫秒 */
   accountActivity?: Record<string, number>;
   /** 久未使用帳號的刪除流程：帳戶（小寫）→ 目前狀態 */
@@ -444,6 +454,8 @@ export type AnchorJob = {
   attempts: number;
   nextAttemptAt: number;
   lastError?: string;
+  /** 最後一次失敗時的部署（deploymentTag）；部署更新後不必等退避時間 */
+  failedDeployment?: string;
   /** 已送出、等待確認的交易 */
   pendingTx?: { chainId: number; hash: string; sentAt: number };
 };
@@ -455,9 +467,27 @@ export type AnchorRecord = {
   meta?: string;
   headerHash: string;
   chainId: number;
+  /** 上鏈的 CafecaAnchor 地址（舊紀錄沒有；鏈重置後同 chainId 同地址，以 deployment 區分） */
+  contract?: string;
+  /** 上鏈時的部署（deploymentTag）；舊紀錄沒有 */
+  deployment?: string;
   txHash: string;
   block: number;
   anchoredAt: number;
+};
+
+export type AnchorCheckpoint = {
+  seqType: string;
+  /** 接續點：舊歷史最後一筆（第 seqId 筆）的 headerHash */
+  seqId: number;
+  headerHash: string;
+  /** 舊歷史第 1～seqId 筆 headerHash 的 Merkle root */
+  historyRoot: string;
+  chainId: number;
+  contract: string;
+  deployment: string;
+  txHash: string;
+  at: number;
 };
 
 export type StaffRole = "admin" | "kyc" | "disclosure" | "limits" | "audit";

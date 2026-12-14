@@ -20,6 +20,13 @@ export interface ChainAdapter {
   head(seqType: string): Promise<{ seqId: number; headerHash: Hex }>;
   /** 送出上鏈交易（不等待確認） */
   submit(s: AnchorSubmission): Promise<Hex>;
+  /** 目前使用的存證合約地址（沒有時為 undefined） */
+  contract(): string | undefined;
+  /**
+   * 新合約從既有歷史接續（只能在序列尚未開始時；換鏈或鏈重置後）。等待確認後回傳交易雜湊。
+   * headerHash：既有歷史第 seqId 筆的 headerHash；historyRoot：第 1～seqId 筆 headerHash 的 Merkle root。
+   */
+  checkpoint(c: { seqType: string; seqId: number; headerHash: Hex; historyRoot: Hex; meta: Hex }): Promise<Hex>;
   /** 查交易結果 */
   receipt(hash: Hex): Promise<{ status: "pending" | "success" | "reverted"; block?: number }>;
 }

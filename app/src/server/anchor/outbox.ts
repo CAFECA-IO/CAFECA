@@ -1,7 +1,9 @@
 import "server-only";
 import { randomUUID } from "crypto";
 import type { Hex } from "viem";
+import { deploymentTag } from "@/lib/config";
 import { read, update, type AnchorJob, type AnchorRecord } from "../store";
+import { runCheckpoints } from "./checkpoint";
 import { activeAdapter } from "./evm-adapter";
 import { headerHashOf, ZERO32 } from "./header";
 
@@ -65,6 +67,7 @@ async function patchJob(id: string, fn: (j: AnchorJob) => void) {
 async function fail(j: AnchorJob, error: string) {
   await patchJob(j.id, (x) => {
     x.attempts += 1;
+    x.failedDeployment = deploymentTag();
     x.lastError = error.slice(0, 300);
     x.nextAttemptAt = Date.now() + Math.min(RETRY_BASE_MS * 2 ** Math.min(x.attempts, 10), RETRY_MAX_MS);
     delete x.pendingTx;
@@ -72,6 +75,7 @@ async function fail(j: AnchorJob, error: string) {
 }
 
 async function complete(j: AnchorJob, txHash: string, block: number, chainId: number) {
+  const contract = activeAdapter().contract();
   await update((s) => {
     s.anchorOutbox = (s.anchorOutbox ?? []).filter((x) => x.id !== j.id);
     (s.anchorRecords ??= []).push({
@@ -81,6 +85,8 @@ async function complete(j: AnchorJob, txHash: string, block: number, chainId: nu
       meta: j.meta,
       headerHash: j.headerHash,
       chainId,
+      ...(contract ? { contract } : {}),
+      deployment: deploymentTag(),
       txHash,
       block,
       anchoredAt: Date.now(),
@@ -122,7 +128,8 @@ export function processOutbox(): Promise<unknown> {
             continue;
           }
         }
-        if (Date.now() < j.nextAttemptAt) continue;
+        // 退避期間內不重試；但部署已更新（例如鏈重置後重新部署）時立即重試
+        if (Date.now() < j.nextAttemptAt && (!j.failedDeployment || j.failedDeployment === deploymentTag())) continue;
         const health = await adapter.health();
         if (!health.ok) {
           await fail(j, `區塊鏈不可用：${health.error ?? "未知"}`);
@@ -136,6 +143,13 @@ export function processOutbox(): Promise<unknown> {
             continue;
           }
           await complete(j, j.pendingTx?.hash ?? "", 0, adapter.chainId);
+          continue;
+        }
+        if (h.seqId === 0 && j.seqId > 1 && process.env.ANCHOR_AUTO_CHECKPOINT !== "off") {
+          // 新合約（換鏈或鏈重置後重新部署）：先以 checkpoint 接續本機已驗證的歷史，下一輪再送這筆
+          const [r] = await runCheckpoints("worker", j.seqType);
+          if (r?.txHash) continue;
+          await fail(j, r?.error ?? r?.problem ?? `新合約尚未接續第 ${j.seqId - 1} 筆之前的歷史，需人工確認`);
           continue;
         }
         if (h.seqId !== j.seqId - 1) {

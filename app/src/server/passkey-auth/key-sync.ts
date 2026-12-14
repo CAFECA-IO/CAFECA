@@ -3,9 +3,10 @@ import { getAddress, type Address, type Hex } from "viem";
 import { DEPLOYMENT } from "@/lib/config";
 import { keyringValidatorAbi } from "@/lib/contracts/abis";
 import { publicClient } from "../chain";
+import { assertSameChain } from "../chain-guard";
 import { queryEvents, syncIndex } from "../indexer";
 import { read, update } from "../store";
-import { putDirectoryKey, removeDirectoryKey } from "./key-directory";
+import { ensureCurrent, isCurrentDirectory, putDirectoryKey, removeDirectoryKey } from "./key-directory";
 import { revokeKeyFromChain, upsertKeyFromChain } from "./identities";
 import { keyringFor, markKeyring2 } from "../keyring-gen";
 
@@ -55,10 +56,19 @@ export function syncKeyDirectory(opts: { force?: boolean } = {}): Promise<void> 
   if (!opts.force && Date.now() - lastRun < MIN_INTERVAL_MS) return Promise.resolve();
   lastRun = Date.now();
   running = (async () => {
-    await syncIndex().catch(() => undefined);
+    // 鏈已重置而部署檔還是舊的：不同步（新鏈上是空的，照讀會把目錄與身分的金鑰當成已移除）
+    await assertSameChain();
+    const head = await syncIndex().catch(() => null);
+    // 目錄屬於另一個部署（換鏈、鏈重置或重新部署）時清空、從頭同步
+    if (!isCurrentDirectory(await read())) await update(ensureCurrent);
+    // 同步進度超過索引高度（鏈被重置、舊部署沒有 genesisHash 可比對）：同樣作廢
+    if (head !== null && (await read()).keyDirectorySync?.lastBlock !== undefined && (await read()).keyDirectorySync!.lastBlock > head)
+      await update((s) => {
+        s.keyDirectory = {};
+        delete s.keyDirectorySync;
+      });
     const st = await read();
-    // 目錄屬於另一個 KeyringValidator（換鏈或重新部署）時從頭同步
-    const from = st.keyDirectoryKeyring === (DEPLOYMENT.keyring ?? "").toLowerCase() ? (st.keyDirectorySync?.lastBlock ?? -1) : -1;
+    const from = st.keyDirectorySync?.lastBlock ?? -1;
     // queryEvents 由新到舊取；不設上限，再改成由舊到新處理
     const events = (
       await queryEvents({ names: ["KeyAdded", "KeyRemoved", "KeysWiped", "RecoveryExecuted", "Migrated"], afterBlock: from, limit: Number.MAX_SAFE_INTEGER })
@@ -89,7 +99,7 @@ export function syncKeyDirectory(opts: { force?: boolean } = {}): Promise<void> 
     }
     if (last > from) {
       await update((s) => {
-        s.keyDirectoryKeyring = (DEPLOYMENT.keyring ?? "").toLowerCase();
+        ensureCurrent(s);
         s.keyDirectorySync = { lastBlock: last, at: Date.now() };
       });
     }

@@ -146,7 +146,8 @@ export function publicEntity(r: EntityRecord) {
   };
 }
 
-function claimsRootOf(c: GcisCompany): `0x${string}` {
+/** 法人證明的 claimsRoot（核准時的商工登記資料；鏈重置後重新簽發也用它） */
+export function entityClaimsRootOf(c: GcisCompany): `0x${string}` {
   return keccak256(toHex(`ubn:${c.ubn}|name:${c.name}|responsible:${c.responsible}|change:${c.changeDate}`));
 }
 
@@ -321,7 +322,7 @@ export async function finalizeEntity(entity: Address, reviewer?: string) {
     const r = await attestIdentity(getAddress(entity), {
       subjectType: 1,
       level: 2,
-      claimsRoot: claimsRootOf(a.gcis),
+      claimsRoot: entityClaimsRootOf(a.gcis),
       expiry: Math.floor(Date.now() / 1000) + 365 * 86400,
       jurisdiction: "TW",
     });

@@ -4,6 +4,7 @@ import path from "path";
 import { decodeEventLog, getAddress, parseAbi, type Address, type Hex, type Log } from "viem";
 import { DEPLOYMENT } from "@/lib/config";
 import { publicClient } from "./chain";
+import { assertSameChain } from "./chain-guard";
 
 /**
  * 伺服器端鏈上事件索引（規格 §16.6 P0-d）
@@ -84,7 +85,7 @@ let lastSync = 0;
 let lastError: string | null = null;
 let timer: ReturnType<typeof setInterval> | null = null;
 
-const fingerprint = () => JSON.stringify(sources()) + ":" + DEPLOYMENT.startBlock + ":" + DEPLOYMENT.chainId;
+const fingerprint = () => JSON.stringify(sources()) + ":" + DEPLOYMENT.startBlock + ":" + DEPLOYMENT.chainId + ":" + (DEPLOYMENT.genesisHash ?? "").toLowerCase();
 const key = (tx: string, li: number) => `${tx}:${li}`;
 
 async function load() {
@@ -106,13 +107,17 @@ async function load() {
     seen = new Set(list.map((x) => key(x.tx, x.li)));
     state = st;
   } catch {
-    events = [];
-    seen = new Set();
-    state = { v: 1, fingerprint: fp, lastBlock: DEPLOYMENT.startBlock - 1 };
-    await fs.mkdir(DIR(), { recursive: true });
-    await fs.writeFile(path.join(DIR(), "events.jsonl"), "");
-    await saveState();
+    await reset(fp);
   }
+}
+
+async function reset(fp = fingerprint()) {
+  events = [];
+  seen = new Set();
+  state = { v: 1, fingerprint: fp, lastBlock: DEPLOYMENT.startBlock - 1 };
+  await fs.mkdir(DIR(), { recursive: true });
+  await fs.writeFile(path.join(DIR(), "events.jsonl"), "");
+  await saveState();
 }
 
 async function saveState() {
@@ -165,8 +170,15 @@ async function tsOf(b: number) {
 }
 
 async function runSync(): Promise<number> {
+  // 鏈已重置（創世區塊不符）時不索引：部署檔仍指向重置前的鏈
+  await assertSameChain();
   await (loaded ??= load());
   const head = await publicClient.getBlockNumber({ cacheTime: 0 });
+  // 鏈高比已索引的區塊低很多：鏈被重置了（舊部署沒有 genesisHash 可比對）→ 索引作廢、從 startBlock 重建
+  if (head + REORG_DEPTH < BigInt(state!.lastBlock)) {
+    console.warn(`[indexer] 鏈高 ${head} 低於已索引的 ${state!.lastBlock}，鏈可能已重置：重建索引`);
+    await reset();
+  }
   const start = BigInt(Math.max(DEPLOYMENT.startBlock, state!.lastBlock + 1 - Number(REORG_DEPTH)));
   if (head < start) return state!.lastBlock;
   for (let lo = start; lo <= head; lo += MAX_RANGE) {

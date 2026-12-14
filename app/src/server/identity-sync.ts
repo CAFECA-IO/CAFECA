@@ -1,7 +1,8 @@
 import "server-only";
 import { getAddress, type Address } from "viem";
-import { DEPLOYMENT, IdentityReason, IdentityStatus } from "@/lib/config";
+import { DEPLOYMENT, deploymentTag, IdentityReason, IdentityStatus } from "@/lib/config";
 import { publicClient } from "./chain";
+import { assertSameChain } from "./chain-guard";
 import { indexedHead, queryEvents, syncIndex } from "./indexer";
 import { attestIdentity, changeIdentityStatus, claimsRootOf, identityState } from "./identity";
 import { read, update } from "./store";
@@ -33,10 +34,15 @@ export function syncRecoveries(): Promise<SyncResult> {
 
 async function run(): Promise<SyncResult> {
   if (!DEPLOYMENT.identityRegistry) return { from: 0, to: 0, processed: [] };
+  await assertSameChain();
   const s = await read();
-  const from = (s.identitySync?.lastBlock ?? DEPLOYMENT.startBlock - 1) + 1;
+  // 進度屬於其他部署（鏈重置後同 chainId、同地址）時從 startBlock 重新掃描；已處理的事件會因鏈上狀態而跳過
+  let sync = s.identitySync?.deployment === deploymentTag() ? s.identitySync : undefined;
   // 伺服器事件索引（P0-d）：只處理索引已同步到的區塊
-  const head = await syncIndex({ force: true }).catch(() => indexedHead() ?? from - 1);
+  const head = await syncIndex({ force: true }).catch(() => indexedHead() ?? (sync?.lastBlock ?? DEPLOYMENT.startBlock - 1));
+  // 進度超過索引高度（鏈被重置、舊部署沒有 genesisHash）也作廢
+  if (sync && sync.lastBlock > head) sync = undefined;
+  const from = (sync?.lastBlock ?? DEPLOYMENT.startBlock - 1) + 1;
   const processed: SyncResult["processed"] = [];
   let done = from - 1;
   const recs = [DEPLOYMENT.recovery, ...(DEPLOYMENT.recovery2 ? [DEPLOYMENT.recovery2] : [])];
@@ -51,6 +57,7 @@ async function run(): Promise<SyncResult> {
     processed.push({ account, ...r });
     await update((st) => {
       st.identitySync = {
+        deployment: deploymentTag(),
         lastBlock: block - 1, // 同一區塊內的其他事件下次還會被掃到；已處理的會因狀態而跳過
         log: [...(st.identitySync?.log ?? []), { account, block, ...r, at: Date.now() }].slice(-200),
       };
@@ -58,7 +65,7 @@ async function run(): Promise<SyncResult> {
   }
   done = Math.max(done, head);
   await update((st) => {
-    st.identitySync = { lastBlock: done, log: st.identitySync?.log ?? [] };
+    st.identitySync = { lastBlock: done, deployment: deploymentTag(), log: st.identitySync?.log ?? [] };
   });
   return { from, to: done, processed };
 }

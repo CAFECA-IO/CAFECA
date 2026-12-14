@@ -69,8 +69,17 @@ if (process.argv.includes("--publish")) {
   process.exit(1);
 }
 
+/** 部署時鏈的創世區塊雜湊（main 一開始讀取）：寫進部署檔，App 以此偵測鏈重置（server/chain-guard.ts） */
+let GENESIS: Hex | undefined;
+
 /** 寫入部署檔，並印出要設定到該環境的 CAFECA_DEPLOYMENT */
 function saveDeployment(d: Record<string, unknown>) {
+  if (GENESIS) {
+    // 部署檔屬於重置前的鏈：不可把新合約混進舊部署檔（舊位址在新鏈上不存在）
+    if (d.genesisHash && String(d.genesisHash).toLowerCase() !== GENESIS.toLowerCase())
+      throw new Error(`部署檔 ${path.relative(ROOT, OUT_FILE)} 屬於創世區塊 ${d.genesisHash} 的鏈，目前的鏈是 ${GENESIS}（鏈已重置）：請先完整部署（npm run deploy）`);
+    d = { ...d, genesisHash: GENESIS };
+  }
   writeFileSync(OUT_FILE, JSON.stringify(d, null, 2) + "\n", { mode: 0o600 });
   console.log(`\n[${CAFECA_ENV}] 部署位址已寫入 ${path.relative(ROOT, OUT_FILE)}（不進 git）。`);
   console.log(`部署到 Caloud 時，把下面這行加入 ${CAFECA_ENV} App 的 env：\nCAFECA_DEPLOYMENT=${JSON.stringify(d)}\n`);
@@ -175,7 +184,8 @@ async function main() {
   const pub = createPublicClient({ transport: http(rpc, { timeout: 60_000 }) });
   const chainId = await pub.getChainId();
   if (chainId !== NETWORK.chainId) throw new Error(`RPC ${rpc} 回傳的 chainId ${chainId} 與網路 ${NETWORK.key}（${NETWORK.chainId}）不符`);
-  console.log(`RPC ${rpc}`);
+  GENESIS = (await pub.getBlock({ blockNumber: 0n })).hash ?? undefined;
+  console.log(`RPC ${rpc}（創世區塊 ${GENESIS}）`);
   const chain = {
     id: chainId,
     name: NETWORK.name,
@@ -458,6 +468,10 @@ async function main() {
         notes.push(`${src.name}：chainId 是 ${d.chainId ?? "（沒有）"}，不是 ${chainId}，略過`);
         continue;
       }
+      if (d.genesisHash && GENESIS && String(d.genesisHash).toLowerCase() !== GENESIS.toLowerCase()) {
+        notes.push(`${src.name}：屬於重置前的鏈（創世區塊 ${d.genesisHash}），略過`);
+        continue;
+      }
       base = d;
       baseName = src.name;
       break;
@@ -485,7 +499,13 @@ async function main() {
       );
     }
     merged.deployed = true;
+    // 部署檔的 startBlock 比鏈上合約實際出現的區塊還晚：部署檔屬於重置前的鏈，以鏈上為準
+    if (found.startBlock !== undefined && typeof merged.startBlock === "number" && merged.startBlock > found.startBlock) {
+      notes.push(`${baseName}：startBlock ${merged.startBlock} 晚於合約實際部署的區塊 ${found.startBlock}，改用 ${found.startBlock}`);
+      merged.startBlock = found.startBlock;
+    }
     merged.startBlock ??= found.startBlock ?? 0;
+    if (GENESIS) merged.genesisHash = GENESIS;
     for (const n of notes) console.log(`  註：${n}`);
     const before = existsSync(IN_FILE) ? readFileSync(IN_FILE, "utf8") : "";
     const after = JSON.stringify(merged, null, 2) + "\n";
@@ -604,6 +624,8 @@ async function main() {
     // 通用存證合約不依賴其他合約：BorgChain 上可以先單獨部署
     const d = existsSync(IN_FILE) ? JSON.parse(readFileSync(IN_FILE, "utf8")) : { chainId, deployed: false };
     if (d.chainId !== chainId) throw new Error("既有部署檔不在這條鏈上");
+    // 鏈重置後部署檔裡的舊位址沒有合約：視為沒有部署過
+    if (d.cafecaAnchor && ((await pub.getCode({ address: d.cafecaAnchor })) ?? "0x") === "0x") delete d.cafecaAnchor;
     if (d.cafecaAnchor && !process.argv.includes("--force")) throw new Error(`已經部署過 CafecaAnchor（${d.cafecaAnchor}）；要重新部署請加 --force`);
     const operator = privateKeyToAccount(env.ANCHOR_PRIVATE_KEY as Hex).address;
     const cafecaAnchor = await deploy("CafecaAnchor", [deployer.address, operator]);
@@ -752,7 +774,12 @@ async function main() {
 
   // 完整部署不覆蓋已獨立部署的通用存證合約（CafecaAnchor）與多簽
   const prev = existsSync(IN_FILE) ? (JSON.parse(readFileSync(IN_FILE, "utf8")) as Record<string, unknown>) : {};
-  const keep = prev.chainId === chainId ? { cafecaAnchor: prev.cafecaAnchor, multisig: prev.multisig } : {};
+  // 同一條鏈才沿用：chainId 相同、創世區塊相同（舊部署檔沒有記錄時改為確認合約還在），鏈重置後一律不沿用
+  const alive = async (a: unknown) => typeof a === "string" && /^0x[0-9a-fA-F]{40}$/.test(a) && ((await pub.getCode({ address: a as Address })) ?? "0x") !== "0x";
+  const sameChain = prev.chainId === chainId && (prev.genesisHash ? String(prev.genesisHash).toLowerCase() === GENESIS?.toLowerCase() : true);
+  const keep = sameChain
+    ? { cafecaAnchor: (await alive(prev.cafecaAnchor)) ? prev.cafecaAnchor : undefined, multisig: (await alive(prev.multisig)) ? prev.multisig : undefined }
+    : {};
   const out = {
     ...Object.fromEntries(Object.entries(keep).filter(([, v]) => v)),
     chainId,

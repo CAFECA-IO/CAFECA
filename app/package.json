@@ -27,7 +27,8 @@
     "probe": "node scripts/probe.mjs",
     "legacy:replay": "tsx scripts/legacy-replay.mts",
     "token:mint": "tsx scripts/token-mint.mts",
-    "borg:factory": "tsx scripts/borg-owner-factory.mts"
+    "borg:factory": "tsx scripts/borg-owner-factory.mts",
+    "chain:recover": "tsx --conditions react-server scripts/chain-recover.mts"
   },
   "dependencies": {
     "@huggingface/transformers": "^4.3.0",

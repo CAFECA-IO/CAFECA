@@ -39,6 +39,12 @@ export type Deployment = {
   ctwd?: Address;
   cusd?: Address;
   startBlock: number;
+  /**
+   * 部署時鏈的創世區塊雜湊（npm run deploy 自動寫入；舊部署沒有）。
+   * 鏈重置後 chainId 不變、CREATE3 合約地址也相同，只有創世區塊不同：
+   * 伺服器以此判斷鏈是否已重置（server/chain-guard.ts），鏈下的同步進度也以它區分部署（deploymentTag）。
+   */
+  genesisHash?: `0x${string}`;
 };
 
 /** 網路設定（deployments/networks.json，由 next.config.ts 依 CAFECA_NETWORK 選定，預設 borgchain） */
@@ -115,6 +121,14 @@ export function deploymentSnapshot(): Deployment {
   // eslint-disable-next-line @typescript-eslint/no-unused-vars
   const { twdc, ctwd, cusd, ...rest } = (deploymentCache ??= loadDeployment());
   return rest as Deployment;
+}
+
+/**
+ * 部署識別：鏈下保存的同步進度（金鑰目錄、恢復處理等）只對同一個部署有效。
+ * 鏈重置（同 chainId、CREATE3 同地址）或重新部署時 startBlock／genesisHash 會不同，進度就要作廢、從頭同步。
+ */
+export function deploymentTag(d: Pick<Deployment, "chainId" | "startBlock" | "genesisHash" | "keyring"> = DEPLOYMENT): string {
+  return [d.chainId, d.startBlock ?? 0, (d.genesisHash ?? "").toLowerCase(), (d.keyring ?? "").toLowerCase()].join(":");
 }
 
 export const CHAIN_ID = NETWORK.chainId;
