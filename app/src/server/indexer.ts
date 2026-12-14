@@ -11,7 +11,6 @@ import { assertSameChain } from "./chain-guard";
  *
  * Boltchain RPC 的 eth_getLogs 每次最多 10,000 個區塊，瀏覽器不該再從部署區塊掃描整條鏈。
  * 這裡由伺服器持續同步 CAFECA 相關事件，錢包與後台改讀索引 API：
- *   - TWDC Transfer（錢包紀錄、聊天中的轉帳）
  *   - KeyringValidator KeyAdded／KeyRemoved／KeysWiped／LimitsSetByAdmin（Passkey 登入反查身分、額度紀錄）
  *   - IdentityRegistry Attested／Suspended／Revoked（實名狀態歷程）
  *   - RecoveryValidator RecoveryExecuted（恢復後重新簽發或暫停）
@@ -28,7 +27,6 @@ const MIN_INTERVAL_MS = 2_000;
 const DIR = () => path.join(/*turbopackIgnore: true*/ process.cwd(), "data", "index");
 
 const ABI = parseAbi([
-  "event Transfer(address indexed from, address indexed to, uint256 value)",
   "event KeyAdded(address indexed account, bytes32 indexed keyId, uint8 keyClass)",
   "event KeyRemoved(address indexed account, bytes32 indexed keyId)",
   "event KeysWiped(address indexed account)",
@@ -43,11 +41,10 @@ const ABI = parseAbi([
   "event EntityCreated(address indexed entity, address indexed firstAdmin, bytes32 salt)",
 ]);
 
-/** 每個合約只接受它自己的事件（例如 Transfer 只收 TWDC 的） */
+/** 每個合約只接受它自己的事件 */
 function sources(): Record<string, string[]> {
   const d = DEPLOYMENT;
   const m: Record<string, string[]> = {
-    [d.twdc]: ["Transfer"],
     [d.keyring]: ["KeyAdded", "KeyRemoved", "KeysWiped", "LimitsSetByAdmin"],
     [d.recovery]: ["RecoveryExecuted"],
   };
@@ -239,24 +236,6 @@ export async function indexStatus() {
 }
 
 const eq = (a: unknown, b: string) => typeof a === "string" && a.toLowerCase() === b;
-
-export type TransferRow = { hash: Hex; logIndex: number; from: Address; to: Address; value: string; block: number; ts: number };
-
-/** 帳戶的 TWDC 轉帳（新到舊）；before 為分頁游標（區塊號，不含） */
-export async function transfersOf(account: Address, limit = 50, before?: number): Promise<{ transfers: TransferRow[]; lastBlock: number }> {
-  await ready();
-  const me = account.toLowerCase();
-  const out: TransferRow[] = [];
-  for (let i = events.length - 1; i >= 0 && out.length < limit; i--) {
-    const x = events[i];
-    if (x.e !== "Transfer" || (before !== undefined && x.b >= before)) continue;
-    if (!eq(x.a.from, me) && !eq(x.a.to, me)) continue;
-    out.push({ hash: x.tx, logIndex: x.li, from: x.a.from as Address, to: x.a.to as Address, value: String(x.a.value), block: x.b, ts: x.t });
-  }
-  // events 依寫入順序（大致依區塊）；同一批內依區塊、logIndex 由新到舊排序
-  out.sort((p, q) => q.block - p.block || q.logIndex - p.logIndex);
-  return { transfers: out, lastBlock: state!.lastBlock };
-}
 
 /** 曾經加入這把金鑰、而且之後沒有被移除或清除的帳戶（呼叫端仍應以 getKey 確認） */
 export async function accountsOfKey(keyId: Hex): Promise<Address[]> {

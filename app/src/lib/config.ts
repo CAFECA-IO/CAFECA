@@ -33,11 +33,6 @@ export type Deployment = {
   erc7739Hasher?: Address;
   entityFactory?: Address;
   paymaster: Address;
-  /** 額度計價代幣（KeyringValidator、工廠的預設額度）；新部署＝CTWD */
-  twdc: Address;
-  /** 管理者鑄造的法幣計價代幣（CafecaStable）；舊部署以 npm run deploy -- --tokens 增量加上 */
-  ctwd?: Address;
-  cusd?: Address;
   startBlock: number;
   /**
    * 部署時鏈的創世區塊雜湊（npm run deploy 自動寫入；舊部署沒有）。
@@ -116,10 +111,10 @@ export const DEPLOYMENT: Deployment = new Proxy({} as Deployment, {
 });
 
 /** 伺服器端：目前的部署位址（給根 layout 注入瀏覽器） */
-/** 交給瀏覽器的部署資訊：不含代幣合約位址（App 不提供代幣功能，也不對外公布代幣地址） */
+/** 交給瀏覽器的部署資訊：去掉舊部署檔留下的代幣欄位（twdc、ctwd、cusd 已不使用，也不對外公布） */
 export function deploymentSnapshot(): Deployment {
   // eslint-disable-next-line @typescript-eslint/no-unused-vars
-  const { twdc, ctwd, cusd, ...rest } = (deploymentCache ??= loadDeployment());
+  const { twdc, ctwd, cusd, ...rest } = (deploymentCache ??= loadDeployment()) as Deployment & Record<"twdc" | "ctwd" | "cusd", unknown>;
   return rest as Deployment;
 }
 
@@ -133,7 +128,7 @@ export function deploymentTag(d: Pick<Deployment, "chainId" | "startBlock" | "ge
 
 export const CHAIN_ID = NETWORK.chainId;
 
-/** 原生幣代號（BorgChain：nanite） */
+/** 原生幣代號（BorgChain：BOLT；networks.json 的 native.symbol） */
 export const NATIVE_SYMBOL = NETWORK.native.symbol;
 
 /** 瀏覽器一律經由 /api/rpc 代理（避免 CORS 與 mixed content），伺服器直連 RPC_URL */
@@ -150,13 +145,6 @@ export const boltchain = cafecaChain;
 
 export const EXPLORER = NETWORK.explorer;
 
-export const TWDC_DECIMALS = 6;
-
-
-/** 實體卡售價（測試網以 TWDC 支付給發卡方） */
-export const CARD_PRICE_TWDC = "1200";
-/** 代稱設定後即固定；每次變更的費用 */
-export const HANDLE_CHANGE_PRICE_TWDC = "150";
 
 /** 金鑰類別、權限需求（對應 KeyringValidator 的 enum）：DAILY＝裝置金鑰（所有裝置同級），MASTER＝實體卡 */
 export const KeyClass = { NONE: 0, DAILY: 1, MASTER: 2 } as const;

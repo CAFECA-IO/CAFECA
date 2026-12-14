@@ -16,7 +16,6 @@ const names = {
   CafecaMultisig: "CafecaMultisig.sol/CafecaMultisig",
   CafecaAnchor: "CafecaAnchor.sol/CafecaAnchor",
   CafecaCreate3Factory: "CafecaCreate3Factory.sol/CafecaCreate3Factory",
-  CafecaStable: "CafecaStable.sol/CafecaStable",
   CafecaBorgOwner: "CafecaBorgOwner.sol/CafecaBorgOwner",
   CafecaBorgOwnerFactory: "CafecaBorgOwner.sol/CafecaBorgOwnerFactory",
   KeyringValidator2: "KeyringValidator2.sol/KeyringValidator2",

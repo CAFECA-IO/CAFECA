@@ -1,8 +1,8 @@
 "use client";
 
 import { createContext, useCallback, useContext, useState, type ReactNode } from "react";
-import { formatUnits, type Address, type Hex } from "viem";
-import { EXPLORER, TWDC_DECIMALS } from "@/lib/config";
+import { type Address, type Hex } from "viem";
+import { EXPLORER } from "@/lib/config";
 
 export function cx(...c: (string | false | null | undefined)[]) {
   return c.filter(Boolean).join(" ");
@@ -132,11 +132,6 @@ export function Notice({ children, tone = "neutral" }: { children: ReactNode; to
 export function short(a?: string | null, n = 4) {
   if (!a) return "";
   return `${a.slice(0, 2 + n)}…${a.slice(-n)}`;
-}
-
-export function fmtTwdc(v: bigint | string | number, digits = 2) {
-  const n = Number(formatUnits(BigInt(v), TWDC_DECIMALS));
-  return n.toLocaleString("zh-TW", { minimumFractionDigits: 0, maximumFractionDigits: digits });
 }
 
 export function TxLink({ hash, label, className }: { hash: Hex | string; label?: string; className?: string }) {

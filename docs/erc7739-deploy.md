@@ -227,7 +227,7 @@ CAFECA_ENV=production npm run deploy -- --erc7739
 | 4. 移除舊模組的卡片（有卡時） | `keyring.removeKey(卡片)` | keyring2 | 該張卡片本身 |
 | 5. 移動備援金鑰（有 KYC 時） | 伺服器撤銷第一代的備援金鑰；使用者送 `recovery2.setGuardian` | keyring2 | 裝置金鑰 |
 
-- `tokens` 為 TWDC、原生幣、CTWD、CUSD（有部署者），額度與當日用量從第一代讀取，使用者無法自訂。
+- `tokens` 只有原生幣 BOLT（`address(0)`；額度只以 BOLT 計價），額度與當日用量從第一代讀取，使用者無法自訂。
 - 安裝 keyring2 之後、封存之前，keyring2 只接受第 3 步的操作，畫面會提示盡快完成。
 - 伺服器偵測到 keyring2 已安裝（鏈上 `accountState` 或索引到 `Migrated` 事件）後，在身分紀錄寫入 `keyring2At`。之後只接受 keyring2 格式的簽章，鏈不可用時也一樣。
 

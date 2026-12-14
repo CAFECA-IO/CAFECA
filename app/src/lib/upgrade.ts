@@ -22,12 +22,11 @@ export const BURN_KEY = {
 } as const;
 
 /**
- * 要從第一代複製額度的代幣（額度、當日用量）。只能在伺服器呼叫：瀏覽器拿到的部署資訊不含代幣地址，
- * 在瀏覽器算會漏掉 TWDC，排程的 hash 也會和伺服器對不上。瀏覽器一律用 /api/identity/upgrade 回傳的 tokens。
+ * 要從第一代複製額度的代幣（額度、當日用量）：額度只以 BOLT（原生幣，address(0)）計價。
+ * 瀏覽器仍一律用 /api/identity/upgrade 回傳的 tokens，排程的 hash 才會和伺服器一致。
  */
 export function migrateTokens(): Address[] {
-  const list = [DEPLOYMENT.twdc, zeroAddress, DEPLOYMENT.ctwd, DEPLOYMENT.cusd].filter(Boolean) as Address[];
-  return [...new Map(list.map((a) => [a.toLowerCase(), a])).values()];
+  return [zeroAddress];
 }
 
 export function installCalls(tokens: Address[]) {

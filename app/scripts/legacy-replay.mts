@@ -7,7 +7,7 @@
  * 舊工廠與舊帳戶實作是由舊部署者（deployments/legacy-identities.json）以 CREATE 在固定的 nonce 部署，
  * 所以只要舊部署者在新鏈依序送到同樣的 nonce，就能在新鏈得到完全相同的地址：
  *   - 帳戶實作：CafecaAccount(本鏈的 EntryPoint)
- *   - 工廠：IdentityAccountFactory(帳戶實作, 本鏈的 KeyringValidator、RecoveryValidator、TWDC…)
+ *   - 工廠：IdentityAccountFactory(帳戶實作, 本鏈的 KeyringValidator、RecoveryValidator、BOLT 額度…)
  * 之後同一把 FIDO2 根金鑰在本鏈以這個工廠建立帳戶，就會回到原本的身分地址。
  *
  * 舊部署者金鑰檔只需要一行：LEGACY_DEPLOYER_PRIVATE_KEY=0x…（或 DEPLOYER_PRIVATE_KEY=0x…）。
@@ -24,10 +24,10 @@ import {
   getContractAddress,
   http,
   parseEther,
-  parseUnits,
   type Abi,
   type Address,
   type Hex,
+  zeroAddress,
 } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
 import { CAFECA_ENV, DEPLOYMENT_FILE, ENV_FILE, NETWORK } from "./network.mjs";
@@ -72,7 +72,7 @@ const funder = privateKeyToAccount(parseEnv(funderFile).DEPLOYER_PRIVATE_KEY as 
 
 if (!existsSync(DEPLOYMENT_FILE)) throw new Error(`找不到 ${path.relative(ROOT, DEPLOYMENT_FILE)}，請先完成本環境的部署`);
 const dep = JSON.parse(readFileSync(DEPLOYMENT_FILE, "utf8"));
-for (const k of ["entryPoint", "keyring", "recovery", "twdc"]) if (!dep[k]) throw new Error(`部署檔缺少 ${k}`);
+for (const k of ["entryPoint", "keyring", "recovery"]) if (!dep[k]) throw new Error(`部署檔缺少 ${k}`);
 
 const rpc = process.env.CAFECA_RPC_URL ?? NETWORK.rpc;
 const chain = { id: NETWORK.chainId, name: NETWORK.name, nativeCurrency: NETWORK.native, rpcUrls: { default: { http: [rpc] } } } as const;
@@ -107,11 +107,12 @@ if (implDone && factoryDone) {
     legacyCfg.accountImpl.address,
     dep.keyring,
     dep.recovery,
-    dep.twdc,
-    parseUnits("10000", 6),
-    parseUnits("30000", 6),
+    // 額度只以 BOLT 計價（與 deploy.ts 的 boltLimits 相同）：defaultToken＝address(0)，nativeDaily＝0
+    zeroAddress,
     native("NATIVE_DEFAULT_PER_TX", "10"),
     native("NATIVE_DEFAULT_DAILY", "50"),
+    0n,
+    0n,
   ];
   const factoryData = encodeDeployData({ ...artifact("IdentityAccountFactory"), args: factoryArgs } as never);
   const gasAccount = ((await pub.estimateGas({ account: legacy.address, data: accountData })) * 13n) / 10n;

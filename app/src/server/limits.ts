@@ -1,6 +1,6 @@
 import "server-only";
-import { formatUnits, parseUnits, type Address, type Hex } from "viem";
-import { DEPLOYMENT, TWDC_DECIMALS } from "@/lib/config";
+import { formatEther, parseEther, zeroAddress, type Address, type Hex } from "viem";
+import { DEPLOYMENT } from "@/lib/config";
 import { keyringValidatorAbi } from "@/lib/contracts/abis";
 import { operatorTx, publicClient } from "./chain";
 import { queryEvents, syncIndex } from "./indexer";
@@ -8,6 +8,7 @@ import { keyringFor } from "./keyring-gen";
 
 /**
  * 交易額度管理（KeyringValidator v2）：只有 limitAdmin 能調升或調降，使用者不能自行修改。
+ * 額度只以 BOLT（原生幣，token = address(0)）計價，金額單位為 BOLT（18 位小數）。
  * 測試網 limitAdmin＝營運錢包；正式環境改為多簽，後台只負責產生交易。
  */
 
@@ -22,17 +23,17 @@ export async function limitAdmin(): Promise<Address | null> {
 export async function limitsOf(account: Address) {
   const kr = await keyringFor(account);
   const [lim, sp, st] = await Promise.all([
-    publicClient.readContract({ address: kr, abi: keyringValidatorAbi, functionName: "limits", args: [DEPLOYMENT.twdc, account] }),
-    publicClient.readContract({ address: kr, abi: keyringValidatorAbi, functionName: "spent", args: [DEPLOYMENT.twdc, account] }),
+    publicClient.readContract({ address: kr, abi: keyringValidatorAbi, functionName: "limits", args: [zeroAddress, account] }),
+    publicClient.readContract({ address: kr, abi: keyringValidatorAbi, functionName: "spent", args: [zeroAddress, account] }),
     publicClient.readContract({ address: kr, abi: keyringValidatorAbi, functionName: "accountState", args: [account] }),
   ]);
   const now = Number((await publicClient.getBlock()).timestamp);
   const inWindow = now - Number(sp[1]) < 24 * 3600;
   return {
     initialized: st[2],
-    perTx: formatUnits(lim[0], TWDC_DECIMALS),
-    daily: formatUnits(lim[1], TWDC_DECIMALS),
-    spentToday: inWindow ? formatUnits(sp[0], TWDC_DECIMALS) : "0",
+    perTx: formatEther(lim[0]),
+    daily: formatEther(lim[1]),
+    spentToday: inWindow ? formatEther(sp[0]) : "0",
   };
 }
 
@@ -43,17 +44,17 @@ export async function limitHistory(account: Address) {
   return logs.map((l) => ({
     block: l.b,
     tx: l.tx,
-    perTx: formatUnits(BigInt(String(l.a.perTx)), TWDC_DECIMALS),
-    daily: formatUnits(BigInt(String(l.a.daily)), TWDC_DECIMALS),
+    perTx: formatEther(BigInt(String(l.a.perTx))),
+    daily: formatEther(BigInt(String(l.a.daily))),
     reason: Number(l.a.reason),
     admin: l.a.admin as Address,
   }));
 }
 
 export async function setLimitsFor(account: Address, perTx: string, daily: string, reason: number): Promise<Hex> {
-  const p = parseUnits(perTx, TWDC_DECIMALS);
-  const d = parseUnits(daily, TWDC_DECIMALS);
-  const rc = await operatorTx({ address: await keyringFor(account), abi: keyringValidatorAbi, functionName: "setLimitsFor", args: [account, DEPLOYMENT.twdc, p, d, reason] } as never);
+  const p = parseEther(perTx);
+  const d = parseEther(daily);
+  const rc = await operatorTx({ address: await keyringFor(account), abi: keyringValidatorAbi, functionName: "setLimitsFor", args: [account, zeroAddress, p, d, reason] } as never);
   await syncIndex({ force: true }).catch(() => undefined); // 讓紀錄立刻出現
   return rc.transactionHash;
 }

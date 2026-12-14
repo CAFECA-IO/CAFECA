@@ -14,7 +14,6 @@ CAFECA 以**創世區塊雜湊**區分。
 | 存證（CafecaAnchor） | 新合約要從第 1 筆開始，本機歷史卻已經到第 n 筆，後續全部 `SeqIdMismatch` | **自動**：背景工作在新合約上 `checkpoint` 接續第 n 筆，再照常上鏈。也可以在後台手動執行 |
 | 錢包合約 | 新鏈上沒有任何身分的錢包合約。第三方網站以 `isValidSignature`（ERC-1271）驗證登入，所以一定驗不過，網站只會顯示「無法驗證這次登入」 | **自動＋手動**：錢包簽署第三方登入前，若錢包合約不存在，會先請平台部署（`/api/identity/deploy`）。也可以在後台按「部署」一次重新部署所有已登記的身分 |
 | 實名證明（IdentityRegistry／AttestationRegistry） | 新合約是空的，所有人變成 L0 | **手動**：依資料庫的核准結果重新簽發，在後台 `/admin/chain` 或執行 `npm run chain:recover -- reattest` |
-| 鏈上代幣餘額（CTWD／CUSD） | 全部歸零 | 依營運決定，以 `npm run token:mint` 重新鑄造 |
 | Borg 發行者 | 協定合約的 `isIssuer` 也被清掉 | 請 Borg 平臺重新執行 `setIssuer` |
 
 部署識別（`deploymentTag`）由 chainId、startBlock、創世區塊、keyring 組成。

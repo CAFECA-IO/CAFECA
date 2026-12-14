@@ -10,7 +10,6 @@ import { keyringOf, recoveryFor, sign1271 } from "@/lib/keyring";
 
 type ChainState = {
   deployed: boolean;
-  twdc: bigint;
   bolt: bigint;
   masterMode: boolean;
   level: number;
@@ -38,7 +37,7 @@ type Ctx = {
   setShowBalance: (v: boolean) => void;
 };
 
-const EMPTY: ChainState = { deployed: false, twdc: 0n, bolt: 0n, masterMode: false, level: 0, identityStatus: null, recoveryPending: false, guardian: null, loaded: false };
+const EMPTY: ChainState = { deployed: false, bolt: 0n, masterMode: false, level: 0, identityStatus: null, recoveryPending: false, guardian: null, loaded: false };
 
 const WalletCtx = createContext<Ctx | null>(null);
 
@@ -103,7 +102,6 @@ export function WalletProvider({ children }: { children: ReactNode }) {
       ]);
       setChain({
         deployed: !!code && code !== "0x",
-        twdc: 0n,
         bolt: 0n,
         masterMode: st[1] > 0,
         level: att.level,

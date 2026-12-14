@@ -26,7 +26,6 @@
     "test": "tsx --conditions react-server --test \"src/**/*.test.ts\"",
     "probe": "node scripts/probe.mjs",
     "legacy:replay": "tsx scripts/legacy-replay.mts",
-    "token:mint": "tsx scripts/token-mint.mts",
     "borg:factory": "tsx scripts/borg-owner-factory.mts",
     "chain:recover": "tsx --conditions react-server scripts/chain-recover.mts"
   },
