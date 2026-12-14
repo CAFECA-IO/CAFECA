@@ -23,6 +23,7 @@
  *   之後的部署都經由它以 CREATE3 進行；合約地址只由（部署者、合約名稱）決定。
  *
  * 增量部署通用存證合約 CafecaAnchor（資產 epoch、資料證明、稽核紀錄）：npm run deploy -- --cafeca-anchor
+ * 增量部署共同帳戶（CafecaSharedAccount 實作＋工廠）：npm run deploy -- --shared-account
  *   上鏈金鑰 ANCHOR_PRIVATE_KEY 會被設為 operator；部署者為 owner。
  *
  * 增量部署 IdentityRegistry v2（規格 §16.2）：npm run deploy -- --identity
@@ -211,9 +212,10 @@ async function main() {
   const anchorOnly = process.argv.includes("--anchor");
   const cafecaAnchorOnly = process.argv.includes("--cafeca-anchor");
   const create3Only = process.argv.includes("--create3-factory");
+  const sharedOnly = process.argv.includes("--shared-account");
   const deposit = factoryOnly ? 0n : parseEther(env.PAYMASTER_DEPOSIT ?? "5");
   const stake = factoryOnly ? 0n : parseEther(env.PAYMASTER_STAKE ?? "1");
-  if (!identityOnly && !entityOnly && !cafecaAnchorOnly && !create3Only && !process.argv.includes("--erc7739") && balance < deposit + stake + parseEther(factoryOnly ? "0.2" : "1")) {
+  if (!identityOnly && !entityOnly && !cafecaAnchorOnly && !create3Only && !sharedOnly && !process.argv.includes("--erc7739") && balance < deposit + stake + parseEther(factoryOnly ? "0.2" : "1")) {
     console.error(`\n部署者地址：${deployer.address}`);
     console.error(`請轉入 ${NETWORK.native.symbol} 到這個地址（目前 ${formatEther(balance)} ${NETWORK.native.symbol}），再執行一次 npm run deploy。`);
     console.error("私鑰已存在 .env.local 的 DEPLOYER_PRIVATE_KEY，請妥善保管。\n");
@@ -394,6 +396,8 @@ async function main() {
     entityFactory: "EntityAccountFactory",
     auditAnchor: "AuditAnchor",
     cafecaAnchor: "CafecaAnchor",
+    sharedAccountImpl: "CafecaSharedAccount",
+    sharedAccountFactory: "CafecaSharedAccountFactory",
     erc7739Hasher: "Erc7739Hasher",
     keyring2: "KeyringValidator2",
     recovery2: "RecoveryValidator2",
@@ -599,6 +603,23 @@ async function main() {
     return;
   }
 
+  /** 共同帳戶：不可升級的實作＋工廠（不依賴其他合約；CREATE3 部署，換創世後地址不變） */
+  async function deploySharedAccount() {
+    const sharedAccountImpl = await deploy("CafecaSharedAccount");
+    const sharedAccountFactory = await deploy("CafecaSharedAccountFactory", [sharedAccountImpl]);
+    return { sharedAccountImpl, sharedAccountFactory };
+  }
+
+  // 只部署共同帳戶（既有部署增量加上：npm run deploy -- --shared-account）
+  if (sharedOnly) {
+    const d = existsSync(IN_FILE) ? JSON.parse(readFileSync(IN_FILE, "utf8")) : { chainId, deployed: false };
+    if (d.chainId !== chainId) throw new Error("既有部署檔不在這條鏈上");
+    const sa = await deploySharedAccount();
+    saveDeployment({ ...d, ...sa });
+    console.log(`完成 ✓ 共同帳戶實作 ${sa.sharedAccountImpl}、工廠 ${sa.sharedAccountFactory} 已寫入 ${path.relative(ROOT, OUT_FILE)}`);
+    return;
+  }
+
   if (cafecaAnchorOnly) {
     // 通用存證合約不依賴其他合約：BorgChain 上可以先單獨部署
     const d = existsSync(IN_FILE) ? JSON.parse(readFileSync(IN_FILE, "utf8")) : { chainId, deployed: false };
@@ -740,6 +761,7 @@ async function main() {
   const paymaster = await deployPaymaster(entryPoint, identityRegistry, channelManager);
   const { memberValidator, entityFactory } = await deployEntity(accountImpl, identityRegistry);
   const auditAnchor = await deploy("AuditAnchor", [deployer.address]);
+  const { sharedAccountImpl, sharedAccountFactory } = await deploySharedAccount();
 
   // 完整部署不覆蓋已獨立部署的通用存證合約（CafecaAnchor）與多簽
   const prev = existsSync(IN_FILE) ? (JSON.parse(readFileSync(IN_FILE, "utf8")) as Record<string, unknown>) : {};
@@ -767,6 +789,8 @@ async function main() {
     entityFactory,
     auditAnchor,
     paymaster,
+    sharedAccountImpl,
+    sharedAccountFactory,
     startBlock,
   };
   saveDeployment(out);

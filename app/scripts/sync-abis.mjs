@@ -15,6 +15,8 @@ const names = {
   AuditAnchor: "AuditAnchor.sol/AuditAnchor",
   CafecaMultisig: "CafecaMultisig.sol/CafecaMultisig",
   CafecaAnchor: "CafecaAnchor.sol/CafecaAnchor",
+  CafecaSharedAccount: "CafecaSharedAccount.sol/CafecaSharedAccount",
+  CafecaSharedAccountFactory: "CafecaSharedAccountFactory.sol/CafecaSharedAccountFactory",
   CafecaCreate3Factory: "CafecaCreate3Factory.sol/CafecaCreate3Factory",
   CafecaBorgOwner: "CafecaBorgOwner.sol/CafecaBorgOwner",
   CafecaBorgOwnerFactory: "CafecaBorgOwner.sol/CafecaBorgOwnerFactory",

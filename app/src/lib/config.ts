@@ -23,6 +23,9 @@ export type Deployment = {
   legacyFactory?: Address;
   legacyAccountImpl?: Address;
   multisig?: Address;
+  /** 共同帳戶（CafecaSharedAccount 實作與工廠；npm run deploy -- --shared-account 增量部署） */
+  sharedAccountImpl?: Address;
+  sharedAccountFactory?: Address;
   /**
    * ERC-7739 世代（docs/erc7739-deploy.md；npm run deploy -- --erc7739 增量部署）：
    * 新身分由 factory3 建立（身分種類 v3），第一代身分可遷移到 keyring2。沒有時為 undefined，一切維持第一代。
