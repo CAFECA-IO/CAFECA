@@ -251,7 +251,7 @@ export function parseChannelString(s: string): SignInChannel | null {
   return { id: m[1], sitePub: m[2], walletPub: m[3], expiresAt: Number(m[4]) };
 }
 
-const ERC1271_ABI = [
+export const ERC1271_ABI = [
   { type: "function", name: "isValidSignature", stateMutability: "view", inputs: [{ type: "bytes32" }, { type: "bytes" }], outputs: [{ type: "bytes4" }] },
 ] as const;
 const LEVEL_ABI = [

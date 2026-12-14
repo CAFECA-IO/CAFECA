@@ -16,6 +16,7 @@ import { PasskeyIcon, CheckIcon, XIcon } from "./icons";
 import { useWallet } from "./wallet-provider";
 import { Badge, Button, Notice, Switch, cx, errMsg, short } from "./ui";
 import { sign1271 } from "@/lib/keyring";
+import { ensureAccountDeployed, whyUnverifiable } from "@/lib/signin-check";
 
 type SiteMeta = { name?: string; icon?: string };
 
@@ -120,7 +121,7 @@ async function deliver(req: SignInRequest, payload: SignInResponse | SignInError
 }
 
 export function SignInApprove({ request }: { request: SignInRequest }) {
-  const { wallet, handle: sessionHandle, chain } = useWallet();
+  const { wallet, handle: sessionHandle, chain, refresh } = useWallet();
   const w = wallet!;
   const [lookedUp, setLookedUp] = useState<string | null>(null);
   useEffect(() => {
@@ -180,6 +181,7 @@ export function SignInApprove({ request }: { request: SignInRequest }) {
   };
   const [allowChannel, setAllowChannel] = useState(!!request.channel);
   const [busy, setBusy] = useState<"approve" | "deny" | null>(null);
+  const [stage, setStage] = useState<"deploy" | "verify" | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState<"posted" | "denied" | null>(null);
 
@@ -191,7 +193,12 @@ export function SignInApprove({ request }: { request: SignInRequest }) {
     setBusy("approve");
     setError(null);
     try {
-      if (!chain.deployed && chain.loaded) throw new Error("身分合約尚未部署，無法簽署登入");
+      // 網站以錢包合約的 isValidSignature（ERC-1271）驗證：個人錢包還沒部署時先由平台部署（不需要再簽一次）
+      if (!asEntity) {
+        setStage("deploy");
+        if ((await ensureAccountDeployed(subject)) === "deployed") refresh().catch(() => undefined);
+        setStage(null);
+      }
       let granted = (Object.keys(grant) as Claim[]).filter((c) => grant[c] && request.claims?.includes(c) && !(asEntity ? PERSON_ONLY : ENTITY_ONLY).includes(c));
       // 個人資料由 KYC 簽章者簽成 credential（綁定這個網站與這次登入的 nonce）；沒有資料的項目不列入同意範圍
       let credential: KycCredential | null = null;
@@ -226,6 +233,11 @@ export function SignInApprove({ request }: { request: SignInRequest }) {
         // ERC-7739：keyring2 的身分以巢狀 EIP-712 簽 SignIn（網站仍以 isValidSignature(hash) 驗證）
         signature = (await sign1271(w, { typed: signInTypedData(subject, CHAIN_ID, message) })).signature;
       }
+      // 送出前以網站相同的方式驗一次：驗不過就不送出（避免網站只顯示「無法驗證這次登入」）
+      setStage("verify");
+      const why = await whyUnverifiable(subject, hash, signature, { entity: asEntity });
+      setStage(null);
+      if (why) throw new Error(why);
       const res: SignInResponse = {
         v: 1,
         type: "cafeca:auth",
@@ -246,6 +258,7 @@ export function SignInApprove({ request }: { request: SignInRequest }) {
       setError(errMsg(e));
     } finally {
       setBusy(null);
+      setStage(null);
     }
   };
 
@@ -380,6 +393,8 @@ export function SignInApprove({ request }: { request: SignInRequest }) {
       )}
       {insecure && <Notice tone="warn">這個網站使用未加密的 http 連線（僅限本機開發）。</Notice>}
       {chain.recoveryPending && <Notice tone="danger">你的身分正在進行恢復程序，網站可能會拒絕這次登入。</Notice>}
+      {stage === "deploy" && <Notice>第一次登入其他網站：正在建立你的鏈上錢包合約（約 10 秒，不需要再簽署）…</Notice>}
+      {stage === "verify" && <Notice>正在確認網站能驗證這次登入…</Notice>}
       {error && <Notice tone="danger">{error}</Notice>}
 
       <div className={cx("text-center text-xs", expired ? "text-danger" : "text-ink-3")}>

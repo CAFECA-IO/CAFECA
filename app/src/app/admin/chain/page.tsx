@@ -12,6 +12,7 @@ type Res = {
   startBlock: number;
   genesis: { ok: boolean; expected?: string; actual?: string; error?: string };
   anchors: Anchor[] | { error: string };
+  accounts: { todo: { account: string; kind: string; why: string }[]; done: number; skipped: { account: string; why: string }[] } | { error: string };
   reattest: { todo: Item[]; done: Item[]; skipped: Item[] } | { error: string };
 };
 
@@ -44,8 +45,8 @@ export default function AdminChainPage() {
     load();
   }, [load]);
 
-  const act = async (action: "checkpoint" | "reattest", body: string) => {
-    const ok = await confirm({ title: action === "checkpoint" ? "接續存證歷史？" : "重新簽發實名證明？", body, confirmLabel: "執行" });
+  const act = async (action: "checkpoint" | "redeploy" | "reattest", body: string) => {
+    const ok = await confirm({ title: action === "checkpoint" ? "接續存證歷史？" : action === "redeploy" ? "重新部署錢包合約？" : "重新簽發實名證明？", body, confirmLabel: "執行" });
     if (ok === false) return;
     setBusy(action);
     try {
@@ -66,6 +67,7 @@ export default function AdminChainPage() {
 
   const anchors = data && Array.isArray(data.anchors) ? data.anchors : [];
   const ra = data && "todo" in data.reattest ? data.reattest : null;
+  const acc = data && "todo" in data.accounts ? data.accounts : null;
   const needCp = anchors.filter((a) => a.action === "checkpoint").length;
 
   return (
@@ -116,6 +118,48 @@ export default function AdminChainPage() {
                     <Badge tone={a.action === "none" ? "ok" : a.action === "checkpoint" ? "warn" : "danger"}>{a.action === "none" ? "正常" : a.action === "checkpoint" ? "需要接續" : "需人工確認"}</Badge>
                   </div>
                 ))}
+              </div>
+            )}
+          </AdminSection>
+
+          <AdminSection
+            title="錢包合約"
+            description="第三方網站以錢包合約的 isValidSignature 驗證登入，錢包合約不在鏈上時一定驗不過。平台代為部署（不需要使用者簽章），鏈上只會有根金鑰；其他裝置由使用者在「安全」頁同步。使用者登入第三方網站前，錢包也會自動部署。"
+            action={
+              acc && acc.todo.length > 0 && (
+                <Button size="sm" busy={busy === "redeploy"} onClick={() => act("redeploy", `部署 ${acc.todo.length} 個身分的錢包合約（每個 1 筆交易，由營運錢包付手續費）。`)}>
+                  部署 {acc.todo.length} 個
+                </Button>
+              )
+            }
+          >
+            {!acc ? (
+              <p className="text-sm text-danger">{(data.accounts as { error: string }).error}</p>
+            ) : (
+              <div className="space-y-3">
+                <div className="grid grid-cols-3 gap-2">
+                  <AdminStat compact label="待部署" value={acc.todo.length} />
+                  <AdminStat compact label="已部署" value={acc.done} />
+                  <AdminStat compact label="無法代為部署" value={acc.skipped.length} />
+                </div>
+                {[
+                  { title: "待部署", list: acc.todo },
+                  { title: "無法代為部署", list: acc.skipped },
+                ].map(
+                  (g) =>
+                    g.list.length > 0 && (
+                      <Panel key={g.title} title={g.title}>
+                        <ul className="divide-y divide-line text-sm">
+                          {g.list.slice(0, 200).map((i) => (
+                            <li key={i.account} className="flex flex-wrap justify-between gap-2 py-1.5">
+                              <span className="font-mono">{short(i.account)}</span>
+                              <span className="text-ink-3">{i.why}</span>
+                            </li>
+                          ))}
+                        </ul>
+                      </Panel>
+                    ),
+                )}
               </div>
             )}
           </AdminSection>

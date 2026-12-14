@@ -2,6 +2,7 @@ import "server-only";
 import { getAddress, type Address, type Hex } from "viem";
 import { DEPLOYMENT, deploymentTag, IdentityStatus } from "@/lib/config";
 import { identityRegistryAbi } from "@/lib/contracts/abis";
+import { deployIdentityAccount, deployTargetOf, isDeployed, isSkip, type DeploySkip } from "./account-deploy";
 import { planCheckpoints, runCheckpoints } from "./anchor/checkpoint";
 import { writeAudit } from "./audit";
 import { publicClient } from "./chain";
@@ -17,6 +18,8 @@ import { read, update, type KycCase, type Store } from "./store";
  * 資料庫是唯一真實來源，鏈上狀態只是見證；重新部署後新合約是空的：
  * - 金鑰目錄、恢復處理的同步進度：依 deploymentTag 自動作廢、從頭同步（不需要動作）
  * - 存證（CafecaAnchor）：新合約以 checkpoint 接續本機歷史（worker 會自動做；這裡可預覽、手動執行）
+ * - 錢包合約：已登記的身分由平台重新部署（工廠不需要使用者簽章；只有根金鑰會在鏈上，其他裝置金鑰由使用者同步）
+ *   沒有重新部署的身分，第三方登入（ERC-1271）一定驗不過；錢包在登入前也會自動部署（/api/identity/deploy）
  * - 實名證明（IdentityRegistry v2＋AttestationRegistry v1）：依資料庫中仍有效的核准結果重新簽發（本模組）
  *
  * 重新簽發只重現原本的狀態，不放寬任何條件：
@@ -150,14 +153,61 @@ export async function runReattest(who: string, opts: { limit?: number } = {}) {
   return { results, skipped: plan.skipped, alreadyDone: plan.done.length, remaining: Math.max(0, plan.todo.length - results.length) };
 }
 
+export type RedeployItem = { account: Address; kind: string; why: string };
+export type RedeployPlan = { todo: RedeployItem[]; done: number; skipped: DeploySkip[] };
+
+/** 已登記、尚未在這條鏈上部署錢包合約的身分 */
+export async function planRedeploy(): Promise<RedeployPlan> {
+  if (!DEPLOYMENT.deployed) throw new Error("尚未部署");
+  const s = await read();
+  const todo: RedeployItem[] = [];
+  const skipped: DeploySkip[] = [];
+  let done = 0;
+  for (const [acct, id] of Object.entries(s.identities ?? {})) {
+    if (id.closedAt) continue;
+    const t = deployTargetOf(s, acct);
+    if (isSkip(t)) {
+      skipped.push(t);
+      continue;
+    }
+    if (await isDeployed(t.account)) {
+      done++;
+      continue;
+    }
+    // 第一代身分在舊鏈遷移過 keyring2：新部署的錢包是第一代，使用者要重新完成安全升級，第三方才驗得過
+    const migrated = t.kind !== "v3" && !!id.keyring2At;
+    todo.push({ account: t.account, kind: t.kind, why: migrated ? "部署後需要使用者重新完成安全升級（keyring2）" : "只部署根金鑰；其他裝置由使用者同步" });
+  }
+  return { todo, done, skipped };
+}
+
+export async function runRedeploy(who: string, opts: { limit?: number } = {}) {
+  const g = await checkGenesis({ force: true });
+  if (!g.ok) throw new Error(g.error);
+  const plan = await planRedeploy();
+  const results: { account: Address; kind: string; tx?: string; error?: string }[] = [];
+  await writeAudit({ who, action: "chain.redeploy.start", deployment: deploymentTag(), todo: plan.todo.length });
+  for (const i of plan.todo.slice(0, opts.limit ?? plan.todo.length)) {
+    try {
+      const r = await deployIdentityAccount(i.account);
+      results.push({ account: i.account, kind: i.kind, tx: r.tx ?? "exists" });
+    } catch (e) {
+      results.push({ account: i.account, kind: i.kind, error: e instanceof Error ? e.message.split("\n")[0].slice(0, 300) : String(e) });
+    }
+  }
+  await writeAudit({ who, action: "chain.redeploy.done", deployment: deploymentTag(), ok: results.filter((r) => r.tx).length, failed: results.filter((r) => r.error).length });
+  return { results, skipped: plan.skipped, alreadyDone: plan.done, remaining: Math.max(0, plan.todo.length - results.length) };
+}
+
 /** 後台與 CLI 用的總覽 */
 export async function chainResetStatus() {
   const genesis = await checkGenesis({ force: true });
-  const [anchors, reattest] = await Promise.all([
+  const [anchors, accounts, reattest] = await Promise.all([
     planCheckpoints().catch((e) => ({ error: (e as Error).message })),
+    genesis.ok ? planRedeploy().catch((e) => ({ error: (e as Error).message })) : Promise.resolve({ error: genesis.error }),
     genesis.ok ? planReattest().catch((e) => ({ error: (e as Error).message })) : Promise.resolve({ error: genesis.error }),
   ]);
-  return { deployment: deploymentTag(), startBlock: DEPLOYMENT.startBlock, genesis, anchors, reattest };
+  return { deployment: deploymentTag(), startBlock: DEPLOYMENT.startBlock, genesis, anchors, accounts, reattest };
 }
 
 export { runCheckpoints };
