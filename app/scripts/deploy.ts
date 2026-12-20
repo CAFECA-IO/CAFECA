@@ -7,7 +7,7 @@
  * 也會自動產生其餘服務金鑰（paymaster 簽章、發卡方、KYC、Visa 處理商、商家）並寫回 .env.local，
  * 每個環境（CAFECA_ENV＝development／staging／production）部署自己的合約、使用自己的金鑰：
  *   金鑰：development 用 .env.local，其他用 .env.deploy.<env>；部署結果：deployments/<network>.<env>.json。
- *   兩者都不進 git。部署完成後印出 CAFECA_DEPLOYMENT=…，貼到該環境（Caloud App）的 env。
+ *   兩者都不進 git。部署完成後將公開 JSON 或印出的 CAFECA_DEPLOYMENT=… 匯入該環境的 /admin/contracts。
  *   例：CAFECA_ENV=staging npm run deploy -- --cafeca-anchor
  *
  * 增量部署 ERC-7739 世代（docs/erc7739-deploy.md）：npm run deploy -- --erc7739
@@ -75,7 +75,7 @@ const ROOT = process.cwd();
 const OUT_FILE = DEPLOYMENT_FILE;
 const IN_FILE = DEPLOYMENT_FILE;
 if (process.argv.includes("--publish")) {
-  console.error("部署結果不進 git，已不支援 --publish。請把部署後印出的 CAFECA_DEPLOYMENT 設定到該環境的 env。");
+  console.error("部署結果不進 git，已不支援 --publish。請在該環境的 /admin/contracts 匯入公開部署檔。");
   process.exit(1);
 }
 
@@ -92,7 +92,7 @@ function saveDeployment(d: Record<string, unknown>) {
   }
   writeFileSync(OUT_FILE, JSON.stringify(d, null, 2) + "\n", { mode: 0o600 });
   console.log(`\n[${CAFECA_ENV}] 部署位址已寫入 ${path.relative(ROOT, OUT_FILE)}（不進 git）。`);
-  console.log(`部署到 Caloud 時，把下面這行加入 ${CAFECA_ENV} App 的 env：\nCAFECA_DEPLOYMENT=${JSON.stringify(d)}\n`);
+  console.log(`請在 ${CAFECA_ENV} 的 /admin/contracts 匯入部署檔或貼上以下整行，驗證後再套用。\nCAFECA_DEPLOYMENT=${JSON.stringify(d)}\n`);
 }
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -599,7 +599,7 @@ async function main() {
     console.log("部署法人帳戶合約…");
     const e = await deployEntity(d.accountImpl, d.identityRegistry);
     saveDeployment({ ...d, ...e });
-    console.log(`完成 ✓ 已寫入 ${path.relative(ROOT, OUT_FILE)}；請重新啟動 npm run dev／start（或更新該環境的 CAFECA_DEPLOYMENT）`);
+    console.log(`完成 ✓ 已寫入 ${path.relative(ROOT, OUT_FILE)}，請在管理後台更新合約地址`);
     return;
   }
 
@@ -647,7 +647,7 @@ async function main() {
     if (d.auditAnchor && !process.argv.includes("--force")) throw new Error(`已經部署過 AuditAnchor（${d.auditAnchor}）；要重新部署請加 --force`);
     const auditAnchor = await deploy("AuditAnchor", [deployer.address]);
     saveDeployment({ ...d, auditAnchor });
-    console.log(`完成 ✓ 已寫入 ${path.relative(ROOT, OUT_FILE)}；請重新啟動 npm run dev／start（或更新該環境的 CAFECA_DEPLOYMENT）`);
+    console.log(`完成 ✓ 已寫入 ${path.relative(ROOT, OUT_FILE)}，請在管理後台更新合約地址`);
     return;
   }
 
@@ -694,7 +694,7 @@ async function main() {
     );
     saveDeployment({ ...d, erc7739Hasher, keyring2, recovery2, factory3 });
     console.log(`完成 ✓ keyring2 ${keyring2}、recovery2 ${recovery2}、factory3 ${factory3}`);
-    console.log("下一步：把印出的 CAFECA_DEPLOYMENT 設到該環境並重新啟動。之後新建立的身分使用第三版工廠，既有身分在「安全」頁升級。");
+    console.log("請在 /admin/contracts 匯入並套用設定。之後新建立的身分使用第三版工廠，既有身分在「安全」頁升級。");
     return;
   }
 

@@ -160,4 +160,4 @@ if (implDone && factoryDone) {
 const out = { ...dep, legacyFactory: legacyCfg.factory.address, legacyAccountImpl: legacyCfg.accountImpl.address };
 writeFileSync(DEPLOYMENT_FILE, JSON.stringify(out, null, 2) + "\n", { mode: 0o600 });
 console.log(`\n已寫入 ${path.relative(ROOT, DEPLOYMENT_FILE)}（legacyFactory、legacyAccountImpl）`);
-console.log(`部署到 Caloud 時，更新該環境的 env：\nCAFECA_DEPLOYMENT=${JSON.stringify(out)}`);
+console.log(`請在 /admin/contracts 匯入最後的部署檔或貼上以下整行。\nCAFECA_DEPLOYMENT=${JSON.stringify(out)}`);

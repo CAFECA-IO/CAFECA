@@ -18,7 +18,7 @@ let cache: { at: number; ttl: number; r: GenesisCheck } | null = null;
 
 export async function checkGenesis(opts: { force?: boolean } = {}): Promise<GenesisCheck> {
   const expected = DEPLOYMENT.genesisHash?.toLowerCase();
-  if (!DEPLOYMENT.deployed || !expected) return { ok: true };
+  if (!expected) return { ok: true };
   if (!opts.force && cache && Date.now() - cache.at < cache.ttl) return cache.r;
   let r: GenesisCheck;
   try {
@@ -26,7 +26,7 @@ export async function checkGenesis(opts: { force?: boolean } = {}): Promise<Gene
     r =
       actual === expected
         ? { ok: true, expected, actual }
-        : { ok: false, expected, actual, error: `鏈已重置：創世區塊 ${actual} 與部署檔的 ${expected} 不符，請重新部署合約並更新 CAFECA_DEPLOYMENT` };
+        : { ok: false, expected, actual, error: `鏈已重置：創世區塊 ${actual} 與部署檔的 ${expected} 不符，請重新部署合約並在管理後台更新合約地址` };
   } catch (e) {
     // RPC 不可用不是重置：交給各模組原本的重試處理
     return { ok: true, expected, error: e instanceof Error ? e.message.split("\n")[0] : String(e) };

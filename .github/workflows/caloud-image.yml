@@ -1,4 +1,4 @@
-# 建置 CAFECA 錢包服務映像並推送到 ghcr.io（Caloud compose 只引用映像，不在平台上 build）
+# 供 deploy/caloud/compose.yml 使用的預建映像。從 GitHub 匯入的 Caloud 專案另由 .caloud/compose.yml 建置。
 name: caloud-image
 
 on:

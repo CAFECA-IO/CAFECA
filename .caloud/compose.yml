@@ -1,0 +1,48 @@
+# Caloud「匯入專案」以儲存庫根目錄為基準。對外服務 app:10002。
+# 執行期專案變數自動注入 app，勿把合約、私鑰或密碼放入 build args。
+services:
+  app:
+    build: ./app
+    expose: ["10002"]
+    environment:
+      PUBLIC_ORIGIN: ${PUBLIC_ORIGIN:-${CALOUD_ORIGIN:-}}
+      SESSION_SECRET: ${SESSION_SECRET:-${CALOUD_GEN_SESSION_SECRET:-}}
+      CRON_SECRET: ${CRON_SECRET:-${CALOUD_GEN_CRON_SECRET:-}}
+      CALOUD_ENV: ${CALOUD_ENV:-}
+    volumes:
+      - app-data:/app/data
+
+  # 只讓排程取得共用密鑰。驗證環境不執行同步、清除或上鏈。
+  cron:
+    image: curlimages/curl:8.11.1
+    depends_on:
+      app:
+        condition: service_healthy
+    environment:
+      CALOUD_ENV: ${CALOUD_ENV:-}
+      CRON_SECRET: ${CRON_SECRET:-${CALOUD_GEN_CRON_SECRET:-}}
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        if [ "$$CALOUD_ENV" = verify ]; then
+          exec sleep infinity
+        fi
+        test -n "$$CRON_SECRET" || { echo "missing CRON_SECRET" >&2; exit 1; }
+        base=http://app:10002/api
+        last_entity=""
+        last_maintenance=""
+        while true; do
+          curl -fsS --max-time 240 -X POST "$$base/identity/sync" >/dev/null || echo "identity sync failed"
+          now=$$(date -u +%H%M)
+          day=$$(date -u +%F)
+          if [ "$$now" -ge 1917 ] && [ "$$day" != "$$last_entity" ]; then
+            curl -fsS --max-time 240 -X POST "$$base/entity/sync" >/dev/null && last_entity=$$day || echo "entity sync failed"
+          fi
+          if [ "$$now" -ge 1941 ] && [ "$$day" != "$$last_maintenance" ]; then
+            curl -fsS --max-time 240 -X POST -H "x-cafeca-cron: $$CRON_SECRET" "$$base/maintenance" >/dev/null && last_maintenance=$$day || echo "maintenance failed"
+          fi
+          sleep 300
+        done
+
+volumes:
+  app-data:

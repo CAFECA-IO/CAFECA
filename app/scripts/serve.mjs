@@ -1,0 +1,31 @@
+import { fork } from "node:child_process";
+
+// 容器 PID 1 保持不變。等舊的 Next.js 程序結束後才啟動下一版，兩者不共寫 data。
+let child;
+let stopping = false;
+function start() {
+  child = fork("./server.js", [], { env: { ...process.env, CAFECA_SUPERVISED: "1" } });
+  let reload = false;
+  child.on("message", (message) => {
+    if (message === "cafeca:reload-contracts" && !stopping && !reload) {
+      reload = true;
+      // after() 通知時 HTTP socket 可能還在處理回應。讓 Node 先完成收尾，
+      // 避免立即查詢版本的 keep-alive 連線阻擋 server.close()。
+      const previous = child;
+      setTimeout(() => {
+        if (!stopping && previous === child) previous.kill("SIGTERM");
+      }, 200).unref();
+    }
+  });
+  child.on("exit", (code) => {
+    if (reload && !stopping) start();
+    else process.exitCode = stopping ? 0 : (code ?? 1);
+  });
+}
+for (const signal of ["SIGTERM", "SIGINT"]) {
+  process.on(signal, () => {
+    stopping = true;
+    child.kill(signal);
+  });
+}
+start();

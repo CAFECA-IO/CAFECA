@@ -17,7 +17,6 @@
  * 治理權已移交多簽時，第 2、5 步會印出要由多簽送出的交易，送出後再重跑 execute。
  */
 import { copyFileSync, existsSync, readFileSync, writeFileSync } from "fs";
-import path from "path";
 import { deploymentFile, ENV_FILE, NETWORK } from "./network.mjs";
 
 const [cmd, ...flags] = process.argv.slice(2);
@@ -92,6 +91,7 @@ if (cmd !== "plan" && cmd !== "execute") {
   process.exit(1);
 }
 
+await (await import("../src/server/contract-settings")).loadContractSettings();
 const { DEPLOYMENT, IdentityStatus } = await import("../src/lib/config");
 const { attestationRegistryAbi, identityRegistryAbi } = await import("../src/lib/contracts/abis");
 const { operatorTx, operatorWallet, publicClient } = await import("../src/server/chain");

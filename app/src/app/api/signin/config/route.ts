@@ -46,6 +46,6 @@ export async function GET(req: Request) {
     disclosure: { endpoint: `${origin}/api/rp/disclosures`, fields: FIELDS, legal_bases: BASES, package: { jwe: { alg: "ECDH-ES", enc: "A256GCM" }, jws: "ES256" }, jwks: await disclosureJwks() },
   };
   return Response.json(body, {
-    headers: { "access-control-allow-origin": "*", "cache-control": "public, max-age=300" },
+    headers: { "access-control-allow-origin": "*", "cache-control": "no-store" },
   });
 }

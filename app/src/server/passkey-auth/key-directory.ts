@@ -5,7 +5,7 @@ import { read, update, type DirectoryKey, type Store } from "../store";
 
 /**
  * 目錄是否屬於目前的部署。只比對 keyring 地址不夠：鏈重置後 chainId 與 CREATE3 地址都不變，
- * 所以以 deploymentTag（chainId、startBlock、創世區塊、keyring）區分。
+ * 所以以 deploymentTag（chainId、startBlock、創世區塊、keyring、keyring2）區分。
  */
 export function isCurrentDirectory(s: Store): boolean {
   return s.keyDirectoryDeployment === deploymentTag();

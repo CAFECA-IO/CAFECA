@@ -120,7 +120,7 @@ ABI 與部署用 bytecode 已經更新：`app/scripts/artifacts/KeyringValidator
    - 已部署過時，再執行只會更新部署檔、印出設定。確定要重新部署才加 `--force`；不要在已有使用者後重新部署，否則已經用舊 keyring2 的身分會失去對照。
    - `--factory`、`--identity`、`--entity`、`--anchor` 也改用同樣的方式讀取並更新部署檔。
 
-3. **更新環境變數**：把印出的 `CAFECA_DEPLOYMENT` 設到該環境的 Caloud App env，然後重新部署或重新啟動 App。
+3. 在該環境的 [合約地址後台](caloud.md#管理後台設定合約地址) 匯入部署檔，核對新增的四個地址並套用，確認新版已生效。
    本機開發只要重新啟動 `npm run dev`。
 
 4. **確認**：
@@ -133,7 +133,7 @@ ABI 與部署用 bytecode 已經更新：`app/scripts/artifacts/KeyringValidator
 
 ### 回復方式
 
-- 停止建立 v3 身分：從 `CAFECA_DEPLOYMENT` 移除 `factory3` 後重新啟動。之後的新身分回到第一代工廠。
+- 停止建立 v3 身分時，在 `/admin/contracts` 編輯目前設定，僅清空 `factory3`，驗證並套用。之後的新身分回到第一代工廠。
 - **`keyring2` 與 `recovery2` 不可移除**：已建立的 v3 身分和已升級的身分都依賴它們。
 - 鏈上的 keyring2 無法撤回；已遷移的身分無法回到第一代，這是設計上的保證。
 
@@ -152,7 +152,7 @@ staging 已依第 4 節確認無誤、合約稽核完成後才做。整個過程
 4. **備份**：
    - `deployments/borgchain.production.json`。
    - 金鑰檔。
-   - 目前正式 App 的 `CAFECA_DEPLOYMENT`（Caloud App env 或伺服器環境變數）。
+   - 從正式站 `/admin/contracts` 匯出的使用中版本。執行增量部署時可用 `--from <檔案>` 指向這份 JSON。
 5. **公告**（建議）：「安全」頁會出現「安全性升級」。可以先準備客服說明：升級要等 72 小時，有實體卡的人需要用卡片確認。
 
 ### 4b.2 部署
@@ -183,8 +183,7 @@ CAFECA_ENV=production npm run deploy -- --erc7739
 
 - 金鑰檔是 `.env.deploy.production`；也可以用 `CAFECA_ENV_FILE=.env.local` 指定。
 - 部署檔會自動補齊並寫回。
-- 最後印出 `CAFECA_DEPLOYMENT=…`。把這一行設到正式 App 的 env（Caloud App 設定，或伺服器的環境變數），然後重新部署或重新啟動 App。
-- 若正式 App 讀的是環境變數 `CAFECA_DEPLOYMENT`，**一定要更新它**。只更新檔案的話，App 還是沿用舊設定（不會壞，只是新功能不生效）。
+- 將最後印出的 `CAFECA_DEPLOYMENT=…` 整行貼到正式站 `/admin/contracts`，核對四個地址與版本差異，驗證並套用。已有後台版本時，更新伺服器環境變數不會覆蓋它。
 
 中途失敗（網路、gas）時直接重跑同一個指令：已部署的合約會沿用，不會重複部署。
 
@@ -212,7 +211,7 @@ CAFECA_ENV=production npm run deploy -- --erc7739
 
 | 狀況 | 處理 |
 | --- | --- |
-| 新身分建立或登入失敗 | 從正式 App 的 `CAFECA_DEPLOYMENT` 移除 `factory3` 後重新啟動：新身分回到第一代工廠。已建立的 v3 身分仍可使用（保留 `keyring2`、`recovery2`） |
+| 新身分建立或登入失敗 | 在正式站合約地址後台僅移除 `factory3` 並套用，新身分回到第一代工廠。保留 `keyring2`、`recovery2` 與 `erc7739Hasher` 供既有身分使用 |
 | 升級中的會員卡在某一步 | 升級畫面會依鏈上狀態顯示下一步，重整頁面即可繼續；完成安裝前，任何一台裝置都可以在升級區塊「取消升級」 |
 | 需要整個停用新版 | 無法撤回：v3 身分與已升級的身分都依賴 `keyring2`、`recovery2`，**不要移除這兩個欄位**，也不要用 `--force` 重新部署 |
 

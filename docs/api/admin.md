@@ -10,6 +10,20 @@
 
 ---
 
+## `/api/admin/contracts` 合約地址 — `admin`
+
+所有操作都需要管理者工作階段。POST 使用 `application/json`。設定與復原步驟見[管理後台設定合約地址](../caloud.md#管理後台設定合約地址)。
+
+| 方法 | 主體 | 結果 |
+|---|---|---|
+| GET | 無 | `active` 及 `revision` 是目前程序使用的設定與版本（0 表示尚無後台版本）。`current` 是磁碟最新版本，另有 `previous` 及是否自動重啟的 `automatic` |
+| POST | `{ action: "preview", revision, deployment }` | 回傳正規化的 `deployment`、查核區塊 `block`、程式碼數量 `count`、關聯數 `links`、`token` 及毫秒時間戳 `expires`。無儲存或交易 |
+| POST | `{ action: "apply", revision, deployment, token, expires, reason }` | 使用預覽回傳的完整部署內容，附 1 至 200 字原因。回傳已儲存的 `revision` 與 `automatic`。等待 GET 的使用中版本追上已儲存版本後才算生效 |
+
+欄位錯誤回 400，版本衝突或驗證失效回 409，鏈或合約不符回 422，無法取得鏈資料可回 502。歷史版本沿用同一組預覽與套用操作。
+
+智能代理另用 `POST /api/admin/borg`。送出 `{ action: "check-factory", factory, previous }` 驗證已有的主人合約工廠，確認後以 `import-factory` 重驗並儲存。`previous` 為現有工廠地址，首次設定填 `null`。回傳 `factory`、`protocol`、`chainId`，不發送交易。
+
 ## 人員登入與管理
 
 ### `/api/admin/session`

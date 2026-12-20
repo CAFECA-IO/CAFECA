@@ -1,18 +1,20 @@
-# CAFECA 錢包服務容器映像（部署到 Caloud；計畫 D-1）
-# 在 GitHub Actions 建置並推送到 ghcr.io/cafeca-io/cafeca-app，Caloud 的 compose 只引用映像（不使用 build）。
+# CAFECA 錢包服務。Caloud 專案從 app/ 建置，舊版 App 也能使用 GitHub Actions 發布的映像。
 #   docker build --build-arg CAFECA_NETWORK=borgchain -t cafeca-app ./app
 # 網路（deployments/networks.json）以 build arg 指定並在建置時寫進程式；
-# 部署位址（合約地址）不進映像，執行時由 CAFECA_DEPLOYMENT 環境變數提供，所以同一個映像可用於預備與正式環境。
+# 合約地址由後台儲存在 /app/data，未設定時沿用 CAFECA_DEPLOYMENT。
 
 ARG NODE_VERSION=24.22.1
 
 FROM node:${NODE_VERSION}-bookworm-slim AS build
+RUN apt-get update \
+  && apt-get install -y --no-install-recommends ca-certificates python3 make g++ \
+  && rm -rf /var/lib/apt/lists/*
 WORKDIR /app
-ENV NEXT_TELEMETRY_DISABLED=1
+ENV NEXT_TELEMETRY_DISABLED=1 ONNXRUNTIME_NODE_INSTALL=skip
 COPY package.json package-lock.json ./
 COPY scripts/fetch-models.mjs scripts/fetch-models.mjs
-# postinstall 會下載 MediaPipe 與 KYC 模型（public/mediapipe、models/kyc）
-RUN npm ci
+# CPU 版 ONNX 已隨套件提供。pkcs11js 是 optionalDependency，編譯失敗時 npm 仍可能回報成功。
+RUN npm ci --no-audit --no-fund && node -e "require('pkcs11js')"
 COPY . .
 ARG CAFECA_NETWORK=borgchain
 ENV CAFECA_NETWORK=${CAFECA_NETWORK}
@@ -29,15 +31,20 @@ ENV NODE_ENV=production \
     PORT=10002 \
     HOSTNAME=0.0.0.0
 COPY --from=build --chown=node:node /app/.next/standalone ./
+# HSM 介面在執行時動態載入，Next.js 的檔案追蹤可能略過原生模組。
+COPY --from=build /app/node_modules/pkcs11js ./node_modules/pkcs11js
 COPY --from=build --chown=node:node /app/.next/static ./.next/static
 COPY --from=build --chown=node:node /app/public ./public
 COPY --from=build --chown=node:node /app/content ./content
 COPY --from=build --chown=node:node /app/models ./models
 COPY --from=build --chown=node:node /app/scripts/probe.mjs ./scripts/probe.mjs
+COPY --from=build --chown=node:node /app/scripts/serve.mjs ./scripts/serve.mjs
 # data/ 放在 Caloud 的 named volume（store.json、事件索引、KYC 檔案）
 RUN mkdir -p /app/data && chown node:node /app/data
 USER node
+RUN test -s public/mediapipe/face_landmarker.task \
+  && node -e "require('pkcs11js'); require('onnxruntime-node'); require('sharp'); import('@huggingface/transformers')"
 EXPOSE 10002
 HEALTHCHECK --interval=30s --timeout=5s --start-period=60s --retries=3 \
-  CMD node -e "fetch('http://127.0.0.1:'+(process.env.PORT||10002)+'/.well-known/cafeca-configuration').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
-CMD ["node", "server.js"]
+  CMD node -e "const fs=require('node:fs'); fs.accessSync('data',fs.constants.R_OK|fs.constants.W_OK); fetch('http://127.0.0.1:'+(process.env.PORT||10002)+'/.well-known/cafeca-configuration').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
+CMD ["node", "scripts/serve.mjs"]

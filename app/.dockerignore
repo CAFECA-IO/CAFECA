@@ -2,7 +2,10 @@ node_modules
 .next
 data
 .env*
-!.env.example
+**/.env*
+**/rp-key.json
+**/*.pem
+**/*.key
 deployments/*.json
 !deployments/networks.json
 models

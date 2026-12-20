@@ -1,5 +1,5 @@
 import "server-only";
-import { encodeAbiParameters, formatEther, getAddress, type Hex } from "viem";
+import { encodeAbiParameters, formatEther, getAddress, isAddress, parseAbi, zeroAddress, zeroHash, type Hex } from "viem";
 import factoryArtifact from "../../../scripts/artifacts/CafecaBorgOwnerFactory.json";
 import { writeAudit } from "../audit";
 import { backendName, pairwiseMac } from "../keys";
@@ -9,6 +9,7 @@ import { read, update, type BorgSettings } from "../store";
 import { chainError, borgPublic, borgRelayer } from "./chain";
 import { borgConfig, borgConfigDetail, type Source } from "./config";
 import { generateKey, issuerSigner, keySource, relayerAccount, saltMac, type BorgKey } from "./keys";
+import { predictOwner } from "./owner";
 
 /**
  * 管理後台的 Borg 設定（ADR-15）：檢查、設定、產生金鑰、部署工廠、開關。
@@ -23,7 +24,7 @@ export type Step = {
   detail?: string;
   source?: string;
   /** 可在後台執行的操作 */
-  actions?: ("generate" | "rotate" | "edit" | "deploy" | "enable" | "disable")[];
+  actions?: ("generate" | "rotate" | "edit" | "deploy" | "import" | "enable" | "disable")[];
   /** 已有會員使用、不能再更換 */
   locked?: string;
   how: string[];
@@ -133,9 +134,9 @@ export async function borgSetup() {
       value: cfg.ownerFactory,
       source: SRC[d.ownerFactory.source],
       detail: cfg.ownerFactory && factoryOk === false ? "這個地址在鏈上沒有合約" : !cfg.ownerFactory && !relayerReady ? "部署需要代送錢包先有 nanite" : undefined,
-      actions: d.ownerFactory.source === "env" || ownersExist || !relayerReady ? undefined : ["deploy"],
-      locked: ownersExist ? "已有會員的主人合約由它建立，不能更換" : undefined,
-      how: ["代送錢包有 nanite 後按「部署」，由代送錢包部署並自動記錄地址。", "也可以 npm run borg:factory 部署後設定 BORG_OWNER_FACTORY。"],
+      actions: d.ownerFactory.source === "env" || ownersExist ? undefined : relayerReady ? ["import", "deploy"] : ["import"],
+      locked: ownersExist ? "已有會員的主人合約由它建立，不能更換" : d.ownerFactory.source === "env" ? "工廠地址由 BORG_OWNER_FACTORY 固定" : undefined,
+      how: ["已有工廠時選「匯入地址」，驗證協定和地址推導後儲存，不需要代送錢包。", "新建工廠才需要有 nanite 的代送錢包，按「部署」會送出交易並自動記錄地址。"],
     },
     {
       key: "issuer-listed",
@@ -240,6 +241,37 @@ export async function adminUpdateSettings(by: string, p: Patch) {
   return out;
 }
 
+/** 只讀驗證既有工廠。與錢包部署分開，沿用 Borg 自己的 RPC、協定與會員鎖定規則。 */
+export async function adminImportFactory(by: string, address: unknown, expected: unknown, save: boolean) {
+  const d = await borgConfigDetail();
+  if (d.ownerFactory.source === "env") throw new HttpError(409, "工廠地址由環境變數設定");
+  if (await ownersExist()) throw new HttpError(409, "已有會員的主人合約由目前的工廠建立，不能更換");
+  if (typeof address !== "string" || !isAddress(address) || address === zeroAddress) throw new HttpError(400, "請填寫有效的主人合約工廠地址");
+  const factory = getAddress(address);
+  const previous = d.ownerFactory.value ?? null;
+  if (expected !== previous) throw new HttpError(409, "工廠已變更，請重新檢查");
+  if (factory.toLowerCase() === previous?.toLowerCase()) throw new HttpError(400, "已使用這個工廠");
+  const pub = await borgPublic();
+  const abi = parseAbi(["function protocol() view returns (address)", "function predict(bytes32,bytes32,bytes32,bytes32) view returns (address)"]);
+  const args = [zeroHash, zeroHash, zeroHash, zeroHash] as const;
+  const [id, code, protocol, owner] = await Promise.all([
+    pub.getChainId(), pub.getCode({ address: factory }),
+    pub.readContract({ address: factory, abi, functionName: "protocol" }),
+    pub.readContract({ address: factory, abi, functionName: "predict", args }),
+  ]).catch(() => { throw new HttpError(422, "無法驗證主人合約工廠，請檢查 RPC、地址與合約版本"); });
+  if (id !== d.chainId.value || !code || code === "0x" || protocol.toLowerCase() !== d.protocol.value.toLowerCase() ||
+      owner !== predictOwner(factory, protocol, ...args)) throw new HttpError(422, "鏈 ID、協定或主人合約地址推導不符");
+  if (save) await update(async (s) => {
+    const now = await borgConfigDetail(s.borgSettings ?? {});
+    if (Object.keys(s.borgOwners ?? {}).length || (now.ownerFactory.value ?? null) !== previous ||
+        now.chainId.value !== id || now.protocol.value !== d.protocol.value || now.rpcUrl.value !== d.rpcUrl.value)
+      throw new HttpError(409, "會員或鏈設定已變更，請重新檢查");
+    await writeAudit({ who: by, action: "borg.factory.import", previous, factory, protocol, chainId: id });
+    s.borgSettings = { ...(s.borgSettings ?? {}), ownerFactory: factory, updatedAt: Date.now(), updatedBy: by };
+  });
+  return { factory, protocol, chainId: id };
+}
+
 /** 由代送錢包部署主人合約工廠並記錄地址 */
 export async function adminDeployFactory(by: string) {
   const d = await borgConfigDetail();
@@ -267,6 +299,8 @@ export async function adminDeployFactory(by: string) {
   if (r.status !== "success" || !r.contractAddress) throw new HttpError(502, `部署交易失敗（${hash}）`);
   const factory = getAddress(r.contractAddress);
   await update((s) => {
+    if (Object.keys(s.borgOwners ?? {}).length || s.borgSettings?.ownerFactory !== d.ownerFactory.value)
+      throw new HttpError(409, `會員或設定已變更，未切換至新部署的工廠 ${factory}`);
     s.borgSettings = { ...(s.borgSettings ?? {}), ownerFactory: factory, updatedAt: Date.now(), updatedBy: by };
   });
   await writeAudit({ who: by, action: "borg.factory.deploy", factory, tx: hash });

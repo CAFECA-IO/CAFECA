@@ -5,7 +5,7 @@ import { writeAudit } from "../audit";
 import { saltMac } from "./keys";
 import { HttpError } from "../session";
 import { read, update, type BorgOwner, type Store } from "../store";
-import { requireBorg } from "./config";
+import { borgConfigDetail, requireBorg } from "./config";
 
 /**
  * 主人合約（contracts/src/borg/CafecaBorgOwner.sol）：每位申請成為 drone 主人的會員一個。
@@ -60,9 +60,12 @@ export async function prepareOwner(account: string, k: RootKey): Promise<BorgOwn
   if (!kycOf(s0, account).l2) throw new HttpError(403, "成為區塊鏈智能代理主人需先完成實名驗證（L2）");
   const salt = await ownerSalt(account);
   const owner = predictOwner(cfg.ownerFactory, cfg.protocol, salt, k.qx, k.qy, k.rpIdHash);
-  const rec = await update((s) => {
+  const rec = await update(async (s) => {
     s.borgOwners ??= {};
     if (s.borgOwners[lower(account)]) return s.borgOwners[lower(account)];
+    const current = await borgConfigDetail(s.borgSettings ?? {});
+    if (current.ownerFactory.value !== cfg.ownerFactory || current.protocol.value !== cfg.protocol || current.chainId.value !== cfg.chainId)
+      throw new HttpError(409, "工廠或鏈設定已變更，請重新確認主人合約");
     const r: BorgOwner = {
       account: lower(account),
       owner,

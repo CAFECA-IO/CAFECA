@@ -7,7 +7,7 @@
  *   npm run chain:recover -- redeploy [--limit N] 重新部署已登記身分的錢包合約（第三方登入以錢包合約驗證）
  *   npm run chain:recover -- reattest [--limit N] 依資料庫的核准結果重新簽發實名證明（可重跑，已簽發的略過）
  *
- * 部署位址讀 CAFECA_DEPLOYMENT，沒有時讀 deployments/<network>.<env>.json；金鑰讀該環境的金鑰檔。
+ * 部署位址優先讀後台版本，再讀 CAFECA_DEPLOYMENT 或 deployments/<network>.<env>.json。
  */
 import { existsSync, readFileSync } from "fs";
 import { deploymentFile, ENV_FILE, NETWORK } from "./network.mjs";
@@ -27,6 +27,7 @@ const p = deploymentFile();
 if (p && !process.env.CAFECA_DEPLOYMENT) process.env.CAFECA_DEPLOYMENT = JSON.stringify(JSON.parse(readFileSync(p, "utf8")));
 if (!process.env.NEXT_PUBLIC_CAFECA_NETWORK) process.env.NEXT_PUBLIC_CAFECA_NETWORK = JSON.stringify(NETWORK);
 
+await (await import("../src/server/contract-settings")).loadContractSettings();
 const { chainResetStatus, runCheckpoints, runReattest, runRedeploy } = await import("../src/server/chain-reset");
 const limitArg = () => {
   const i = flags.indexOf("--limit");

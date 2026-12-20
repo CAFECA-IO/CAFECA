@@ -130,7 +130,7 @@ export default function Onboarding() {
 
       {!DEPLOYMENT.deployed && (
         <div className="mb-4">
-          <Notice tone="warn">合約尚未部署到 {NETWORK.name}。請在專案目錄執行 npm run deploy。</Notice>
+          <Notice tone="warn">{NETWORK.name} 錢包合約尚未設定完成。請聯絡網站管理者。</Notice>
         </div>
       )}
 

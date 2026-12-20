@@ -1,7 +1,7 @@
 import "server-only";
 import type { Address } from "viem";
 import { HttpError } from "../session";
-import { read } from "../store";
+import { read, type BorgSettings } from "../store";
 
 /**
  * Borg drone 的主人（ADR-15，docs/architecture.md 6.1）：設定與功能開關。
@@ -30,8 +30,8 @@ function pick<T>(env: T | undefined, admin: T | undefined, def: T): { value: T; 
 }
 
 /** 設定值與來源（後台顯示用） */
-export async function borgConfigDetail() {
-  const a = (await read()).borgSettings ?? {};
+export async function borgConfigDetail(settings?: BorgSettings) {
+  const a = settings ?? (await read()).borgSettings ?? {};
   const enabledEnv = envStr("BORG_ENABLED");
   return {
     enabled: pick(enabledEnv === undefined ? undefined : enabledEnv === "1", a.enabled, false),

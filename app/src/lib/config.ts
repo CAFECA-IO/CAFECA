@@ -1,4 +1,5 @@
 import { defineChain, type Address } from "viem";
+import { publicDeployment } from "./deployment";
 
 export type Deployment = {
   chainId: number;
@@ -80,8 +81,7 @@ declare global {
 /**
  * 部署位址（合約地址）**不進 git、也不在建置時寫進程式**，而是在執行時讀取，
  * 讓同一個映像可以部署到不同環境、各自使用自己的合約：
- * - 伺服器：環境變數 CAFECA_DEPLOYMENT（JSON）。Caloud 在 App 的 env 設定；
- *   本機 npm run dev／start 由 next.config.ts 從 deployments/<network>.<env>.json 載入（該檔不進 git）。
+ * - 伺服器：啟動時由後台版本填入 CAFECA_DEPLOYMENT，沒有後台版本才沿用原環境設定或本機部署檔。
  * - 瀏覽器：根 layout 把伺服器的值注入為 window.__CAFECA_DEPLOYMENT__。
  * chainId 與網路不符時視為尚未部署。
  */
@@ -101,7 +101,7 @@ function loadDeployment(): Deployment {
     console.warn(`[CAFECA] 部署位址的 chainId（${d.chainId}）與網路 ${NETWORK.key}（${NETWORK.chainId}）不符，視為尚未部署`);
     return empty;
   }
-  return { ...empty, ...d } as Deployment;
+  return publicDeployment({ ...empty, ...d } as Deployment);
 }
 
 let deploymentCache: Deployment | null = null;
@@ -113,20 +113,18 @@ export const DEPLOYMENT: Deployment = new Proxy({} as Deployment, {
   getOwnPropertyDescriptor: (_t, k) => ({ enumerable: true, configurable: true, value: (deploymentCache ??= loadDeployment())[k as keyof Deployment] }),
 });
 
-/** 伺服器端：目前的部署位址（給根 layout 注入瀏覽器） */
-/** 交給瀏覽器的部署資訊：去掉舊部署檔留下的代幣欄位（twdc、ctwd、cusd 已不使用，也不對外公布） */
+/** 只將公開部署欄位交給根 layout 和後台。 */
 export function deploymentSnapshot(): Deployment {
-  // eslint-disable-next-line @typescript-eslint/no-unused-vars
-  const { twdc, ctwd, cusd, ...rest } = (deploymentCache ??= loadDeployment()) as Deployment & Record<"twdc" | "ctwd" | "cusd", unknown>;
-  return rest as Deployment;
+  return { ...(deploymentCache ??= loadDeployment()) };
 }
 
 /**
  * 部署識別：鏈下保存的同步進度（金鑰目錄、恢復處理等）只對同一個部署有效。
- * 鏈重置（同 chainId、CREATE3 同地址）或重新部署時 startBlock／genesisHash 會不同，進度就要作廢、從頭同步。
+ * 鏈重置或換驗證合約時，進度要作廢、從頭同步。只停用 factory3 不影響既有身分。
  */
-export function deploymentTag(d: Pick<Deployment, "chainId" | "startBlock" | "genesisHash" | "keyring"> = DEPLOYMENT): string {
-  return [d.chainId, d.startBlock ?? 0, (d.genesisHash ?? "").toLowerCase(), (d.keyring ?? "").toLowerCase()].join(":");
+export function deploymentTag(d: Pick<Deployment, "chainId" | "startBlock" | "genesisHash" | "keyring" | "keyring2"> = DEPLOYMENT): string {
+  const base = [d.chainId, d.startBlock ?? 0, (d.genesisHash ?? "").toLowerCase(), (d.keyring ?? "").toLowerCase()].join(":");
+  return d.keyring2 ? base + ":" + d.keyring2.toLowerCase() : base;
 }
 
 export const CHAIN_ID = NETWORK.chainId;

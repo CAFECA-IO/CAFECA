@@ -7,11 +7,11 @@
 - **網路**：`CAFECA_NETWORK`（預設 `borgchain`；`local`＝本機 Anvil；舊的 `boltchain-testnet` 只保留給既有開發資料，存證不遷移），定義在 `deployments/networks.json`。
 - **環境與合約**：`CAFECA_ENV`＝`development`（預設）、`staging`、`production`，**每個環境部署自己的合約、使用自己的金鑰**：
   - 金鑰：development 用 `.env.local`；staging／production 用 `.env.deploy.<env>`。
-  - 部署：`CAFECA_ENV=staging npm run deploy -- --cafeca-anchor`，結果寫在 `deployments/<network>.<env>.json`。
-  - **部署結果不進 git**，也不在建置時寫進程式：伺服器在執行時讀環境變數 `CAFECA_DEPLOYMENT`（部署完成時會印出這一行，貼到 Caloud App 的 env）；本機 `npm run dev` 沒設定時自動讀 `deployments/<network>.development.json`。
+  - 完整部署結果寫在 `deployments/<network>.<env>.json`。`--cafeca-anchor` 只部署通用存證合約，首次部署錢包前請先看[合約與環境設定](../docs/caloud.md)。
+  - **部署結果不進 git**。在[管理後台設定合約地址](../docs/caloud.md#管理後台設定合約地址)（`/admin/contracts`）匯入公開部署檔，驗證並確認套用。重啟後後台版本優先，沒有後台版本時沿用 `CAFECA_DEPLOYMENT`，本機再退回 `deployments/<network>.<env>.json`。
 - **身分與區塊鏈脫鉤**：登入、條款同意、資料調閱同意改以鏈下金鑰目錄驗證 Passkey 簽章（`src/server/passkey-auth/`），區塊鏈不可用時照常登入；ESLint 規則禁止登入與身分模組引用 `server/chain`。
 - **存證**：通用合約 `CafecaAnchor`（`npm run deploy -- --cafeca-anchor`，上鏈金鑰 `ANCHOR_PRIVATE_KEY` 為 operator）；稽核紀錄改為排入上鏈佇列（`src/server/anchor/`），鏈不可用時只顯示「上鏈延遲」。
-- **Caloud**：`Dockerfile`、`../deploy/caloud/compose.yml`、`../.github/workflows/caloud-image.yml`；對外連線探測 `npm run probe`。
+- **Caloud** 從儲存庫根目錄匯入，使用 [Compose](../.caloud/compose.yml) 和[驗證設定](../.caloud/verify.yml)。環境變數、資料保存與既有 App 映像流程見[部署指南](../docs/caloud.md)。
 - **測試**：`npm test`（WebAuthn 鏈下驗證、header 與合約一致）；合約 `cd ../contracts && forge test --match-contract CafecaAnchor`。
 
 ## 啟動
@@ -57,7 +57,7 @@ PUBLIC_ORIGIN=https://cafeca.io npm run deploy:server
 3. `npm install`（含 MediaPipe 與 KYC 模型，約 140 MB，需能連 huggingface.co）
 4. `.env.local`：寫入 `PUBLIC_ORIGIN`；沒有 `KYC_REVIEW_TOKEN`（建立第一位管理者用）就產生一組；提醒開發用旗標，`CAFECA_MODE=production` 時上線閘門不通過就停止
 5. 尚未部署 IdentityRegistry v2 時執行 `npm run deploy -- --identity`（部署者需約 6.5 BOLT）
-6. `npm run build`（合約地址在建置時寫入）
+6. `npm run build`（合約地址在服務啟動時載入）
 7. 重新啟動：有 pm2 用 `pm2 restart cafeca`（沒有就 `pm2 start npm --name cafeca -- start`），或 `SYSTEMD_UNIT=<服務名>` 改用 systemctl
 8. crontab 每 5 分鐘呼叫 `POST /api/identity/sync`
 9. 檢查 `/.well-known/cafeca-configuration` 的 `issuer`、`chain.rpc`、`contracts.identityRegistry`

@@ -4,10 +4,10 @@ import type { NextConfig } from "next";
 
 /**
  * 網路：CAFECA_NETWORK 指定（預設 borgchain），定義在 deployments/networks.json，建置時寫進程式。
- * 部署位址（合約地址）不進 git、不在建置時寫進程式：執行時由環境變數 CAFECA_DEPLOYMENT 提供（見 src/lib/config.ts）。
+ * 合約地址在啟動時載入後台版本，未設定時沿用 CAFECA_DEPLOYMENT（見 src/lib/config.ts）。
  * 本機 npm run dev／start 沒有設定 CAFECA_DEPLOYMENT 時，這裡從 deployments/<network>.<CAFECA_ENV>.json
  * （npm run deploy 寫入、不進 git；CAFECA_ENV 預設 development）載入到 process.env。
- * 容器（standalone）不會執行這段，必須在 App 的 env 設定 CAFECA_DEPLOYMENT。
+ * 容器（standalone）不會執行這段，可直接在 /admin/contracts 匯入。
  */
 const DIR = path.join(process.cwd(), "deployments");
 
@@ -37,6 +37,13 @@ const nextConfig: NextConfig = {
   },
   // PKCS#11（HSM）原生模組只在伺服器執行時載入，不打包
   serverExternalPackages: ["pkcs11js"],
+  // standalone 只追蹤到 .node，仍需同目錄的 ONNX 共享函式庫。Whisper 有自己的相依版本。
+  outputFileTracingIncludes: {
+    "/api/kyc": [
+      `./node_modules/onnxruntime-node/bin/napi-v6/${process.platform}/${process.arch}/*`,
+      `./node_modules/@huggingface/transformers/node_modules/onnxruntime-node/bin/napi-v6/${process.platform}/${process.arch}/*`,
+    ],
+  },
   // Sign in with CAFECA（規格 §15）：公開的探索文件
   async rewrites() {
     return [

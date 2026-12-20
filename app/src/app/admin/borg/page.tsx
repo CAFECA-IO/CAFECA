@@ -1,11 +1,12 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import { isAddress } from "viem";
 import { AdminLogin, adminCall } from "@/components/admin-login";
 import { AdminLoading, AdminPage, AdminSection, AdminStat, CopyValue, StatusDot, useConfirm, useToast } from "@/components/admin-ui";
 import { Badge, Button, Panel, cx, inputCls } from "@/components/ui";
 
-type Action = "generate" | "rotate" | "edit" | "deploy" | "enable" | "disable";
+type Action = "generate" | "rotate" | "edit" | "deploy" | "import" | "enable" | "disable";
 type Step = { key: string; title: string; ok: boolean | null; value?: string; detail?: string; source?: string; actions?: Action[]; locked?: string; how: string[] };
 type Setting = { value: string | number; source: "env" | "admin" | "default" };
 type Res = {
@@ -78,6 +79,23 @@ export default function AdminBorgPage() {
       const ok = await confirm({ title: `產生「${s.title}」？`, body: "金鑰在伺服器或 HSM 內產生，不會顯示在畫面上；之後只會顯示對應的公開地址。", confirmLabel: "產生" });
       if (ok === false) return;
       return act(`${s.key}:${a}`, { action: "generate", key: s.key }, (r) => (r.address ? `已產生，地址 ${r.address}` : "已產生"));
+    }
+    if (a === "import") {
+      const factory = await confirm({ title: "匯入主人合約工廠", body: "請填寫已部署工廠的公開地址。驗證不會送出交易。", input: { label: "CafecaBorgOwnerFactory", placeholder: "0x…" }, confirmLabel: "驗證地址" });
+      if (factory === false) return;
+      if (!isAddress(factory)) return toast.error("請填寫有效的工廠地址");
+      const previous = s.value ?? null;
+      setBusy("factory:import");
+      try {
+        const v = await adminCall<{ factory: string; protocol: string; chainId: number }>("/api/admin/borg", { action: "check-factory", factory, previous });
+        const ok = await confirm({
+          title: "使用已驗證的工廠？",
+          body: <div className="space-y-2 break-all"><p>目前　{previous ?? "未設定"}</p><p>新版　{v.factory}</p><p>協定　{v.protocol}</p><p>鏈 ID {v.chainId} 與地址推導驗證通過。會員啟用主人合約後不能再更換。</p></div>,
+          requireText: String(v.chainId), confirmLabel: "儲存工廠地址",
+        });
+        if (ok !== false) await act("factory:import", { action: "import-factory", factory: v.factory, previous }, () => "已匯入主人合約工廠");
+      } catch (e) { toast.error(e); } finally { setBusy(null); }
+      return;
     }
     if (a === "deploy") {
       const again = s.ok === true;
@@ -174,7 +192,7 @@ export default function AdminBorgPage() {
 function StepRow({ s, busy, onAction }: { s: Step; busy: string | null; onAction: (s: Step, a: Action) => void }) {
   const [open, setOpen] = useState(false);
   const buttons = (s.actions ?? []).filter((a) => a !== "edit");
-  const LABEL: Record<Action, string> = { generate: "產生", rotate: "更換", edit: "編輯", deploy: "部署", enable: "開放", disable: "關閉" };
+  const LABEL: Record<Action, string> = { generate: "產生", rotate: "更換", edit: "編輯", deploy: "部署", import: "匯入地址", enable: "開放", disable: "關閉" };
   return (
     <div className="px-4 py-3">
       <div className="flex items-start gap-3">
@@ -200,7 +218,7 @@ function StepRow({ s, busy, onAction }: { s: Step; busy: string | null; onAction
           )}
         </div>
         {buttons.length > 0 && (
-          <div className="flex shrink-0 gap-2">
+          <div className="flex shrink-0 flex-col gap-2 sm:flex-row">
             {buttons.map((a) => (
               <Button
                 key={a}

@@ -31,6 +31,8 @@ const eslintConfig = defineConfig([
     "out/**",
     "build/**",
     "next-env.d.ts",
+    // postinstall 複製的第三方 WASM 載入器。
+    "public/mediapipe/**",
   ]),
 ]);
 

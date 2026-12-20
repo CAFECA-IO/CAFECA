@@ -51,7 +51,7 @@ npm run legacy:replay          # Boltchain 時期的身分
 
 部署完成後依序處理：
 
-1. **更新 App 設定**：把最後印出的 `CAFECA_DEPLOYMENT=…`（含 `genesisHash`）設定到 Caloud 的 App env，然後重新啟動。金鑰目錄、恢復處理與索引會自動從頭同步。新的 CafecaAnchor 會在背景工作的下一輪自動接續存證歷史（約 1 分鐘）。
+1. 在 [管理後台設定合約地址](caloud.md#管理後台設定合約地址)（`/admin/contracts`）匯入最後的部署檔或 `CAFECA_DEPLOYMENT=…` 整行，確認 `genesisHash` 屬於新鏈並套用。等待新版生效，金鑰目錄、恢復處理與索引會自動從頭同步。新的 CafecaAnchor 會在背景工作的下一輪自動接續存證歷史（約 1 分鐘）。
 2. **進入後台**：以管理者身分開啟 `/admin/chain`（鏈重置復原）。
 3. **確認狀態**：
    - 「部署與鏈」應顯示創世區塊相符。

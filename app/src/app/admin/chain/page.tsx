@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import Link from "next/link";
 import { AdminLogin, adminCall } from "@/components/admin-login";
 import { AdminLoading, AdminPage, AdminSection, AdminStat, StatusDot, useConfirm, useToast } from "@/components/admin-ui";
 import { Badge, Button, Panel } from "@/components/ui";
@@ -20,7 +21,7 @@ const short = (a: string) => `${a.slice(0, 8)}…${a.slice(-6)}`;
 const KIND = { person: "自然人", entity: "法人" } as const;
 
 /**
- * 鏈重置復原（admin）：重新部署合約、更新 CAFECA_DEPLOYMENT 之後，
+ * 鏈重置復原（admin）：重新部署合約、更新後台合約地址之後，
  * 新合約上的存證序列接續本機歷史、依資料庫的核准結果重新簽發實名證明。
  * 金鑰目錄與恢復處理的同步進度會自動從頭同步，不需要操作。
  */
@@ -81,7 +82,7 @@ export default function AdminChainPage() {
         <AdminLoading variant="cards" />
       ) : (
         <div className="space-y-5">
-          <Panel title="部署與鏈">
+          <Panel title="部署與鏈" action={<Link href="/admin/contracts" className="text-sm text-brand">管理合約地址 →</Link>}>
             <div className="flex items-start gap-3 text-sm">
               <StatusDot ok={data.genesis.ok} />
               <div className="min-w-0 space-y-1">

@@ -8,7 +8,7 @@
 | [`app/`](app) | Next.js 16 原型：身分證、票券、聊天、實體卡、安全與恢復，部署於 BorgChain 主網 |
 | [`docs/`](docs) | 文件：[第三方串接指南](docs/integration.md)（授權、用戶資訊、KYC 資料）、[API 說明](docs/README.md) |
 
-快速開始請見各目錄的 README。
+快速開始請見各目錄的 README。從 GitHub 匯入 [Caloud 部署](docs/caloud.md) 時，使用儲存庫根目錄，對外服務選 `app`，連接埠填 `10002`。
 
 ## 功能
 
