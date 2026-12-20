@@ -32,11 +32,14 @@
 
 | 方法 | 主體 | 說明 |
 |---|---|---|
-| `GET` | — | `{ staff, bootstrap }`：目前登入的人員；還沒有任何管理者、且設定了 `KYC_REVIEW_TOKEN` 時 `bootstrap: true` |
+| `GET` | — | `{ staff, bootstrap, setup, expiresAt? }`。只有 `setup: "ready"` 允許首位註冊，`expiresAt` 為限時碼的截止時間（Unix 毫秒） |
 | `POST` | `{ action: "challenge" }` | 取得 WebAuthn 登入挑戰 |
 | `POST` | `{ action: "login", credentialId, authenticatorData, clientDataJSON, signature }` | 驗證並登入（見下） |
-| `POST` | `{ action: "bootstrap", token, name, passkey }` | 建立第一位管理者。需要 `KYC_REVIEW_TOKEN`，之後即關閉 |
+| `POST` | `{ action: "check-bootstrap", token }` | 在請求裝置建立 Passkey 前驗證註冊碼。成功回傳 `{ ok: true }`，不建立人員或登入工作階段 |
+| `POST` | `{ action: "bootstrap", token, name, passkey }` | 寫入時再次檢查註冊碼、效期及人員狀態，建立唯一的首位管理員並登入 |
 | `POST` | `{ action: "logout" }` | 登出 |
+
+請使用同源的 `application/json` 請求。首次設定狀態包括 `missing`（未設定）、`invalid`（格式或網站不符）、`expired`（已過期）、`ready`（可註冊）及 `complete`（已有人員）。註冊碼錯誤回 401、已建立人員回 409、過期回 410、未設定或設定無效回 503。詳見[註冊首位管理員](../caloud.md#註冊首位管理員)。
 
 `login` 的欄位都是 base64url。伺服器檢查以下各項：
 

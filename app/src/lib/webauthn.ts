@@ -93,7 +93,7 @@ export type PasskeyInfo = {
  * @param userId 身分帳戶地址（已知時傳入，存在 passkey 的 userHandle，登入時可直接找到帳戶）；
  *               建立新身分時地址由公鑰決定、事先未知，登入時改由簽章還原公鑰推算地址
  */
-export async function registerPasskey(userName: string, label: string, userId?: Uint8Array): Promise<PasskeyInfo> {
+export async function registerPasskey(userName: string, label: string, userId?: Uint8Array, residentKey: ResidentKeyRequirement = "preferred"): Promise<PasskeyInfo> {
   if (!window.PublicKeyCredential) throw new Error("此瀏覽器不支援 Passkey");
   const cred = (await navigator.credentials.create({
     publicKey: {
@@ -105,15 +105,15 @@ export async function registerPasskey(userName: string, label: string, userId?: 
       },
       challenge: crypto.getRandomValues(new Uint8Array(32)),
       pubKeyCredParams: [{ type: "public-key", alg: -7 }], // Info: (20260927 - Luphia) ES256
-      authenticatorSelection: { residentKey: "preferred", userVerification: "required" },
+      authenticatorSelection: { residentKey, requireResidentKey: residentKey === "required", userVerification: "required" },
       attestation: "none",
       timeout: 120_000,
     },
   })) as PublicKeyCredential | null;
   if (!cred) throw new Error("已取消建立 Passkey");
   const res = cred.response as AuthenticatorAttestationResponse;
-  const spki = res.getPublicKey();
-  if (!spki) throw new Error("無法取得公鑰");
+  const spki = res.getPublicKey?.();
+  if (!spki) throw new Error("此瀏覽器未提供 Passkey 公鑰，請改用最新版 Safari、Chrome 或 Edge");
   const { qx, qy } = spkiToXY(new Uint8Array(spki));
   const authData = new Uint8Array(res.getAuthenticatorData());
   return {

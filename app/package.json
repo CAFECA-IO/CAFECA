@@ -11,6 +11,7 @@
     "start": "next start -p 10002",
     "demo:signin": "tsx examples/signin-demo/server.ts",
     "lint": "eslint",
+    "admin:setup": "tsx --conditions react-server scripts/admin-setup.mts",
     "deploy": "tsx scripts/deploy.ts",
     "deploy:server": "bash scripts/deploy-server.sh",
     "typecheck": "tsc --noEmit",

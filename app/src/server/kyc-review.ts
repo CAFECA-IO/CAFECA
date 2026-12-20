@@ -1,9 +1,10 @@
 import "server-only";
-import { createHash, randomBytes, timingSafeEqual } from "crypto";
+import { createHash, randomBytes } from "crypto";
 import { cookies } from "next/headers";
 import { SignJWT, jwtVerify } from "jose";
 import { p256 } from "@noble/curves/p256";
 import { writeAudit } from "./audit";
+import { adminSetup } from "./admin-setup";
 import { env } from "./env";
 import { productionMode } from "./mode";
 import { HttpError } from "./session";
@@ -14,7 +15,7 @@ import { read, update, type Staff, type StaffRole } from "./store";
  * 管理後台人員（規格 §16.6 P3-A3）：每人一個帳號、以 Passkey 登入，稽核紀錄的「誰」是已驗證的人員帳號。
  *
  * - 角色：admin（人員與依賴方管理）、kyc（KYC 與法人複核）、disclosure（資料調閱核准）、limits（交易額度）、audit（稽核紀錄唯讀）
- * - 第一位管理者：尚無啟用中的 admin 時，以 KYC_REVIEW_TOKEN 建立（bootstrap）；之後這個密碼不能再登入
+ * - 第一位管理者：後台尚無人員時，以限時註冊碼或既有 KYC_REVIEW_TOKEN 建立。人員停用不會重新開放註冊。
  * - 其他人員：admin 發邀請碼（72 小時、一次性），受邀者在自己的裝置建立 Passkey
  * - 每次請求都重新讀取人員狀態，停用或調整角色立即生效
  */
@@ -57,37 +58,54 @@ function cleanRoles(roles: unknown): StaffRole[] {
 }
 
 const activeAdmins = (s: Record<string, Staff>) => Object.values(s).filter((x) => x.active && x.roles.includes("admin"));
+const initialized = (staff?: Record<string, Staff>) => !!staff && Object.keys(staff).length > 0;
+const secureCookie = () => productionMode() || process.env.PUBLIC_ORIGIN?.startsWith("https://") === true;
 
 async function startSession(st: Staff) {
   const jwt = await new SignJWT({ sid: st.id }).setProtectedHeader({ alg: "HS256" }).setIssuedAt().setExpirationTime("8h").sign(key());
-  (await cookies()).set(COOKIE, jwt, { httpOnly: true, sameSite: "strict", secure: productionMode(), path: "/", maxAge: 8 * 3600 });
+  (await cookies()).set(COOKIE, jwt, { httpOnly: true, sameSite: "strict", secure: secureCookie(), path: "/", maxAge: 8 * 3600 });
 }
 
 // Info: (20260929 - Luphia) ───────────────────────── 第一位管理者 ─────────────────────────
 
 export async function staffStatus() {
-  const s = (await read()).staff ?? {};
-  return { bootstrap: activeAdmins(s).length === 0 && !!env.kycReviewToken() };
+  if (initialized((await read()).staff)) return { bootstrap: false, setup: "complete" as const };
+  const config = adminSetup();
+  if (config.state !== "ready") return { bootstrap: false, setup: config.state };
+  return { bootstrap: true, setup: config.state, expiresAt: config.expiresAt };
+}
+
+export type AdminSetupStatus = Awaited<ReturnType<typeof staffStatus>>;
+
+/** Info: (20261220 - Luphia) 預檢不建立帳號。正式寫入時在同一把資料鎖內再驗證人員、註冊碼與效期。 */
+async function verifyBootstrap(staff: Record<string, Staff> | undefined, token: string) {
+  if (initialized(staff)) throw new HttpError(409, "後台已完成設定，請使用 Passkey 登入或向管理員索取邀請");
+  const config = adminSetup();
+  if (config.state === "expired") throw new HttpError(410, "註冊碼已過期，請洽網站部署者重新產生");
+  if (config.state !== "ready") throw new HttpError(503, "網站尚未開放管理員註冊，請洽網站部署者");
+  if (!config.accepts(token)) {
+    await writeAudit({ who: "anonymous", action: "staff.bootstrap.fail" });
+    throw new HttpError(401, "註冊碼不正確，請確認網站與註冊碼");
+  }
+  env.sessionSecret();
+}
+
+export async function checkBootstrap(token: string) {
+  await verifyBootstrap((await read()).staff, token);
+  return { ok: true };
 }
 
 export async function bootstrapAdmin(token: string, name: string, passkey: PasskeyReg) {
-  const expected = env.kycReviewToken();
-  if (!expected) throw new HttpError(503, "尚未設定 KYC_REVIEW_TOKEN");
-  if (!timingSafeEqual(createHash("sha256").update(token).digest(), createHash("sha256").update(expected).digest())) {
-    await writeAudit({ who: "anonymous", action: "staff.bootstrap.fail" });
-    throw new HttpError(401, "密碼錯誤");
-  }
-  const n = name.trim().slice(0, 40);
-  if (!n) throw new HttpError(400, "請填寫姓名");
+  const n = name.trim();
+  if (!n || n.length > 40) throw new HttpError(400, "請填寫 1 至 40 字的姓名");
   const pk = checkPasskey(passkey);
-  let created: Staff | null = null;
-  await update((s) => {
+  const st = await update(async (s) => {
+    await verifyBootstrap(s.staff, token);
     s.staff ??= {};
-    if (activeAdmins(s.staff).length) throw new HttpError(409, "已經有管理者；請向管理者索取邀請碼");
-    created = { id: "st" + randomBytes(4).toString("hex"), name: n, roles: [...ROLES], passkeys: [pk], active: true, createdAt: Date.now(), createdBy: "bootstrap" };
+    const created: Staff = { id: "st" + randomBytes(4).toString("hex"), name: n, roles: [...ROLES], passkeys: [pk], active: true, createdAt: Date.now(), createdBy: "bootstrap" };
     s.staff[created.id] = created;
+    return created;
   });
-  const st = created as unknown as Staff;
   await writeAudit({ who: whoOf(st), action: "staff.bootstrap", staff: st.id, roles: st.roles });
   await startSession(st);
   return publicStaff(st);
@@ -153,7 +171,7 @@ export async function joinStaff(code: string, passkey: PasskeyReg) {
 export async function loginChallenge() {
   const c = randomBytes(32);
   const jwt = await new SignJWT({ c: b64u(c) }).setProtectedHeader({ alg: "HS256" }).setExpirationTime("5m").sign(key());
-  (await cookies()).set(CHAL, jwt, { httpOnly: true, sameSite: "strict", secure: productionMode(), path: "/", maxAge: 300 });
+  (await cookies()).set(CHAL, jwt, { httpOnly: true, sameSite: "strict", secure: secureCookie(), path: "/", maxAge: 300 });
   return { challenge: b64u(c) };
 }
 

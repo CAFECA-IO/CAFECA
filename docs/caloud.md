@@ -41,8 +41,18 @@
 | 工作階段與排程 | 新環境預設由平台產生 `CALOUD_GEN_SESSION_SECRET`、`CALOUD_GEN_CRON_SECRET`。可用 `SESSION_SECRET`、`CRON_SECRET` 覆寫。搬移既有資料必須沿用原本的 `SESSION_SECRET`，它也用來保護 DropHere 和 Borg 金鑰。若需跨專案還原，自行保管並填入原值，平台產生的值無法讀回。 |
 | 網路與合約 | 映像預設使用 `borgchain`，chain ID 為 `28222`。`RPC_URL` 預設取自 [networks.json](../app/deployments/networks.json)。未指定 `PUBLIC_RPC_URL` 時對外公布本站的 `/api/rpc`。在[管理後台設定合約地址](#管理後台設定合約地址)。未儲存過後台版本時仍可由 `CAFECA_DEPLOYMENT` 提供公開 JSON。 |
 | 錢包與存證 | 依該環境原有金鑰設定 `DEPLOYER_PRIVATE_KEY`、`PAYMASTER_SIGNER_KEY`、`GUARDIAN_ROOT_KEY`、`GUARDIAN_SEED`、`ANCHOR_PRIVATE_KEY`。發卡、票券與支付功能另需對應的 `CARD_ISSUER_KEY`、`MERCHANT_KEY`、`VISA_OPERATOR_KEY`。 |
-| 實名與管理 | 原型環境使用 `KYC_SIGNER_KEY`、`KYC_PAIRWISE_KEY` 和 `DISCLOSURE_SIGNING_KEY`。自行設定並保管 `KYC_REVIEW_TOKEN`，在 `/admin` 建立第一位管理者的 Passkey。完成後可移除 token 並設 `CAFECA_ALLOW_NO_BOOTSTRAP=1`。 |
+| 實名與管理 | 原型環境使用 `KYC_SIGNER_KEY`、`KYC_PAIRWISE_KEY` 和 `DISCLOSURE_SIGNING_KEY`。後台首次使用請見[註冊首位管理員](#註冊首位管理員)，可在設定合約前完成。 |
 | 外部服務 | Email 驗證與通知需 `SMTP_URL`、`MAIL_FROM`。聊天可設定 `DROPHERE_URL`，帳號刪除通知需與 DropHere 共用 `DROPHERE_WEBHOOK_SECRET`。 |
+
+### 註冊首位管理員
+
+1. 先讓 staging 完成第一次部署，確認「專案設定 → Staging」中顯示的 HTTPS 網址，並核對 `/.well-known/cafeca-configuration` 的 `issuer`。網域會影響後續登入。正式環境需另行設定。
+2. 在可信任的本機進入 `app/`，執行 `npm run admin:setup -- https://你的網站網域`。指令會生成一組限時 24 小時的隨機碼，原碼只存入目前使用者可讀寫的暫存檔。終端會列出檔案路徑、期限和 `CAFECA_ADMIN_SETUP` 的驗證設定。
+3. 開啟 Caloud 的「環境變數」，選定 **staging**，新增 `CAFECA_ADMIN_SETUP`，值只填指令輸出等號後的內容。請勿將原碼放進 Caloud、網址、Git、建置參數或聊天紀錄。重新部署同一 staging 版本，保留原資料卷與工作階段密鑰。
+4. 在自己的裝置開啟同一網域的 `/admin`，輸入姓名與檔案中的註冊碼。按「驗證註冊碼」，確認後再按「建立 Passkey 並完成註冊」。若瀏覽器內嵌視窗無法建立金鑰，請在支援 Passkey 的瀏覽器直接開啟該網址。
+5. 確認能以這把後台 Passkey 再次登入，再刪除本機註冊碼檔案。已有人員時會關閉首位註冊，其他人請從「人員管理」邀請。可清除該環境的 `CAFECA_ADMIN_SETUP` 並重新部署。若已開啟正式模式且移除了所有首次註冊設定，請同時設 `CAFECA_ALLOW_NO_BOOTSTRAP=1`。
+
+**常見問題**　未設定時會顯示「尚未設定首位管理員」。註冊碼過期、遺失或網址不符時，請在正確的環境重新產生、替換驗證設定並部署。既有環境仍可用 `KYC_REVIEW_TOKEN` 當註冊碼。設定了 `CAFECA_ADMIN_SETUP` 時只接受該設定，過期也不回退。Caloud 自動產生的密鑰無法讀回，請勿用於需要手動輸入的註冊碼。
 
 ### 管理後台設定合約地址
 

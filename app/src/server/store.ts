@@ -658,9 +658,14 @@ let lock: Promise<unknown> = Promise.resolve();
 
 async function load(): Promise<Store> {
   try {
-    return { ...EMPTY, ...JSON.parse(await fs.readFile(FILE, "utf8")) };
-  } catch {
-    return structuredClone(EMPTY);
+    const raw = JSON.parse(await fs.readFile(FILE, "utf8"));
+    if (!raw || typeof raw !== "object" || Array.isArray(raw) ||
+        ("staff" in raw && (!raw.staff || typeof raw.staff !== "object" || Array.isArray(raw.staff)))) throw new Error();
+    return { ...structuredClone(EMPTY), ...raw };
+  } catch (e) {
+    // Info: (20261220 - Luphia) 只有首次啟動沒有檔案時才使用空資料。讀取失敗不得重開管理員註冊或覆寫資料。
+    if ((e as NodeJS.ErrnoException).code === "ENOENT") return structuredClone(EMPTY);
+    throw new Error("無法讀取網站資料，請檢查資料卷或還原備份");
   }
 }
 

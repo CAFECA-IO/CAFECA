@@ -197,7 +197,7 @@ npm run build
 
 **管理後台人員（規格 §16.6 P3-A3）**：`/admin` 每位人員一個帳號、以自己的 Passkey 登入（與錢包的 Passkey 分開），稽核紀錄的操作人是「姓名（人員 id）」。
 
-- 第一位管理者：還沒有任何啟用中的管理者時，`/admin` 會要求 `.env.local` 的 `KYC_REVIEW_TOKEN`（部署時自動產生），並在這台裝置建立 Passkey。之後這個密碼就不能再登入。**升級到這一版後，第一位打開 `/admin` 並輸入密碼的人就是管理者，請盡快完成。**
+- 首位管理員請依[註冊流程](../docs/caloud.md#註冊首位管理員)設定 `CAFECA_ADMIN_SETUP`，或沿用本機部署工具生成的 `KYC_REVIEW_TOKEN`。在 `/admin` 驗證註冊碼後建立後台專用的 Passkey。後台已有人員時會關閉首次註冊，停用人員也不會重新開放。
 - 其他人員：管理者在 `/admin/staff` 產生邀請連結（72 小時、一次性），受邀者在自己的裝置建立 Passkey。遺失裝置時由管理者發「新增 Passkey」邀請，或移除舊的 Passkey、停用帳號。
 - 角色：`admin`（人員與依賴方管理）、`kyc`（KYC 與法人複核）、`disclosure`（資料調閱核准）、`limits`（交易額度）、`audit`（稽核紀錄唯讀）。管理者不會自動擁有其他角色；資料調閱需要兩位不同的人員具備 `disclosure`。
 - 伺服器端驗證 WebAuthn：challenge（5 分鐘、一次性）、來源網址（正式模式只接受 `PUBLIC_ORIGIN`）、rpId、使用者驗證旗標與 ES256 簽章。停用與角色調整立即生效。
