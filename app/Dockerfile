@@ -5,10 +5,8 @@
 
 ARG NODE_VERSION=24.22.1
 
-FROM node:${NODE_VERSION}-bookworm-slim AS build
-RUN apt-get update \
-  && apt-get install -y --no-install-recommends ca-certificates python3 make g++ \
-  && rm -rf /var/lib/apt/lists/*
+# Info: (20261220 - Luphia) Bookworm 內建 node-gyp 所需的 Python、make 和 g++，避免 Caloud 建置時升級 libc6 需要硬連結。
+FROM node:${NODE_VERSION}-bookworm AS build
 WORKDIR /app
 ENV NEXT_TELEMETRY_DISABLED=1 ONNXRUNTIME_NODE_INSTALL=skip
 COPY package.json package-lock.json ./

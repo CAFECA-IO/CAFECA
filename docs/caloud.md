@@ -4,9 +4,9 @@
 
 1. 在 [Caloud](https://caloud.tw/guide#import) 選「匯入專案」，指定 `CAFECA-IO/CAFECA` 和含有本設定的分支。**根目錄留空**。平台會從 [`.caloud/compose.yml`](../.caloud/compose.yml) 讀取設定，以 `app/` 為 Docker 建置目錄。
 2. 確認對外服務為 **`app`、TCP `10002`**，由 Edge 提供 HTTPS。`cron` 僅在內網執行。選「先停後啟」，每個環境只跑一份錢包服務，避免兩個程序同時改寫 JSON 檔。
-3. 確認具名卷 `app-data` 掛在 `/app/data`。合約版本、身分、KYC、稽核、事件索引及待上鏈資料都在這裡。分析器可能另提示 `deployments/` 和 `models/`，前者由本機部署工具寫入，後者隨映像建置，不需另外掛卷。
+3. 確認具名卷 `app-data` 掛在 `/app/data`。合約版本、身分、KYC、稽核、事件索引及待上鏈資料都在這裡。「節點離線時」選「不自動搬移」，避免在其他節點用空白資料卷啟動。分析器可能另提示 `deployments/` 和 `models/`，前者由本機部署工具寫入，後者隨映像建置，不需另外掛卷。
 4. 按「驗證」。[驗證設定](../.caloud/verify.yml) 在 Node.js 24.22.1 下以 npm 鎖檔安裝依賴，產生 Next.js 路由型別，執行型別檢查、測試與 ESLint，再檢查首頁、開戶、後台、條款、登入探索文件、OAuth 和 SDK。PR 驗證不需要正式私鑰。`CALOUD_ENV=verify` 時暫停背景工作與排程。
-5. 先部署 staging，再核對下列設定及驗收項目。Compose 變更後要重新確認解析結果，變數變更後要重新部署。
+5. 在「發布 → 全部紀錄與回滾」選擇通過驗證的 commit，按「部署到 staging」。以 staging 網址核對下列設定及驗收項目。若開啟版本標頭，確認 HTTPS 回應的 `X-Caloud-Commit` 等於該 commit 的前七碼。Compose 變更後要重新確認解析結果，變數變更後要重新部署。
 
 **容器健康只代表網站與儲存目錄可用。** 未提供完整合約時，網站可供預覽，`/start` 會提示尚未部署，探索文件回傳 `contracts: null`。驗證與容器啟動都不會自動部署合約。
 
@@ -76,6 +76,7 @@ Caloud 的環境名稱與錢包的正式模式分開設定。正式服務需明�
 - 讀取 `https://<網域>/.well-known/cafeca-configuration`，確認 `issuer`、`chain.id`、`chain.rpc` 與該環境的 `contracts.factory`、`contracts.keyring`。以 staging 帳號完成 Passkey 登入及一次重新部署，確認資料保留。
 - `cron` 約每五分鐘同步身分恢復，臺灣時間 03:17 起查法人、03:41 起執行維護。未帶密鑰的 `POST /api/maintenance` 應回 401。檢查日誌、存證佇列和排程結果，留意 staging 休眠期間工作會暫停。
 - 建置需能下載 npm、Debian、Google Storage 和 Hugging Face 資源。檢查建置記錄有無模型下載失敗，缺少後台模型會轉人工複核。預備環境可執行 `node scripts/probe.mjs` 檢查對外連線。
+- 建置階段用完整的 Node Bookworm 映像編譯 `pkcs11js`，執行階段用 slim 映像。若 Runner 回報 `unable to make backup link`，先確認建置階段沒有在 slim 映像上安裝編譯器並觸發 `libc6` 升級。
 - 升級前備份 `app-data` 並確認能還原。回滾程式不會回滾資料或鏈上交易。
 
 原有的手動 App 流程仍可用 [deploy/caloud/compose.yml](../deploy/caloud/compose.yml) 與 [GHCR 工作流程](../.github/workflows/caloud-image.yml)。該流程只引用已發布的映像，環境變數需依該份 Compose 明確傳入。
