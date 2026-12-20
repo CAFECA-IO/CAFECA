@@ -1,5 +1,6 @@
 import "server-only";
-import { BaseError, createPublicClient, createWalletClient, defineChain, formatEther, http } from "viem";
+import { chainTransport } from "@/server/borg-node";
+import { BaseError, createPublicClient, createWalletClient, defineChain, formatEther } from "viem";
 import { HttpError } from "../session";
 import { borgConfig } from "./config";
 import { relayerAccount } from "./keys";
@@ -16,7 +17,7 @@ function chainOf(rpcUrl: string, chainId: number) {
 }
 
 function makePublic(rpcUrl: string, chainId: number) {
-  return createPublicClient({ chain: chainOf(rpcUrl, chainId), transport: http(rpcUrl, { timeout: 15_000 }) });
+  return createPublicClient({ chain: chainOf(rpcUrl, chainId), transport: chainTransport(rpcUrl, { timeout: 15_000 }) });
 }
 
 export async function borgPublic() {
@@ -30,7 +31,7 @@ export async function borgRelayer() {
   const c = await borgConfig();
   const account = await relayerAccount();
   if (!account) throw new HttpError(503, "代送錢包尚未設定（管理後台 → 區塊鏈智能代理）");
-  return createWalletClient({ account, chain: chainOf(c.rpcUrl, c.chainId), transport: http(c.rpcUrl, { timeout: 15_000 }) });
+  return createWalletClient({ account, chain: chainOf(c.rpcUrl, c.chainId), transport: chainTransport(c.rpcUrl, { timeout: 15_000 }) });
 }
 
 /**

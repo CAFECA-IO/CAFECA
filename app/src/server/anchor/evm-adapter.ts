@@ -1,5 +1,6 @@
 import "server-only";
-import { createPublicClient, createWalletClient, http, type Hex } from "viem";
+import { chainTransport } from "@/server/borg-node";
+import { createPublicClient, createWalletClient, type Hex } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
 import { cafecaChain, DEPLOYMENT, EXPLORER, NETWORK } from "@/lib/config";
 import { cafecaAnchorAbi } from "@/lib/contracts/abis";
@@ -10,11 +11,11 @@ import { seqTypeId } from "./header";
 
 const TIMEOUT_MS = 15_000;
 
-/** Info: (20261207 - Luphia) EVM 相容鏈（目前為 BorgChain 主網 28222）上的 CafecaAnchor */
+/** Info: (20261220 - Luphia) EVM 相容鏈（目前為 BorgChain 測試網 28222）上的 CafecaAnchor */
 export class EvmAnchorAdapter implements ChainAdapter {
   readonly chainId = NETWORK.chainId;
   readonly name = NETWORK.name;
-  private pub = createPublicClient({ chain: cafecaChain, transport: http(env.rpcUrl, { timeout: TIMEOUT_MS }) });
+  private pub = createPublicClient({ chain: cafecaChain, transport: chainTransport(env.rpcUrl, { timeout: TIMEOUT_MS }) });
 
   txUrl(hash: Hex) {
     return `${EXPLORER}/tx/${hash}`;
@@ -52,7 +53,7 @@ export class EvmAnchorAdapter implements ChainAdapter {
   }
 
   private wallet() {
-    return createWalletClient({ account: privateKeyToAccount(env.anchorKey()), chain: cafecaChain, transport: http(env.rpcUrl, { timeout: TIMEOUT_MS }) });
+    return createWalletClient({ account: privateKeyToAccount(env.anchorKey()), chain: cafecaChain, transport: chainTransport(env.rpcUrl, { timeout: TIMEOUT_MS }) });
   }
 
   async checkpoint(c: { seqType: string; seqId: number; headerHash: Hex; historyRoot: Hex; meta: Hex }) {

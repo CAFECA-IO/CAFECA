@@ -2,7 +2,7 @@
 
 以 FIDO2 金鑰為身分根（不需第三方登入）、Passkey 與 CAFECA 卡操作的智能合約錢包，整合聊天、視訊通話與檔案分享（DropHere CAFECA Room）、聊天內支付、AI 子錢包與 Visa 支出通道。
 
-**2026-12-07 起改用 BorgChain 主網（chain ID 28222），部署於 Caloud**（計畫見 [docs/borgchain-caloud-plan.md](../docs/borgchain-caloud-plan.md)）：
+**Caloud 每個環境各自啟動一個 [BorgChain 跟隨節點](../docs/caloud.md#borgchain-自有節點)**，連接 Borg 測試網（chain ID 28222）。
 
 - **網路**：`CAFECA_NETWORK`（預設 `borgchain`；`local`＝本機 Anvil；舊的 `boltchain-testnet` 只保留給既有開發資料，存證不遷移），定義在 `deployments/networks.json`。
 - **環境與合約**：`CAFECA_ENV`＝`development`（預設）、`staging`、`production`，**每個環境部署自己的合約、使用自己的金鑰**：

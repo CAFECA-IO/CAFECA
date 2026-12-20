@@ -6,7 +6,7 @@
 # Info: (20261207 - Luphia)   create_app（compose＝本檔，env＝依 .env.example 填好的內容）
 # Info: (20261207 - Luphia)   create_domain → 設定 DNS → verify_domain → bind_domain（service: app, port: 10002）
 #
-# Info: (20261207 - Luphia) 區塊鏈：寫入交易一律經 RPC_URL（BorgChain 主網 https://borg-rpc.caloud.tw）。
+# Info: (20261220 - Luphia) 自有節點同步 Borg 測試網。其他站點請指定可用的 BORG_BOOTNODE。
 # Info: (20261207 - Luphia) 區塊鏈不可用時，登入與身分驗證照常；上鏈工作留在佇列、恢復後依序補送。
 services:
   app:
@@ -18,8 +18,13 @@ services:
       CAFECA_ENV: ${CAFECA_ENV}
       CAFECA_DEPLOYMENT: ${CAFECA_DEPLOYMENT:-}
       PUBLIC_ORIGIN: ${PUBLIC_ORIGIN}
-      RPC_URL: ${RPC_URL:-https://borg-rpc.caloud.tw}
-      PUBLIC_RPC_URL: ${PUBLIC_RPC_URL:-}
+      CALOUD_ENV: ${CALOUD_ENV:-production}
+      CAFECA_BORG_NODE: "1"
+      BORG_BOOTNODE: ${BORG_BOOTNODE:-}
+      BORG_CHECKPOINT: ${BORG_CHECKPOINT:-}
+      RPC_URL: http://borg-node:8555
+      BORG_RPC_URL: http://borg-node:8555
+      BORG_CHAIN_ID: "28222"
       SESSION_SECRET: ${SESSION_SECRET}
       DEPLOYER_PRIVATE_KEY: ${DEPLOYER_PRIVATE_KEY}
       ANCHOR_PRIVATE_KEY: ${ANCHOR_PRIVATE_KEY}
@@ -48,6 +53,39 @@ services:
       MAIL_FROM: ${MAIL_FROM:-CAFECA <no-reply@cafeca.io>}
     volumes:
       - app-data:/app/data
+      - borg-bootstrap:/app/borg-bootstrap
+
+  # Info: (20261220 - Luphia) Borg c054，無驗證者金鑰。RPC、監控和 P2P 均限專案內網。
+  borg-node:
+    image: ghcr.io/cafeca-io/borg-node@sha256:2a1696761b45d016b2e4d1c79525bd55ad7e1c6c617e0d806cdfa5c574e30673
+    restart: unless-stopped
+    depends_on:
+      app:
+        condition: service_healthy
+    environment:
+      CALOUD_ENV: ${CALOUD_ENV:-production}
+      BORG_BOOTNODE: ${BORG_BOOTNODE:-}
+      TOKIO_WORKER_THREADS: "2"
+    volumes:
+      - borg-data:/data
+      - borg-bootstrap:/bootstrap:ro
+    entrypoint: ["/bin/sh", "-ec"]
+    command:
+      - |
+        if [ "$$CALOUD_ENV" = verify ]; then exec sleep infinity; fi
+        umask 077
+        while [ ! -s /bootstrap/genesis.json ] || [ ! -s /bootstrap/checkpoint ]; do sleep 3; done
+        echo '4db4c62f351798f2dc8cfc95f4e617bf2cee8838e941cb0dbc36efa18af1837f  /bootstrap/genesis.json' | sha256sum -c -
+        peer=$$BORG_BOOTNODE
+        if [ -z "$$peer" ]; then
+          peer=/dns4/app/tcp/4721/p2p/12D3KooWMb2S7HLfgrmFNG8anzKeBJPY4iD8qxLerBfr8kdS3CwN
+        fi
+        checkpoint=$$(cat /bootstrap/checkpoint)
+        set --
+        if [ "$$checkpoint" != genesis ]; then set -- --checkpoint "$$checkpoint"; fi
+        exec borg-chain validator --genesis /bootstrap/genesis.json --datadir /data/chain \
+          --node-key /data/node.key --bootnode "$$peer" --p2p-port 4720 --archive \
+          --rpc 0.0.0.0:8555 --metrics 0.0.0.0:9017 "$$@"
 
   # Info: (20261207 - Luphia) Caloud 沒有 crontab：以 sidecar 定時呼叫原本由 crontab 執行的排程 API
   cron:
@@ -75,3 +113,5 @@ services:
 
 volumes:
   app-data:
+  borg-data:
+  borg-bootstrap:

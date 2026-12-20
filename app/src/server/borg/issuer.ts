@@ -1,4 +1,6 @@
 import "server-only";
+import { projectNodeEnabled } from "@/server/borg-node";
+import { NETWORK } from "@/lib/config";
 import { concat, encodeFunctionData, getAddress, isAddress, keccak256, numberToHex, stringToHex, type Address, type Hex } from "viem";
 import { writeAudit } from "../audit";
 import { issuerSigner } from "./keys";
@@ -118,8 +120,8 @@ export async function issueOwnerCredential(account: string, droneInput: string) 
       functionName: "register",
       args: [owner.owner as Address, nullifier, credential, "0x"],
     }),
-    /** Info: (20261210 - Luphia) droned 的初始化指令（drone 之後自己到 CAFECA 的 /api/borg/drone 取訊息） */
-    command: `droned init --owner ${owner.owner} --chain devnet --chain-url ${cfg.rpcUrl} --credential ${credential} --nullifier ${nullifier} --cafeca ${process.env.PUBLIC_ORIGIN?.split(",")[0]?.trim() || "https://cafeca.io"}/api/borg/drone`,
+    /** Info: (20261220 - Luphia) 使用者裝置的 droned 需自行送出已簽交易，不能連專案內網或錢包的唯讀代理。 */
+    command: `droned init --owner ${owner.owner} --chain devnet --chain-url ${projectNodeEnabled() ? NETWORK.rpc : cfg.rpcUrl} --credential ${credential} --nullifier ${nullifier} --cafeca ${process.env.PUBLIC_ORIGIN?.split(",")[0]?.trim() || "https://cafeca.io"}/api/borg/drone`,
   };
 }
 

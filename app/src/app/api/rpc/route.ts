@@ -1,8 +1,9 @@
+import { projectNodeEnabled, projectRpcFetch } from "@/server/borg-node";
 import { env } from "@/server/env";
 
 /**
- * Info: (20260929 - Luphia)
- * 唯讀 RPC 代理（測試網 RPC 只在內部網路可達）。
+ * Info: (20261220 - Luphia)
+ * 瀏覽器使用唯讀代理，專案節點的交易、P2P 與管理功能不對外。
  * 同時是 /.well-known/cafeca-configuration 公布給依賴方的公開 RPC：只允許讀取類方法，開放 CORS。
  */
 const CORS = { "access-control-allow-origin": "*", "access-control-allow-methods": "POST,OPTIONS", "access-control-allow-headers": "content-type" };
@@ -26,20 +27,48 @@ const ALLOWED = new Set([
   "net_version",
 ]);
 
-type RpcReq = { method: string; id?: number | string };
+const headers = { ...CORS, "cache-control": "no-store" };
+const reject = (status: number, code: number, message: string, id: unknown = null) =>
+  Response.json({ jsonrpc: "2.0", id, error: { code, message } }, { status, headers });
 
 export async function POST(req: Request) {
-  const body = (await req.json()) as RpcReq | RpcReq[];
+  const limit = 2 * 1024 * 1024;
+  if (Number(req.headers.get("content-length")) > limit) return reject(413, -32600, "request too large");
+  const reader = req.body?.getReader();
+  if (!reader) return reject(400, -32700, "invalid JSON");
+  let body;
+  try {
+    // Info: (20261220 - Luphia) 分段上傳也套用相同上限，在轉交節點前驗完全部方法。
+    const decoder = new TextDecoder("utf-8", { fatal: true });
+    let bytes = 0;
+    let text = "";
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      bytes += value.byteLength;
+      if (bytes > limit) {
+        void reader.cancel().catch(() => undefined);
+        return reject(413, -32600, "request too large");
+      }
+      text += decoder.decode(value, { stream: true });
+    }
+    body = JSON.parse(text + decoder.decode());
+  } catch { return reject(400, -32700, "invalid JSON"); }
+  finally { reader.releaseLock(); }
   const list = Array.isArray(body) ? body : [body];
-  const bad = list.find((r) => !ALLOWED.has(r.method));
-  if (bad) {
-    return Response.json({ jsonrpc: "2.0", id: bad.id ?? null, error: { code: -32601, message: `method ${bad.method} not allowed` } }, { headers: CORS });
+  if (!list.length || list.length > 100) return reject(400, -32600, "invalid batch size");
+  for (const item of list) {
+    if (!item || typeof item.method !== "string" || Array.isArray(item)) return reject(400, -32600, "invalid request");
+    if (!ALLOWED.has(item.method)) return reject(200, -32601, "method not allowed", item.id ?? null);
   }
-  const res = await fetch(env.rpcUrl, {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify(body),
-    cache: "no-store",
-  });
-  return new Response(await res.text(), { status: res.status, headers: { "content-type": "application/json", ...CORS } });
+  try {
+    const send = projectNodeEnabled() ? projectRpcFetch : fetch;
+    const res = await send(env.rpcUrl, {
+      method: "POST", headers: { "content-type": "application/json" },
+      body: JSON.stringify(body), cache: "no-store", signal: AbortSignal.timeout(30_000),
+    });
+    return new Response(res.body, { status: res.status, headers: { ...headers, "content-type": "application/json" } });
+  } catch {
+    return reject(503, -32000, "BorgChain RPC 暫時無法使用，請稍後再試");
+  }
 }

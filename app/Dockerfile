@@ -38,7 +38,7 @@ COPY --from=build --chown=node:node /app/models ./models
 COPY --from=build --chown=node:node /app/scripts/probe.mjs ./scripts/probe.mjs
 COPY --from=build --chown=node:node /app/scripts/serve.mjs ./scripts/serve.mjs
 # Info: (20261207 - Luphia) data/ 放在 Caloud 的 named volume（store.json、事件索引、KYC 檔案）
-RUN mkdir -p /app/data && chown node:node /app/data
+RUN mkdir -p /app/data /app/borg-bootstrap && chown node:node /app/data /app/borg-bootstrap
 USER node
 RUN test -s public/mediapipe/face_landmarker.task \
   && node -e "require('pkcs11js'); require('onnxruntime-node'); require('sharp'); import('@huggingface/transformers')"
@@ -46,3 +46,5 @@ EXPOSE 10002
 HEALTHCHECK --interval=30s --timeout=5s --start-period=60s --retries=3 \
   CMD node -e "const fs=require('node:fs'); fs.accessSync('data',fs.constants.R_OK|fs.constants.W_OK); fetch('http://127.0.0.1:'+(process.env.PORT||10002)+'/.well-known/cafeca-configuration').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
 CMD ["node", "scripts/serve.mjs"]
+COPY --from=build --chown=node:node /app/scripts/borg-peer.mjs /app/scripts/borg-bootstrap.mjs ./scripts/
+COPY --from=build --chown=node:node /app/scripts/borg/genesis.json ./scripts/borg/genesis.json

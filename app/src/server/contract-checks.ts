@@ -1,5 +1,6 @@
 import "server-only";
-import { createPublicClient, http, keccak256, parseAbiItem, type Address, type Hex } from "viem";
+import { chainTransport, nodeStatus } from "@/server/borg-node";
+import { createPublicClient, keccak256, parseAbiItem, type Address, type Hex } from "viem";
 import { cafecaChain, NETWORK, type Deployment } from "@/lib/config";
 import { contractKeys, type ContractKey } from "@/lib/deployment";
 import { env } from "./env";
@@ -26,18 +27,19 @@ function links(d: Deployment): Link[] {
 }
 
 export interface ContractReader {
-  network(): Promise<{ chainId: number; genesis: Hex; head: bigint }>;
+  network(): Promise<{ chainId: number; genesis: Hex; head: bigint; historyBase?: number }>;
   code(address: Address, block: bigint): Promise<Hex | undefined>;
   read(address: Address, getter: string, block: bigint): Promise<Address>;
 }
 
 function rpcReader(): ContractReader {
   // Info: (20261220 - Luphia) 僅採用伺服器已設定的 RPC，不接受使用者指定網址，也不需要簽署金鑰。
-  const client = createPublicClient({ chain: cafecaChain, transport: http(env.rpcUrl, { timeout: 8000, retryCount: 0 }) });
+  const client = createPublicClient({ chain: cafecaChain, transport: chainTransport(env.rpcUrl, { timeout: 8000, retryCount: 0 }) });
   return {
     async network() {
       const [chainId, block, head] = await Promise.all([client.getChainId(), client.getBlock({ blockNumber: 0n }), client.getBlockNumber({ cacheTime: 0 })]);
-      return { chainId, genesis: block.hash, head };
+      const status = await nodeStatus();
+      return { chainId, genesis: block.hash, head, historyBase: status.source === "project" ? status.historyBase : undefined };
     },
     code: (address, blockNumber) => client.getCode({ address, blockNumber }),
     read: (address, functionName, blockNumber) => client.readContract({
@@ -47,7 +49,7 @@ function rpcReader(): ContractReader {
 }
 
 export async function checkContracts(input: Deployment, reader = rpcReader()) {
-  const { chainId, genesis, head } = await reader.network().catch(() => {
+  const { chainId, genesis, head, historyBase } = await reader.network().catch(() => {
     throw new HttpError(502, "無法讀取鏈 ID、創世區塊或最新高度，請檢查伺服器 RPC 設定");
   });
   if (chainId !== NETWORK.chainId || chainId !== input.chainId) throw new HttpError(422, `RPC 連到鏈 ${chainId}，預期為 ${NETWORK.chainId}`);
@@ -55,6 +57,8 @@ export async function checkContracts(input: Deployment, reader = rpcReader()) {
   if (input.genesisHash && input.genesisHash !== genesis.toLowerCase())
     throw new HttpError(422, "genesisHash 與目前的鏈不符，請確認是否重置過並匯入正確的部署檔");
   if (BigInt(input.startBlock ?? 0) > head) throw new HttpError(422, `startBlock 超過目前鏈上高度 ${head}`);
+  if (input.deployed && historyBase && input.startBlock <= historyBase)
+    throw new HttpError(422, `此節點只保留第 ${historyBase + 1} 塊起的事件。請先還原涵蓋部署起始區塊的歷史資料`);
   const deployment = { ...input, genesisHash: genesis.toLowerCase() as Hex };
   const keys = contractKeys.filter((k) => deployment[k]);
   const codes = await Promise.all(keys.map(async (key) => {

@@ -8,7 +8,7 @@
  * 結束碼：必要端點全部連得到為 0，否則為 1。
  */
 
-const RPC = process.env.RPC_URL ?? "https://borg-rpc.caloud.tw";
+const RPC = process.env.CAFECA_BORG_NODE === "1" ? "http://borg-node:8555" : process.env.RPC_URL ?? "https://borg-rpc.caloud.tw";
 const CHAIN_ID = 28222;
 
 /** Info: (20261207 - Luphia) [名稱, 網址, 是否必要, 選項] */

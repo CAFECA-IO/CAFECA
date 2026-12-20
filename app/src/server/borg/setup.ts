@@ -1,4 +1,5 @@
 import "server-only";
+import { projectNodeEnabled } from "@/server/borg-node";
 import { encodeAbiParameters, formatEther, getAddress, isAddress, parseAbi, zeroAddress, zeroHash, type Hex } from "viem";
 import factoryArtifact from "../../../scripts/artifacts/CafecaBorgOwnerFactory.json";
 import { writeAudit } from "../audit";
@@ -85,7 +86,7 @@ export async function borgSetup() {
       detail: chainDetail,
       source: SRC[d.rpcUrl.source],
       actions: d.rpcUrl.source === "env" ? undefined : ["edit"],
-      how: ["預設 https://borg-rpc.caloud.tw、chain id 28222；可在這裡修改，或以環境變數 BORG_RPC_URL、BORG_CHAIN_ID 固定。"],
+      how: projectNodeEnabled() ? ["使用 CAFECA 專案內的 BorgChain 跟隨節點。同步狀態請至「設定 → 合約地址」查看。"] : ["預設 https://borg-rpc.caloud.tw、chain id 28222；可在這裡修改，或以環境變數 BORG_RPC_URL、BORG_CHAIN_ID 固定。"],
     },
   ];
   const keys: Step[] = [

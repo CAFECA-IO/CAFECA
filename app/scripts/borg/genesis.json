@@ -1,0 +1,84 @@
+{
+  "alloc": {
+    "0x000000000000000000000000000000000000b046": {
+      "balance": "0x0",
+      "code": "0xfe",
+      "nonce": 1,
+      "storage": {
+        "0x1639d895b1e06a097df438468ac3bce3c06e24ddec91916a89b806273a42d5e5": "0x8ee4511fceae7512bb083d89bb2a1edf9789f858000000000000000000000000",
+        "0x3ccdbb5869beb97ab64838cdedfe3f4b9ee0d1da613a2b92dc709e06b310b79f": "0x0000000000000000000000000000000000000000000000000000000000000001",
+        "0x68631cba34c0de9205495e438b4fe78d573306dc4ff17d978de5b9f2abbefd0e": "0x0000000000000000000000000000000000000000000000000000000000000014",
+        "0x8d32020d72c08765bffa9834655ee788478b79eeb0481cfc1b1f87037d844fcd": "0x00000000000000000000000017f9efb6778abf0ce77aa733bf0afb5216b72dc3",
+        "0xe04dc8cdaf850597ca222569d5ddbfd1d11d0eee94dd6d98b97c617a95b52f3f": "0x0000000000000000000000000000000000000000000000000000000000000001",
+        "0xfa91337ba27b3ac230fac3a11d0f63804b502f998b2f07dbc3b5647fec48765f": "0x000000000000000000000000d587908cd9d72eb33c1a81f701adb55f12a53854"
+      }
+    },
+    "0x8ee4511fceae7512bb083d89bb2a1edf9789f858": {
+      "balance": "0x3635c9adc5dea00000",
+      "code": "0x",
+      "nonce": 0,
+      "storage": {}
+    },
+    "0xd587908cd9d72eb33c1a81f701adb55f12a53854": {
+      "balance": "0x21e19e0c9bab2400000",
+      "code": "0x",
+      "nonce": 0,
+      "storage": {}
+    }
+  },
+  "config": {
+    "chainId": 28222,
+    "committeeSize": 512,
+    "epochSlots": 14400,
+    "gasLimit": 30000000,
+    "minBaseFeeWei": 10000000,
+    "pow": {
+      "algorithm": "randomborg",
+      "blockSeconds": 12,
+      "halfLifeSeconds": 3600,
+      "initialDifficulty": "0x40000"
+    },
+    "slotSeconds": 6
+  },
+  "dev": true,
+  "devTeeRoot": [
+    "0xa07ebe10ff6b8f07eac10add092ae1337aae0d7df201066a6ad1ba59acd6eff4",
+    "0x19f24214a01f5640fe66b094a55638ab5af323afe0196df0a5a683bc7370a8c1"
+  ],
+  "devValidators": [
+    {
+      "blsPubkey": "0xad9183ba539b694a785ea757086a4e67e2e4e1d81e12549b3a4c4541c9eb8fade6b3fc165685c4d2849d98378475e1f6",
+      "feeRecipient": "0x8ee4511fceae7512bb083d89bb2a1edf9789f858",
+      "name": "caloud1",
+      "owner": "0x8ee4511fceae7512bb083d89bb2a1edf9789f858",
+      "proofOfPossession": "0x938312ec193db16767baccc9a9c5af81603d025888263f9df71e2e2da0dd4eb204592d8d29f6a0668981010761470e7f06b678e6a104bada08935fe692aaa365612f8e7caf7db19dc69bd7b3d7617a2a5f885417fa4280ec305bb8b78b0b565e",
+      "stakeNanite": 1000
+    },
+    {
+      "blsPubkey": "0x84b0f76eff614af79442cce3b4d44b288e8c53561b745e1da42a974d29b4a4bc656773fd1b354e6217d198364b44d64f",
+      "feeRecipient": "0x8ee4511fceae7512bb083d89bb2a1edf9789f858",
+      "name": "caloud2",
+      "owner": "0x8ee4511fceae7512bb083d89bb2a1edf9789f858",
+      "proofOfPossession": "0x8a4601e0bbbdf28bda24e78ad9ec416a544eac0fdee6c06210ec1ae077e9d2158a74fb6d0660e6fcec3f6f6931642a07092bbf841c93cd86ff5d4683256033338e9a8b0b3380c01fc9af4d5f6f7e4e2eb11218c3f2962a0259a9d7d3c63bc344",
+      "stakeNanite": 1000
+    },
+    {
+      "blsPubkey": "0x92e3b7b0e9656e5b02255c867fff17af311669ee0c61d7388a121a764c60a3af3c1fb64907e055c39a04d25c1db57a45",
+      "feeRecipient": "0x8ee4511fceae7512bb083d89bb2a1edf9789f858",
+      "name": "caloud3",
+      "owner": "0x8ee4511fceae7512bb083d89bb2a1edf9789f858",
+      "proofOfPossession": "0xafa5bc1d2173d742668b5d61cb5d181d9567d562c30bb0dfdda6dfdf26c9f2af298fdd9c3d6ac0d797c735ac94c6fec606f13f0d23ac33526d38bfb0f6a1d4b5f5319987e3faeb9ceb4cc062a00bb54327b293ebfd208c60430ad9256b28d776",
+      "stakeNanite": 1000
+    },
+    {
+      "blsPubkey": "0x89300feb8611ead78da6db99acfcd29759bea5fea18f2c9afb7963fb0802a4c8bcb302683776e6a023620d6e1c221c1a",
+      "feeRecipient": "0x8ee4511fceae7512bb083d89bb2a1edf9789f858",
+      "name": "caloud4",
+      "owner": "0x8ee4511fceae7512bb083d89bb2a1edf9789f858",
+      "proofOfPossession": "0xb53aa3f3788292e5745f9bfd8b697b62520eae1d5b43c1533e2f61e0069a3bf7e60b9b6bbd5d254f739abe295a9fbeda09cfdc67f057b3e0cb492a0f3b9dd76a23d78f846a05a13c61212deb6c7db2ca36251bfda5be9690ecc6714afea70aaa",
+      "stakeNanite": 1000
+    }
+  ],
+  "extraData": "0x426f7267206465766e6574",
+  "timestamp": 0
+}

@@ -66,6 +66,7 @@ test("以同一高度驗證程式碼、相依地址及創世區塊，RPC 細節�
   const bad = (patch: Partial<ContractReader>) => checks.checkContracts(wallet, { ...reader, ...patch });
   await assert.rejects(bad({ network: async () => ({ chainId: 1, genesis, head: 100n }) }), /RPC 連到鏈/);
   await assert.rejects(bad({ network: async () => ({ chainId, genesis, head: 1n }) }), /startBlock/);
+  await assert.rejects(bad({ network: async () => ({ chainId, genesis, head: 52n, historyBase: 45 }) }), /歷史資料/);
   await assert.rejects(bad({ network: async () => ({ chainId, genesis: genesis.replaceAll("11", "22") as Hex, head: 99n }) }), /genesisHash/);
   await assert.rejects(bad({ code: async () => "0x" }), /沒有合約程式碼/);
   await assert.rejects(bad({ read: async () => addr(77) }), /不符/);

@@ -1,3 +1,4 @@
+import { projectNodeEnabled } from "@/server/borg-node";
 import { DEPLOYMENT, CHAIN_ID, EXPLORER, NETWORK } from "@/lib/config";
 import { CREDENTIAL_CLAIMS, CREDENTIAL_TTL } from "@/lib/kyc-credential";
 import { CLAIMS, SIGNIN_VERSION } from "@/lib/signin";
@@ -34,7 +35,7 @@ export async function GET(req: Request) {
     channel: { endpoint: `${origin}/dl/sign`, relay: `${origin}/api/channel`, methods: ["sign_message", "sign_typed_data"], max_ttl_seconds: 30 * 24 * 3600 },
     claims_supported: CLAIMS,
     max_ttl_seconds: 600,
-    chain: { id: CHAIN_ID, rpc: process.env.PUBLIC_RPC_URL ?? `${origin}/api/rpc`, explorer: EXPLORER, network: NETWORK.key },
+    chain: { id: CHAIN_ID, rpc: (!projectNodeEnabled() && process.env.PUBLIC_RPC_URL?.trim()) || `${origin}/api/rpc`, explorer: EXPLORER, network: NETWORK.key },
     contracts: DEPLOYMENT.deployed
       ? { factory: DEPLOYMENT.factory, keyring: DEPLOYMENT.keyring, attestation: DEPLOYMENT.attestation, recovery: DEPLOYMENT.recovery, entryPoint: DEPLOYMENT.entryPoint, identityRegistry: DEPLOYMENT.identityRegistry ?? null }
       : null,

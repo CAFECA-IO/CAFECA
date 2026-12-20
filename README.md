@@ -1,11 +1,11 @@
 # CAFECA 數位身分錢包
 
-以 FIDO2 金鑰為根的數位身分證：在裝置上建立的 FIDO2 金鑰就是身分根（不需要任何第三方帳號），以 Passkey 與 CAFECA 卡（指紋＋螢幕）操作，整合聊天與通話、票券、實名驗證、智能代理與區塊鏈智能代理，並讓任何網站免註冊使用「Sign in with CAFECA」。身分登記在 CAFECA 資料庫，區塊鏈（目前為 BorgChain 主網）只承載證明與鏈上帳戶；換鏈不會改變任何人的身分。
+以 FIDO2 金鑰為根的數位身分證：在裝置上建立的 FIDO2 金鑰就是身分根（不需要任何第三方帳號），以 Passkey 與 CAFECA 卡（指紋＋螢幕）操作，整合聊天與通話、票券、實名驗證、智能代理與區塊鏈智能代理，並讓任何網站免註冊使用「Sign in with CAFECA」。身分登記在 CAFECA 資料庫，區塊鏈（目前為 BorgChain 測試網）只承載證明與鏈上帳戶；換鏈不會改變任何人的身分。
 
 | 目錄 | 內容 |
 | --- | --- |
 | [`contracts/`](contracts) | Solidity 合約（Foundry）：帳戶、工廠、Keyring／Recovery／Channel 模組、Paymaster、登記合約 |
-| [`app/`](app) | Next.js 16 原型：身分證、票券、聊天、實體卡、安全與恢復，部署於 BorgChain 主網 |
+| [`app/`](app) | Next.js 16 原型：身分證、票券、聊天、實體卡、安全與恢復，部署於 BorgChain 測試網 |
 | [`docs/`](docs) | 文件：[第三方串接指南](docs/integration.md)（授權、用戶資訊、KYC 資料）、[API 說明](docs/README.md) |
 
 快速開始請見各目錄的 README。從 GitHub 匯入 [Caloud 部署](docs/caloud.md) 時，使用儲存庫根目錄，對外服務選 `app`，連接埠填 `10002`。
@@ -59,12 +59,12 @@
 
 ## 區塊鏈與網路
 
-CAFECA 已從 Boltchain 測試網遷移到 **BorgChain 主網**，chain ID 也隨之改變：
+Caloud 部署會各自啟動 [BorgChain 跟隨節點](docs/caloud.md#borgchain-自有節點)。錢包、合約驗證和存證使用專案內網。可在管理後台「設定 → 合約地址」或 `/api/rpc/health` 檢查同步狀態。
 
-| 項目 | 目前（BorgChain 主網） | 舊（Boltchain 測試網，已停用） |
+| 項目 | 目前（BorgChain 測試網） | 舊（Boltchain 測試網，已停用） |
 | --- | --- | --- |
 | chain ID | **28222** | 8018 |
-| JSON-RPC | `https://borg-rpc.caloud.tw` | `https://boltchain.cafeca.io` |
+| 專案 JSON-RPC | `http://borg-node:8555`（內網） | `https://boltchain.cafeca.io` |
 | 區塊鏈瀏覽器 | `https://borg-explorer.caloud.tw` | `https://boltchain.cafeca.io` |
 | 原生幣 | nanite（18 位小數） | BOLT |
 | 第三方驗證用的唯讀 RPC | `https://cafeca.io/api/rpc` | — |
@@ -616,4 +616,4 @@ npm run demo:signin    # 範例第三方網站「咖啡豆小舖」：http://loc
 錢包端的 `/.well-known/cafeca-configuration`：
 
 - 對外網址：`PUBLIC_ORIGIN`（例：`https://cafeca.io`）。沒有設定時依反向代理的 `X-Forwarded-Host`／`X-Forwarded-Proto` 推算；部署在代理後方請務必設定，否則可能公布成 `http://localhost:10002`。
-- 公開 RPC：`PUBLIC_RPC_URL`。沒有設定時公布錢包自己的唯讀 RPC 代理 `<PUBLIC_ORIGIN>/api/rpc`（只允許 `eth_call`、`eth_getLogs` 等讀取方法，開放 CORS）。`https://borg-explorer.caloud.tw` 是區塊鏈瀏覽器，不是 RPC。
+- Caloud 自有節點模式固定公布錢包的唯讀 RPC 代理，其他模式可用 `PUBLIC_RPC_URL` 覆寫預設的 `<PUBLIC_ORIGIN>/api/rpc`（只允許 `eth_call`、`eth_getLogs` 等讀取方法，開放 CORS）。`https://borg-explorer.caloud.tw` 是區塊鏈瀏覽器，不是 RPC。

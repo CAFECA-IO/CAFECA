@@ -3,9 +3,9 @@
 ## 匯入與驗證
 
 1. 在 [Caloud](https://caloud.tw/guide#import) 選「匯入專案」，指定 `CAFECA-IO/CAFECA` 和含有本設定的分支。**根目錄留空**。平台會從 [`.caloud/compose.yml`](../.caloud/compose.yml) 讀取設定，以 `app/` 為 Docker 建置目錄。
-2. 確認對外服務為 **`app`、TCP `10002`**，由 Edge 提供 HTTPS。`cron` 僅在內網執行。選「先停後啟」，每個環境只跑一份錢包服務，避免兩個程序同時改寫 JSON 檔。
+2. 確認對外服務為 **`app`、TCP `10002`**，由 Edge 提供 HTTPS。`cron` 和 `borg-node` 僅在內網執行。選「先停後啟」，每個環境只跑一份錢包服務，避免兩個程序同時改寫 JSON 檔。
 3. 確認具名卷 `app-data` 掛在 `/app/data`。合約版本、身分、KYC、稽核、事件索引及待上鏈資料都在這裡。「節點離線時」選「不自動搬移」，避免在其他節點用空白資料卷啟動。分析器可能另提示 `deployments/` 和 `models/`，前者由本機部署工具寫入，後者隨映像建置，不需另外掛卷。
-4. 按「驗證」。[驗證設定](../.caloud/verify.yml) 在 Node.js 24.22.1 下以 npm 鎖檔安裝依賴，產生 Next.js 路由型別，執行型別檢查、測試與 ESLint，再檢查首頁、開戶、後台、條款、登入探索文件、OAuth 和 SDK。PR 驗證不需要正式私鑰。`CALOUD_ENV=verify` 時暫停背景工作與排程。
+4. 按「驗證」。[驗證設定](../.caloud/verify.yml) 在 Node.js 24.22.1 下以 npm 鎖檔安裝依賴，產生 Next.js 路由型別，執行型別檢查、測試與 ESLint，再檢查首頁、開戶、後台、條款、登入探索文件、OAuth 和 SDK。PR 驗證不需要正式私鑰。`CALOUD_ENV=verify` 時暫停節點同步、背景工作與排程。
 5. 在「發布 → 全部紀錄與回滾」選擇通過驗證的 commit，按「部署到 staging」。以 staging 網址核對下列設定及驗收項目。若開啟版本標頭，確認 HTTPS 回應的 `X-Caloud-Commit` 等於該 commit 的前七碼。Compose 變更後要重新確認解析結果，變數變更後要重新部署。
 
 **容器健康只代表網站與儲存目錄可用。** 未提供完整合約時，網站可供預覽，`/start` 會提示尚未部署，探索文件回傳 `contracts: null`。驗證與容器啟動都不會自動部署合約。
@@ -31,6 +31,38 @@
 )
 ```
 
+## BorgChain 自有節點
+
+Caloud 的 staging 和 production 各有一個 `borg-node`，使用同一條 Borg 測試網（28222）並各自保存狀態。節點不持有驗證者、錢包或平台金鑰，不挖礦、不投票。c054 的 `validator` 子命令不帶 `--key` 時是跟隨節點。部署請選 Linux amd64 主機。
+
+```mermaid
+flowchart LR
+  Browser[錢包與第三方網站] -->|唯讀 /api/rpc| App[CAFECA app]
+  Admin[合約後台] -->|驗證與預覽| App
+  App -->|內網 JSON-RPC 8555| Node[borg-node]
+  App -->|健康檢查 9017| Node
+  Node -->|libp2p 連到 app 的 4721| Peer[容器內同步入口]
+  Peer -->|HTTPS Upgrade| Filter[borg-testnet rpc-filter]
+  Filter -->|核對一次性摘要| App
+  Filter -->|固定 TCP 4720| Source[測試網出塊節點]
+  Node --- Volume[(borg-data)]
+```
+
+### 啟動與信任範圍
+
+- 對外只綁定 `app:10002`。保留 `app-data`、`borg-data` 和 `borg-bootstrap`。第三個卷只放公開創世檔與同步起點，節點唯讀掛載。不要把帳戶私鑰放進節點容器。驗證沙箱不參與 P2P。
+- [公開創世檔](../app/scripts/borg/genesis.json) 來自[測試網](https://borg-rpc.caloud.tw/.well-known/borgchain-genesis.json)，檔案 SHA-256 為 `4db4c62f351798f2dc8cfc95f4e617bf2cee8838e941cb0dbc36efa18af1837f`。執行時另比對第 0 塊雜湊 `0x57cf525af680a42954a35840de02baafba1521e5a4136a17f1f857108d22bc6c`。遇到鏈重置，先核對新鏈和部署資料，切勿跳過檢查。
+- 新卷首次啟動時，[啟動程式](../app/scripts/borg-bootstrap.mjs) 參考固定的 HTTPS 瀏覽器，確認鏈別、創世、週期和已確認區塊。第 86400 塊使用預先核對的雜湊。後續週期信任瀏覽器提供的最新已確認週期末雜湊。可由部署者在首次啟動前填入獨立核對的 `BORG_CHECKPOINT=高度:0x區塊雜湊`，高度須為 14400 的正整數倍。c054 只保留最近兩份快照。節點經 P2P 取得快照並驗證狀態根，重啟沿用本機資料。
+- 使用快照時，事件自同步起點的下一塊起可查。匯入錢包合約前核對真實的 `startBlock`。需要更早事件時，先還原含相應歷史的 `borg-data` 和同步設定，或在獨立空卷以 `BORG_CHECKPOINT=genesis` 嘗試從頭同步並驗證完整性。不要提高部署起始高度來略過遺漏事件。
+- 預設[同步程式](../app/scripts/borg-peer.mjs) 只連到已核對 Peer ID 的測試網節點。每次撥號生成新隨機值，限定測試網用 HTTPS 回查指定環境的 `/api/rpc/peer`，只公開短效摘要，沒有握手時回 404。更換 Caloud 主機名稱前必須同步變更[入口允許的來源](../deploy/borg-testnet/peer.py)。新專案可用 `BORG_BOOTNODE` 指定可直連的完整 multiaddr，含 `/p2p/<PeerID>`，此時不啟動 HTTPS 同步入口。
+
+### 驗收與故障處理
+
+1. 在 Caloud 確認 `borg-node` 已啟動。首次同步時，等到節點完成快照、追上最新區塊。每次重新部署均保留原卷。
+2. 在「設定 → 合約地址」查看高度、最終確認、連線及可查事件範圍。讀取 `GET /api/rpc/health`，須同時看到 `source=project`、`status=ready`、`chainId=28222`、`peers>0`。相隔兩個出塊時間再讀，高度應前進。以 `eth_getBlockByNumber` 對照[區塊瀏覽器](https://borg-explorer.caloud.tw) **同一高度**的雜湊。
+3. 對 `/api/rpc` 呼叫 `eth_getCode` 查詢協定地址 `0x000000000000000000000000000000000000b046`。瀏覽器只可讀，含寫入方法的整批請求會被拒絕。CAFECA 的錢包、存證、地址驗證及 Borg 代送使用內網 RPC。使用者自行執行的外部 `droned` 登記指令需要可送出已簽交易的鏈端點，沿用網路公布的 RPC。
+4. 斷線、創世不符、超過 60 秒沒有新區塊或未完成最終確認時，鏈上操作暫停，RPC 回 503。登入和後台仍可用。先查 `app` 的同步連線、`borg-node` 的快照與網路狀態，再檢查 Caloud 網域和資料卷。回滾時選用對應版本的映像與 Compose，保留三個卷。切回採用外部 RPC 的舊版前須確認該端點受信任。
+
 ## 合約與環境設定
 
 在專案的[環境變數](https://caloud.tw/guide#vars) 分頁填入執行期變數。自建的 `app` 會取得專案變數，`cron` 只取得環境名稱及排程密鑰。**staging 會沿用未覆寫的 production 變數**，啟用前逐一核對網域、合約、私鑰、HSM 和外部服務。不要將秘密放在 Docker 建置參數、`NEXT_PUBLIC_*` 或 Git。
@@ -39,7 +71,7 @@
 | --- | --- |
 | 網址 | 預設用 `CALOUD_ORIGIN`。自訂 `PUBLIC_ORIGIN` 時填實際 HTTPS 來源，含協定、不含路徑。請在註冊 Passkey 之前確定長期使用的網域。 |
 | 工作階段與排程 | 新環境預設由平台產生 `CALOUD_GEN_SESSION_SECRET`、`CALOUD_GEN_CRON_SECRET`。可用 `SESSION_SECRET`、`CRON_SECRET` 覆寫。搬移既有資料必須沿用原本的 `SESSION_SECRET`，它也用來保護 DropHere 和 Borg 金鑰。若需跨專案還原，自行保管並填入原值，平台產生的值無法讀回。 |
-| 網路與合約 | 映像預設使用 `borgchain`，chain ID 為 `28222`。`RPC_URL` 預設取自 [networks.json](../app/deployments/networks.json)。未指定 `PUBLIC_RPC_URL` 時對外公布本站的 `/api/rpc`。在[管理後台設定合約地址](#管理後台設定合約地址)。未儲存過後台版本時仍可由 `CAFECA_DEPLOYMENT` 提供公開 JSON。 |
+| 網路與合約 | 映像預設使用 `borgchain`，chain ID 為 `28222`。Compose 以 `CAFECA_BORG_NODE=1` 固定內網節點，優先於舊的 `RPC_URL`、`BORG_RPC_URL`、`PUBLIC_RPC_URL` 和後台設定。對外公布本站的 `/api/rpc`。在[管理後台設定合約地址](#管理後台設定合約地址)。未儲存過後台版本時仍可由 `CAFECA_DEPLOYMENT` 提供公開 JSON。 |
 | 錢包與存證 | 依該環境原有金鑰設定 `DEPLOYER_PRIVATE_KEY`、`PAYMASTER_SIGNER_KEY`、`GUARDIAN_ROOT_KEY`、`GUARDIAN_SEED`、`ANCHOR_PRIVATE_KEY`。發卡、票券與支付功能另需對應的 `CARD_ISSUER_KEY`、`MERCHANT_KEY`、`VISA_OPERATOR_KEY`。 |
 | 實名與管理 | 原型環境使用 `KYC_SIGNER_KEY`、`KYC_PAIRWISE_KEY` 和 `DISCLOSURE_SIGNING_KEY`。後台首次使用請見[註冊首位管理員](#註冊首位管理員)，可在設定合約前完成。 |
 | 外部服務 | Email 驗證與通知需 `SMTP_URL`、`MAIL_FROM`。聊天可設定 `DROPHERE_URL`，帳號刪除通知需與 DropHere 共用 `DROPHERE_WEBHOOK_SECRET`。 |

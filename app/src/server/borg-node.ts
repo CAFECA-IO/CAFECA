@@ -1,0 +1,110 @@
+import "server-only";
+import { existsSync } from "node:fs";
+import { http, type HttpTransportConfig } from "viem";
+import { NETWORK } from "@/lib/config";
+
+/** Info: (20261220 - Luphia) 與鏈重置前的網路共用 chain ID，必須另外比對區塊 0。只接受專案內指定的跟隨節點。 */
+export const BORG_NODE = {
+  rpc: "http://borg-node:8555",
+  metrics: "http://borg-node:9017/health",
+  chainId: 28222,
+  genesis: "0x57cf525af680a42954a35840de02baafba1521e5a4136a17f1f857108d22bc6c",
+} as const;
+
+export const projectNodeEnabled = () => process.env.CAFECA_BORG_NODE === "1";
+
+export type NodeStatus = { source: "external"; status: "unmanaged" } | {
+  source: "project";
+  status: "ready" | "unavailable" | "wrong-chain" | "disconnected" | "syncing";
+  chainId?: number;
+  genesisHash?: string;
+  height?: number;
+  blockHash?: string;
+  finalized?: number;
+  peers?: number;
+  ageSeconds?: number;
+  historyBase?: number;
+};
+
+const integer = (n: unknown): n is number => typeof n === "number" && Number.isSafeInteger(n) && n >= 0;
+const hash = (h: unknown): h is string => typeof h === "string" && /^0x[0-9a-f]{64}$/i.test(h);
+const quantity = (n: unknown) => typeof n === "string" && /^0x[0-9a-f]+$/i.test(n) ? Number(n) : NaN;
+
+/** Info: (20261220 - Luphia) c054 的 eth_syncing 固定回傳 false。另查節點的最終確認、區塊時間和實際連線，避免用尚未同步的狀態簽交易。 */
+export async function inspectNode(request: typeof fetch = fetch): Promise<NodeStatus> {
+  const unavailable = { source: "project", status: "unavailable" } as const;
+  try {
+    const init = { signal: AbortSignal.timeout(3500), cache: "no-store", redirect: "error" } as const;
+    const [rpc, metrics] = await Promise.all([
+      request(BORG_NODE.rpc, {
+        ...init, method: "POST", headers: { "content-type": "application/json" },
+        body: JSON.stringify([
+          { jsonrpc: "2.0", id: 1, method: "eth_chainId", params: [] },
+          { jsonrpc: "2.0", id: 2, method: "eth_getBlockByNumber", params: ["0x0", false] },
+          { jsonrpc: "2.0", id: 3, method: "eth_getBlockByNumber", params: ["latest", false] },
+        ]),
+      }),
+      request(BORG_NODE.metrics, init),
+    ]);
+    if (!rpc.ok || !metrics.ok) return unavailable;
+    const [batch, m] = await Promise.all([rpc.json(), metrics.json()]);
+    if (!Array.isArray(batch) || batch.length !== 3 || batch.some((item) => item?.error)) return unavailable;
+    const result = (id: number) => batch.find((item) => item?.id === id)?.result;
+    const chainId = quantity(result(1));
+    const genesis = result(2);
+    const head = result(3);
+    const height = quantity(head?.number);
+    const timestamp = quantity(head?.timestamp);
+    if (!integer(chainId) || !integer(m?.chain_id) || !integer(m.head) || !integer(m.peers) || !integer(m.finalized) ||
+        !integer(m.head_age_secs) || !integer(m.base) || m.base > m.head || !integer(height) || !integer(timestamp) || !hash(head?.hash) ||
+        quantity(genesis?.number) !== 0 || !hash(genesis.hash)) return unavailable;
+    const age = Math.floor(Date.now() / 1000) - timestamp;
+    const ageSeconds = Math.max(age, m.head_age_secs);
+    const data = {
+      source: "project" as const, chainId, genesisHash: genesis.hash.toLowerCase(), height,
+      historyBase: m.base, blockHash: head.hash.toLowerCase(), finalized: m.finalized, peers: m.peers, ageSeconds,
+    };
+    if (NETWORK.key !== "borgchain" || NETWORK.chainId !== BORG_NODE.chainId || chainId !== BORG_NODE.chainId ||
+        m.chain_id !== chainId || data.genesisHash !== BORG_NODE.genesis) return { ...data, status: "wrong-chain" };
+    if (!m.peers) return { ...data, status: "disconnected" };
+    if (height === 0 || age < -15 || ageSeconds > 60 || Math.abs(height - m.head) > 1 || m.finalized !== m.head)
+      return { ...data, status: "syncing" };
+    return { ...data, status: "ready" };
+  } catch {
+    // Info: (20261220 - Luphia) c054 匯入快照時尚未開啟 RPC，只有同步連線可供觀察。
+    const proof = process.env.CAFECA_PEER_PROOF;
+    if (proof && existsSync(proof + ".connected")) return { source: "project", status: "syncing" };
+    return unavailable;
+  }
+}
+
+// Info: (20261220 - Luphia) 同批查詢共用探測，快取短於一個 6 秒區塊。外部瀏覽器不能指定探測目標。
+let cached: { at: number; value: Promise<NodeStatus> } | undefined;
+export async function nodeStatus(): Promise<NodeStatus> {
+  if (!projectNodeEnabled()) return { source: "external", status: "unmanaged" };
+  if (!cached || Date.now() - cached.at > 2500) cached = { at: Date.now(), value: inspectNode() };
+  return cached.value;
+}
+
+export async function projectRpcFetch(_input: string | URL | Request, init?: RequestInit): Promise<Response> {
+  const state = await nodeStatus();
+  if (state.status !== "ready") throw new Error(`BorgChain 節點尚未就緒（${state.status}）`);
+  // Info: (20261220 - Luphia) c054 在缺少舊區塊時可能回傳空陣列。禁止將不完整的事件寫成已同步。
+  if (state.historyBase && typeof init?.body === "string") {
+    const payload = JSON.parse(init.body);
+    const calls = Array.isArray(payload) ? payload : [payload];
+    for (const call of calls) {
+      if (call?.method !== "eth_getLogs") continue;
+      const from = call.params?.[0]?.fromBlock;
+      if (from === "earliest" || quantity(from) <= state.historyBase) {
+        const message = `節點僅保留第 ${state.historyBase + 1} 塊起的事件，請先還原所需歷史資料`;
+        return Response.json({ jsonrpc: "2.0", id: call.id ?? null, error: { code: -32001, message } });
+      }
+    }
+  }
+  return fetch(BORG_NODE.rpc, { ...init, cache: "no-store", redirect: "error" });
+}
+
+export function chainTransport(url: string, options: Pick<HttpTransportConfig, "timeout" | "retryCount">) {
+  return projectNodeEnabled() ? http(BORG_NODE.rpc, { ...options, fetchFn: projectRpcFetch }) : http(url, options);
+}

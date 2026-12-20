@@ -8,6 +8,7 @@ import { Badge, Button, Field, Notice, Panel, Spinner, cx, inputCls } from "@/co
 import { NETWORK, type Deployment } from "@/lib/config";
 import { changedFields, contractGroups, contractKeys, importDeployment, parseDeployment } from "@/lib/deployment";
 import type { ContractPreview, ContractSettings } from "@/server/contract-settings";
+import type { NodeStatus } from "@/server/borg-node";
 
 const api = "/api/admin/contracts";
 const fmt = (at: number) => new Date(at).toLocaleString("zh-TW", { hour12: false });
@@ -60,6 +61,7 @@ export default function ContractsPage() {
       actions={<Link className="text-brand" href="/admin/chain">鏈重置復原 →</Link>}>
       {error && <Notice tone="danger">{error} <button className="underline" onClick={() => window.location.reload()}>重新整理</button></Notice>}
       {!data && !error && <AdminLoading variant="form" rows={2} />}
+      {data && <NodeHealth />}
       {data && <Current data={data} />}
       {target && <Notice tone="warn">
         <span className="flex items-center gap-2">{!error && <Spinner />}已儲存第 {target} 版，尚未生效</span>
@@ -68,6 +70,45 @@ export default function ContractsPage() {
       {complete && <Notice tone="ok">第 {data?.revision} 版已生效。請重新載入已開啟的錢包頁面。若本次為鏈重置，請前往<Link className="underline" href="/admin/chain">鏈重置復原</Link>檢查待處理項目。</Notice>}
       {data && !target && <Editor key={data.revision} data={data} onSaved={(revision) => { setComplete(false); setTarget(revision); window.scrollTo(0, 0); }} />}
     </AdminPage>
+  );
+}
+
+/** Info: (20261220 - Luphia) 狀態讀取獨立於編輯中的草稿。節點失聯時保留輸入，伺服器會阻擋驗證與套用。 */
+function NodeHealth() {
+  const [node, setNode] = useState<NodeStatus>();
+  useEffect(() => {
+    const controller = new AbortController();
+    let timer: ReturnType<typeof setTimeout>;
+    const refresh = async () => {
+      const result: NodeStatus = await fetch("/api/rpc/health", { cache: "no-store", signal: controller.signal })
+        .then((res) => res.json()).catch(() => ({ source: "project", status: "unavailable" }));
+      if (controller.signal.aborted) return;
+      setNode(result);
+      if (result.source === "project") timer = setTimeout(refresh, 12_000);
+    };
+    void refresh();
+    return () => { controller.abort(); clearTimeout(timer); };
+  }, []);
+  if (!node || node.source !== "project") return null;
+  const label = {
+    ready: "同步正常", syncing: "同步中", disconnected: "尚未連上其他節點",
+    unavailable: "暫時無法連線", "wrong-chain": "鏈 ID 或創世區塊不符",
+  }[node.status];
+  return (
+    <Panel title="BorgChain 自有節點" action={<Badge tone={node.status === "ready" ? "ok" : node.status === "syncing" ? "warn" : "danger"}>{label}</Badge>}>
+      <dl className="grid grid-cols-2 gap-3 text-sm sm:grid-cols-4">
+        {[
+          ["目前區塊", node.height?.toLocaleString("zh-TW")], ["已確認區塊", node.finalized?.toLocaleString("zh-TW")],
+          ["對等連線", node.peers], ["最新區塊時間", node.ageSeconds === undefined || !node.height ? undefined : `${node.ageSeconds} 秒前`],
+        ].map(([key, value]) => <div key={key}><dt className="text-xs text-ink-3">{key}</dt><dd className="mt-1 font-semibold tabular-nums">{value ?? "—"}</dd></div>)}
+      </dl>
+      {node.historyBase !== undefined && <p className="mt-3 text-sm text-ink-2">
+        {node.historyBase ? `可查詢第 ${(node.historyBase + 1).toLocaleString("zh-TW")} 塊起的事件。` : "保留自創世以來的事件。"}
+      </p>}
+      {node.status !== "ready" && <p className="mt-3 text-sm text-ink-2">
+        鏈上操作已暫停。{node.status === "wrong-chain" ? "請部署者核對節點的網路設定與資料卷。" : "節點就緒後會自動恢復，無須重新填寫合約。"}
+      </p>}
+    </Panel>
   );
 }
 

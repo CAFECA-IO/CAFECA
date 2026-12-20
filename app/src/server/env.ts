@@ -1,4 +1,5 @@
 import "server-only";
+import { BORG_NODE, projectNodeEnabled } from "./borg-node";
 import type { Hex } from "viem";
 import { NETWORK } from "@/lib/config";
 
@@ -15,7 +16,7 @@ function req(name: string): string {
  * - 其餘各自獨立，對應規格中的不同信任方
  */
 export const env = {
-  rpcUrl: process.env.RPC_URL ?? NETWORK.rpc,
+  rpcUrl: projectNodeEnabled() ? BORG_NODE.rpc : process.env.RPC_URL?.trim() || NETWORK.rpc,
   /** Info: (20261207 - Luphia) 上鏈（存證）專用金鑰；未設定時退回營運金鑰 */
   anchorKey: () => (process.env.ANCHOR_PRIVATE_KEY ?? req("DEPLOYER_PRIVATE_KEY")) as Hex,
   operatorKey: () => req("DEPLOYER_PRIVATE_KEY") as Hex,
