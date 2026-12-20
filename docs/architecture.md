@@ -66,7 +66,7 @@ flowchart LR
 | Email 服務 | 驗證信、收據、通知 | HTTPS API（如 Amazon SES） |
 | 電子發票加值中心 | 開立、作廢、折讓電子發票 | HTTPS API（廠商待定，介面抽象化） |
 | 物流服務商 | 禮物卡物流配送：宅配、超商取貨（含門市選擇）、出貨單與配送狀態 | HTTPS API ＋狀態回呼（廠商待定，以 `LogisticsProvider` 介面抽象化） |
-| BorgChain（主網，chain ID 28222） | 只承載證明：資產存證（點數 epoch、禮物卡未兌付總額）、資料證明（存證、簽署雜湊批次）、稽核紀錄。**不承載身分** | JSON-RPC `https://borg-rpc.caloud.tw`，經 `ChainAdapter` 與上鏈佇列寫入 `CafecaAnchor`；瀏覽器 `https://borg-explorer.caloud.tw`；手續費以 nanite 支付 |
+| BorgChain（測試網，chain ID 28222） | 承載資產存證（點數 epoch、禮物卡未兌付總額）、資料證明（存證、簽署雜湊批次）和稽核紀錄。**不承載身分** | 由 `ChainAdapter` 與上鏈佇列透過自有節點 `http://borg-node:8555` 寫入 `CafecaAnchor`。瀏覽器透過本站 `/api/rpc` 唯讀查詢。手續費以 nanite 支付 |
 
 ---
 
@@ -368,7 +368,7 @@ sequenceDiagram
 
 ## 6. 區塊鏈層：只承載證明，不承載身分
 
-2026-12-07 起改用 **BorgChain 主網**（相容 EVM、PoS、6 秒出塊、即時最終確認、原生代幣 nanite 18 位小數）。原則：
+目前使用 **BorgChain 測試網**（相容 EVM、PoS、6 秒出塊、即時最終確認、原生代幣 nanite 18 位小數）。每個 Caloud 環境各自運行無驗證者金鑰的跟隨節點。服務會核對創世雜湊、鏈別、同儕、鏈頭時間和最終確認，未就緒時暫停鏈上操作。詳見[部署與驗收](caloud.md)。
 
 1. **區塊鏈只承載證明**：資產證明（點數 epoch、禮物卡未兌付總額）、資料證明（存證、契約簽署紀錄的雜湊批次）、稽核紀錄。身分、登入、實名、驗票都不寫入鏈、也不讀取鏈。
 2. **鏈異常時認證照常**：登入與 Passkey 簽章以**鏈下金鑰目錄**驗證（與合約 `WebAuthnLib` 相同規則）；Sign in with CAFECA、契約簽署、存證收據、企業憑證、入場 QR 都不依賴鏈的可用性。
@@ -452,7 +452,7 @@ flowchart LR
 ```
 
 - **區域**：資料與運算放在台灣區域（例如 GCP asia-east1），符合個資在地化期待並降低延遲。
-- **環境**：development（本機；BorgChain 主網或本機 Anvil）、staging（Caloud 預備環境、TapPay sandbox、BorgChain 主網）、production（Caloud、BorgChain 主網）。不使用測試網。**每個環境部署自己的合約、使用自己的金鑰**（`CAFECA_ENV`）。
+- 開發環境可使用本機 Anvil。Caloud 的 staging（TapPay sandbox）與 production 目前均同步同一條 BorgChain 測試網。**每個環境獨立保存節點資料、合約地址與金鑰**（`CAFECA_ENV`）。切換鏈前須重新核對創世雜湊及部署起始區塊。
 - **部署結果不進 git**：合約地址寫在本機的 `deployments/<network>.<env>.json`（已被 `.gitignore` 排除），執行時由環境變數 `CAFECA_DEPLOYMENT` 提供，不在建置時寫進程式；同一個映像可用於預備與正式環境。
 - **Caloud**：映像由 GitHub Actions 建置推到 `ghcr.io/cafeca-io`，以 compose 部署（不使用 build、ports、privileged、主機路徑掛載）；排程以 compose 內的 sidecar 呼叫；網域以 `create_domain → verify_domain → bind_domain` 綁定。部署檔在 `deploy/caloud/`。
 - **對外連線探測**：`node scripts/probe.mjs` 在容器內確認 BorgChain RPC、DropHere、TapPay、Apple／Google、Web Push 都連得到。
@@ -497,6 +497,6 @@ flowchart LR
 | ADR-10 | CFC 為免費回饋點數，所有消費以 Apple Pay／Google Pay 付款，不設消費額度 | 販售儲值點數並以點數付款 | 免除預付履約保證、儲值退款與額度管理；付款體驗與一般電商一致；點數回到行銷工具的角色 |
 | ADR-11 | 會員間聊天與通話端對端加密，客服對話不加密 | 全部加密；全部不加密 | 會員私訊的隱私優先；客服需要交接、稽核與關聯訂單資料，且會員已被明確告知 |
 | ADR-12 | 區塊鏈只承載證明（資產、資料、稽核），不承載身分；登入以鏈下金鑰目錄驗證 | 登入時呼叫鏈上 `isValidSignature`；身分帳戶上鏈 | 鏈異常時認證服務仍須可用；身分資料不上鏈也降低隱私與監理風險 |
-| ADR-13 | 改用 BorgChain 主網，部署於 Caloud，費用以 nanite 計價 | 沿用 Boltchain 測試網；公有雲 | CAFECA 自營鏈與平台；不使用測試網，預備環境以獨立合約與序列前綴區隔 |
-| ADR-14 | 證據可攜、鏈可替換：header 雜湊不含 chainId，透過 `ChainAdapter` 與上鏈佇列寫入 | 綁定單一鏈的合約與格式 | 主網剛起步、驗證者少；換鏈時可重新上傳歷史而不影響服務與既有收據 |
+| ADR-13 | 在 Caloud 以自有節點同步 BorgChain 測試網，費用以 nanite 計價 | 共用外部 JSON-RPC | 依環境分開節點、合約和序列前綴。由節點驗證區塊，失聯時停止使用過期狀態 |
+| ADR-14 | 證據可攜、鏈可替換。header 雜湊不含 chainId，透過 `ChainAdapter` 與上鏈佇列寫入 | 綁定單一鏈的合約與格式 | 現有網路驗證者少。換鏈時可重新上傳歷史而不影響服務與既有收據 |
 | ADR-15 | Borg drone 主人是 ADR-12 的唯一例外：CAFECA 為申請的會員另建 BorgChain 主人合約（ERC-1271，Passkey 控制），擔任 Borg 主人身分憑證發行者（限 L2）；鏈上操作只在 `borg` 模組；nanite 來自 Borg 平台撥款，只在主人合約與自己的 drone 之間流動、不能提領到外部地址（6.1） | 以 identityId 的錢包當主人地址；drone 端直接驗 Passkey；不提供撥款；可提領的一般錢包；CAFECA 販售 nanite | 沒有其他錢包支援 BorgChain，主人不能撥款 drone 就無法使用；主人地址與身分分開，鏈上看不出誰擁有哪些 drone；封閉流向縮小金流與監理範圍；鏈異常不影響身分 |

@@ -50,9 +50,11 @@ flowchart LR
 
 ### 啟動與信任範圍
 
-- 對外只綁定 `app:10002`。保留 `app-data`、`borg-data` 和 `borg-bootstrap`。第三個卷只放公開創世檔與同步起點，節點唯讀掛載。不要把帳戶私鑰放進節點容器。驗證沙箱不參與 P2P。
+- 對外只綁定 `app:10002`。保留 `app-data`、`borg-data` 和 `borg-bootstrap`。第三個卷只放公開創世檔、同步起點與預取結束標記，節點唯讀掛載。不要把帳戶私鑰放進節點容器。驗證沙箱不參與 P2P。
 - [公開創世檔](../app/scripts/borg/genesis.json) 來自[測試網](https://borg-rpc.caloud.tw/.well-known/borgchain-genesis.json)，檔案 SHA-256 為 `4db4c62f351798f2dc8cfc95f4e617bf2cee8838e941cb0dbc36efa18af1837f`。執行時另比對第 0 塊雜湊 `0x57cf525af680a42954a35840de02baafba1521e5a4136a17f1f857108d22bc6c`。遇到鏈重置，先核對新鏈和部署資料，切勿跳過檢查。
-- 新卷首次啟動時，[啟動程式](../app/scripts/borg-bootstrap.mjs) 參考固定的 HTTPS 瀏覽器，確認鏈別、創世、週期和已確認區塊。第 86400 塊使用預先核對的雜湊。後續週期信任瀏覽器提供的最新已確認週期末雜湊。可由部署者在首次啟動前填入獨立核對的 `BORG_CHECKPOINT=高度:0x區塊雜湊`，高度須為 14400 的正整數倍。c054 只保留最近兩份快照。節點經 P2P 取得快照並驗證狀態根，重啟沿用本機資料。
+- 新卷首次啟動時，[啟動程式](../app/scripts/borg-bootstrap.mjs) 向指定的 HTTPS 區塊瀏覽器核對鏈別、創世、週期和已確認區塊。第 86400、100800 塊使用預先核對的雜湊。後續週期信任瀏覽器提供的最新已確認週期末雜湊。可由部署者在首次啟動前填入獨立核對的 `BORG_CHECKPOINT=高度:0x區塊雜湊`，高度須為 14400 的正整數倍。c054 只保留最近兩份快照。節點經 P2P 取得快照並驗證狀態根，重啟沿用本機資料。
+- 自動模式首次啟動或舊卷首次升級時，[預取程式](../app/scripts/borg-prefetch.mjs) 從區塊瀏覽器取得週期索引與分段起點，再透過內網 `borg-node:8556` 讓自己的節點以 P2P 批次取得資料並核對 CID，減少逐塊等待的時間。最多同時兩批，每批最多 64 筆。人工指定 `BORG_CHECKPOINT` 或 `BORG_BOOTNODE` 時略過預取。
+- 預取結束（含失敗）會寫入 `prefetched`。每個同步起點僅執行一次，節點最多等候 12 分鐘，接著關閉暫用服務，以原生同步驗證快照及後續區塊。正常模式只在內網提供 RPC 8555 和監控 9017，關閉 `--rpc-storage`。切勿以標記或容器啟動判斷同步完成，請依下方步驟驗收。
 - 使用快照時，事件自同步起點的下一塊起可查。匯入錢包合約前核對真實的 `startBlock`。需要更早事件時，先還原含相應歷史的 `borg-data` 和同步設定，或在獨立空卷以 `BORG_CHECKPOINT=genesis` 嘗試從頭同步並驗證完整性。不要提高部署起始高度來略過遺漏事件。
 - 預設[同步程式](../app/scripts/borg-peer.mjs) 只連到已核對 Peer ID 的測試網節點。每次撥號生成新隨機值，限定測試網用 HTTPS 回查指定環境的 `/api/rpc/peer`，只公開短效摘要，沒有握手時回 404。更換 Caloud 主機名稱前必須同步變更[入口允許的來源](../deploy/borg-testnet/peer.py)。新專案可用 `BORG_BOOTNODE` 指定可直連的完整 multiaddr，含 `/p2p/<PeerID>`，此時不啟動 HTTPS 同步入口。
 

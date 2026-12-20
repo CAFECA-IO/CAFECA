@@ -1,9 +1,9 @@
 import { fork } from "node:child_process";
-import { prepareBorg } from "./borg-bootstrap.mjs";
+import { bootstrapNode } from "./borg-prefetch.mjs";
 import { startBorgPeer } from "./borg-peer.mjs";
 
 const peer = startBorgPeer(process.env);
-void prepareBorg(process.env).catch((err) => console.error("[BORG] 初始化失敗", err.message));
+void bootstrapNode(process.env).catch((err) => console.error("[BORG] 初始化失敗", err.message));
 
 // Info: (20261220 - Luphia) 容器 PID 1 保持不變。等舊的 Next.js 程序結束後才啟動下一版，兩者不共寫 data。
 let child;

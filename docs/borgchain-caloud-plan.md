@@ -1,5 +1,7 @@
 # CAFECA v2 更新計畫：改用 BorgChain、身分與區塊鏈脫鉤、部署到 Caloud
 
+> 本文保留原始規劃。現行 Caloud 各環境以自有節點同步 BorgChain 測試網。網路、合約地址、部署與驗收請依[現行部署文件](caloud.md)。
+
 第一個里程碑實作中（2026-12-07）｜適用文件：`docs/architecture.md`、`docs/system-spec.md`、`docs/requirements.md`（4.9 AUD）、`docs/design-system.md`、設計稿 18／20／21
 
 ## 0. 目標與原則

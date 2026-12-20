@@ -17,21 +17,22 @@ test("快照只接受本鏈、週期末、已確認區塊及完整摘要，離�
     assert.equal(init?.redirect, "error");
     const api = "https://borg-explorer.caloud.tw/api/";
     if (url === api + "status") return Response.json({
-      chainId: 28222, genesis: BORG_NODE.genesis, epochSlots: 14400, head: { number: 100809 }, finalized: 100808, ...overrides,
+      chainId: 28222, genesis: BORG_NODE.genesis, epochSlots: 14400, head: { number: 115209 }, finalized: 115208, ...overrides,
     });
-    assert.equal(url, api + "block/100800");
-    return Response.json({ number: 100800, hash, final: true, ...block });
+    assert.equal(url, api + "block/115200");
+    return Response.json({ number: 115200, hash, final: true, ...block });
   };
   const offline = async (): Promise<Response> => { throw new Error("unexpected external request"); };
   assert.equal(await checkpoint(pin, offline), pin);
   assert.equal(await checkpoint("genesis", offline), "genesis");
-  assert.equal(await checkpoint("", fake()), pin);
+  assert.equal(await checkpoint("", fake()), "115200:" + hash);
+  assert.equal(await checkpoint("", fake({ finalized: 100808 })), "100800:0xf5171b465ec203d9fd4758468636fd5eacede3d12b5ad64a25ae03f81bdbd732");
   assert.match(await checkpoint("", fake({ finalized: 100799 })), /^86400:0x[0-9a-f]{64}$/);
   for (const bad of ["0:" + hash, "42:" + hash, "14400:0x1234", pin + " --mine"])
     await assert.rejects(checkpoint(bad, offline), /BORG_CHECKPOINT/);
-  for (const meta of [{ genesis: hash }, { chainId: 1 }, { epochSlots: 10 }, { finalized: 100810 }])
+  for (const meta of [{ genesis: hash }, { chainId: 1 }, { epochSlots: 10 }, { finalized: 115210 }])
     await assert.rejects(checkpoint("", fake(meta)), /最終確認/);
-  for (const wrong of [{ final: false }, { number: 100801 }, { hash: "0x01" }])
+  for (const wrong of [{ final: false }, { number: 115201 }, { hash: "0x01" }])
     await assert.rejects(checkpoint("", fake({}, wrong)), /週期末/);
 });
 

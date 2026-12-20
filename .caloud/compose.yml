@@ -45,11 +45,30 @@ services:
           peer=/dns4/app/tcp/4721/p2p/12D3KooWMb2S7HLfgrmFNG8anzKeBJPY4iD8qxLerBfr8kdS3CwN
         fi
         checkpoint=$$(cat /bootstrap/checkpoint)
-        set --
-        if [ "$$checkpoint" != genesis ]; then set -- --checkpoint "$$checkpoint"; fi
-        exec borg-chain validator --genesis /bootstrap/genesis.json --datadir /data/chain \
-          --node-key /data/node.key --bootnode "$$peer" --p2p-port 4720 --archive \
-          --rpc 0.0.0.0:8555 --metrics 0.0.0.0:9017 "$$@"
+        set -- --genesis /bootstrap/genesis.json --datadir /data/chain \
+          --node-key /data/node.key --bootnode "$$peer" --p2p-port 4720 --archive
+        if [ "$$checkpoint" != genesis ] && [ -z "$$BORG_BOOTNODE" ] && [ "$$(cat /bootstrap/prefetched 2>/dev/null || :)" != "$$checkpoint" ]; then
+          # Info: (20261221 - Luphia) 首次預取僅開專案內網的 8556。等程序關閉資料庫，才啟動提供服務的節點。
+          borg-chain validator "$$@" --rpc 0.0.0.0:8556 --rpc-storage &
+          pid=$$!
+          trap 'kill -TERM "$$pid" 2>/dev/null || :; exit 0' TERM INT
+          count=0
+          while kill -0 "$$pid" 2>/dev/null && [ "$$count" -lt 360 ] && [ "$$(cat /bootstrap/prefetched 2>/dev/null || :)" != "$$checkpoint" ]; do
+            sleep 2
+            count=$$((count + 1))
+          done
+          kill -INT "$$pid" 2>/dev/null || :
+          for i in 1 2 3 4 5; do
+            kill -0 "$$pid" 2>/dev/null || break
+            sleep 1
+          done
+          kill -TERM "$$pid" 2>/dev/null || :
+          wait "$$pid" || :
+          trap - TERM INT
+          sleep 3
+        fi
+        if [ "$$checkpoint" != genesis ]; then set -- "$$@" --checkpoint "$$checkpoint"; fi
+        exec borg-chain validator "$$@" --rpc 0.0.0.0:8555 --metrics 0.0.0.0:9017
 
   # Info: (20261220 - Luphia) 只讓排程取得共用密鑰。驗證環境不執行同步、清除或上鏈。
   cron:

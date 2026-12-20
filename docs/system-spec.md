@@ -1143,7 +1143,7 @@ headerHash = keccak256(abi.encode("CAFECA_EPOCH_V2", ...依上列順序))
 
 ### 11.5 鏈上合約 `CafecaEpochAnchor`
 
-> **2026-12-07 更新**：實作改為通用合約 `CafecaAnchor`（`contracts/src/anchor/CafecaAnchor.sol`，見 11.9），存證期以 `seqType = "epoch"` 上鏈，本節欄位改放在 header 的 `meta`。部署於 BorgChain 主網（chain ID 28222）；Boltchain 上的存證不遷移。
+> **通用合約** `CafecaAnchor`（`contracts/src/anchor/CafecaAnchor.sol`，見 11.9）以 `seqType = "epoch"` 將存證期上鏈，本節欄位改放在 header 的 `meta`。目前連線至 BorgChain 測試網（chain ID 28222）。Boltchain 上的存證不遷移。
 
 新增合約，取代 v0.x `AuditAnchor`（舊合約保留供查詢歷史，不再寫入）。
 
@@ -1263,12 +1263,13 @@ stateDiagram-v2
 
 **網路設定**：`deployments/networks.json`，以 `CAFECA_NETWORK` 選擇（預設 `borgchain`；開發與 CI 可用 `local`＝本機 Anvil 31337）。
 
-**環境與部署位址**：`CAFECA_ENV`＝`development`、`staging`、`production`，每個環境各自部署合約、使用各自的金鑰（development：`.env.local`；其他：`.env.deploy.<env>`）。部署結果寫在 `deployments/<network>.<env>.json`，**不進 git**；執行時由環境變數 `CAFECA_DEPLOYMENT`（JSON）提供，伺服器讀取後由根 layout 注入瀏覽器（`window.__CAFECA_DEPLOYMENT__`），不在建置時寫進程式。
+**環境與部署位址**由 `CAFECA_ENV`（development、staging、production）區分。每個環境各自部署合約、使用各自的金鑰。部署結果寫在 `deployments/<network>.<env>.json`，**不進 git**。在 [管理後台](caloud.md#管理後台設定合約地址) 驗證並套用地址，尚未儲存過後台版本才讀取 `CAFECA_DEPLOYMENT`（JSON）。伺服器由根 layout 將公開地址注入瀏覽器（`window.__CAFECA_DEPLOYMENT__`）。
 
 | 項目 | 值 |
 |---|---|
 | chain ID | 28222 |
-| JSON-RPC（寫入交易一律經此） | `https://borg-rpc.caloud.tw` |
+| Caloud 伺服器 JSON-RPC | 專案內網 `http://borg-node:8555`。節點失聯或落後時暫停鏈上操作 |
+| 用戶端 JSON-RPC | 同源 `/api/rpc` 僅允許查詢。以 `/api/rpc/health` 確認同步和可查歷史範圍 |
 | 瀏覽器 | `https://borg-explorer.caloud.tw`（`/borg`、`/borg/drone/<地址>`） |
 | 原生代幣 | nanite（18 位小數） |
 
