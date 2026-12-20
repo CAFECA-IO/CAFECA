@@ -30,7 +30,7 @@ const ACTION_LABEL: Record<string, string> = {
   "email.remove": "移除 Email",
 };
 
-/** 管理後台總覽：依角色顯示待辦事項、帳號概況與最近的稽核紀錄 */
+/** Info: (20261208 - Luphia) 管理後台總覽：依角色顯示待辦事項、帳號概況與最近的稽核紀錄 */
 export default function AdminHome() {
   const [data, setData] = useState<Overview | null>(null);
   const [needLogin, setNeedLogin] = useState(false);
@@ -50,6 +50,7 @@ export default function AdminHome() {
     }
   }, [toast]);
   useEffect(() => {
+    // Deprecated: (20261220 - Luphia) remove eslint-disable
     // eslint-disable-next-line react-hooks/set-state-in-effect
     load();
   }, [load]);

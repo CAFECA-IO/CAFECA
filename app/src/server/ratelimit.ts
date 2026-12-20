@@ -1,6 +1,7 @@
 import "server-only";
 
 /**
+ * Info: (20260927 - Luphia)
  * 建立身分不需要任何登入，為避免大量建立身分套取 gas 贊助，
  * 以來源 IP 限制每日建立數量（原型用記憶體計數；正式版改用 Redis 並加上裝置認證如 App Attest）。
  */

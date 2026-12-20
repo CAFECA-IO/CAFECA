@@ -3,6 +3,7 @@ import { clientCredentials, oauthError, readForm } from "@/server/oauth-http";
 import { publicOrigin } from "@/server/origin";
 
 /**
+ * Info: (20261209 - Luphia)
  * POST /api/oauth/token（application/x-www-form-urlencoded；OAuth 2.1）
  * - client_credentials：Agent 以自己的身分取得存取權杖（伺服器端 Agent 的建議作法）
  * - authorization_code：公司管理者在 /oauth/authorize 核准後的授權碼＋PKCE（code_verifier），另發 refresh_token

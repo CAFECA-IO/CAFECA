@@ -14,9 +14,9 @@ contract EntityTest is Base {
     MemberValidator internal mv;
     EntityAccountFactory internal ef;
 
-    uint256 internal constant REP = 0x4E90; // 代表人
-    uint256 internal constant CLERK = 0xC1E4; // 會計（OPERATOR）
-    uint256 internal constant OUTSIDER = 0x0D7; // 非成員
+    uint256 internal constant REP = 0x4E90; // Info: (20260929 - Luphia) 代表人
+    uint256 internal constant CLERK = 0xC1E4; // Info: (20260929 - Luphia) 會計（OPERATOR）
+    uint256 internal constant OUTSIDER = 0x0D7; // Info: (20260929 - Luphia) 非成員
     address internal rep;
     address internal clerk;
     address internal outsider;
@@ -39,7 +39,7 @@ contract EntityTest is Base {
         vm.deal(entity, 10 ether);
     }
 
-    // ───────────────────────── helpers ─────────────────────────
+    // Info: (20260929 - Luphia) ───────────────────────── helpers ─────────────────────────
 
     function _person(uint256 pk) internal returns (address acct) {
         (bytes32 qx, bytes32 qy) = _pub(pk);
@@ -77,7 +77,7 @@ contract EntityTest is Base {
         _signEntity(op, signer, pk);
     }
 
-    // ───────────────────────── 建立 ─────────────────────────
+    // Info: (20260929 - Luphia) ───────────────────────── 建立 ─────────────────────────
 
     function test_Create_FirstAdminMustBeL2() public {
         address nobody = _person(0xDEAD1);
@@ -92,7 +92,7 @@ contract EntityTest is Base {
         assertEq(daily, 200_000e6);
     }
 
-    // ───────────────────────── 成員與權限 ─────────────────────────
+    // Info: (20260929 - Luphia) ───────────────────────── 成員與權限 ─────────────────────────
 
     function test_AdminAddsOperator_OperatorPays_AuditEvent() public {
         _verifyEntity();
@@ -132,7 +132,7 @@ contract EntityTest is Base {
     function test_MemberWhoseKycLapsesRejected() public {
         _verifyEntity();
         _handle(_setMemberOp(clerk, MemberValidator.Role.OPERATOR, rep, REP));
-        // 會計的實名證明被降為 L0
+        // Info: (20260929 - Luphia) 會計的實名證明被降為 L0
         bytes32 root = keccak256("claims");
         uint48 expiry = uint48(block.timestamp + 365 days);
         att.attest(clerk, 0, root, expiry, _ethSign(kycPk, att.attestationDigest(clerk, 0, root, expiry)));
@@ -146,17 +146,17 @@ contract EntityTest is Base {
         assertEq(uint8(mv.roleOf(rep, entity)), uint8(MemberValidator.Role.OPERATOR));
     }
 
-    // ───────────────────────── 簽章隔離 ─────────────────────────
+    // Info: (20260929 - Luphia) ───────────────────────── 簽章隔離 ─────────────────────────
 
     function test_PersonalSignatureNotAcceptedForEntity() public {
         _verifyEntity();
         PackedUserOperation memory op =
             _op(entity, address(mv), _exec(address(twdc), 0, abi.encodeCall(IERC20.transfer, (vendor, 1e6))));
         bytes32 h = ep.getUserOpHash(op);
-        // 代表人直接簽 userOpHash（沒有包 entityHash）
+        // Info: (20260929 - Luphia) 代表人直接簽 userOpHash（沒有包 entityHash）
         op.signature = abi.encode(MemberValidator.MemberSig(rep, _sig1271(REP, h)));
         _handleExpectFail(op);
-        // 冒用別人的成員地址：簽章是外人的金鑰
+        // Info: (20260929 - Luphia) 冒用別人的成員地址：簽章是外人的金鑰
         op.signature = abi.encode(MemberValidator.MemberSig(rep, _sig1271(OUTSIDER, mv.entityHash(entity, h))));
         _handleExpectFail(op);
     }
@@ -167,11 +167,11 @@ contract EntityTest is Base {
         assertEq(CafecaAccount(payable(entity)).isValidSignature(digest, ok), bytes4(0x1626ba7e));
         bytes memory personal = abi.encodePacked(address(mv), abi.encode(MemberValidator.MemberSig(rep, _sig1271(REP, digest))));
         assertEq(CafecaAccount(payable(entity)).isValidSignature(digest, personal), bytes4(0xffffffff));
-        // 反過來：法人的簽章不能當成代表人個人的簽章
+        // Info: (20260929 - Luphia) 反過來：法人的簽章不能當成代表人個人的簽章
         assertEq(CafecaAccount(payable(rep)).isValidSignature(digest, _sig1271(REP, mv.entityHash(entity, digest))), bytes4(0xffffffff));
     }
 
-    // ───────────────────────── 資金與額度 ─────────────────────────
+    // Info: (20260929 - Luphia) ───────────────────────── 資金與額度 ─────────────────────────
 
     function test_UnverifiedEntityCannotMoveFunds() public {
         _handleExpectFail(_pay(rep, REP, 1e6));
@@ -181,12 +181,12 @@ contract EntityTest is Base {
 
     function test_LimitsEnforced_OnlyLimitAdminChanges() public {
         _verifyEntity();
-        _handleExpectFail(_pay(rep, REP, 50_001e6)); // 超過單筆
+        _handleExpectFail(_pay(rep, REP, 50_001e6)); // Info: (20260929 - Luphia) 超過單筆
         _handle(_pay(rep, REP, 50_000e6));
         _handle(_pay(rep, REP, 50_000e6));
         _handle(_pay(rep, REP, 50_000e6));
         _handle(_pay(rep, REP, 50_000e6));
-        _handleExpectFail(_pay(rep, REP, 1e6)); // 超過每日
+        _handleExpectFail(_pay(rep, REP, 1e6)); // Info: (20260929 - Luphia) 超過每日
         vm.warp(block.timestamp + 1 days);
         _handle(_pay(rep, REP, 1e6));
 
@@ -204,7 +204,7 @@ contract EntityTest is Base {
         ex[1] = Execution(address(twdc), 0, abi.encodeCall(IERC20.transfer, (vendor, 30_000e6)));
         PackedUserOperation memory op = _op(entity, address(mv), _execBatch(ex));
         _signEntity(op, rep, REP);
-        _handleExpectFail(op); // 合計 60,000 > 單筆 50,000
+        _handleExpectFail(op); // Info: (20260929 - Luphia) 合計 60,000 > 單筆 50,000
     }
 
     function test_NativeTransferWithinDefaultLimits() public {
@@ -212,7 +212,7 @@ contract EntityTest is Base {
         assertEq(perTx, 1 ether);
         assertEq(daily, 5 ether);
         _handle(_setMemberOp(clerk, MemberValidator.Role.OPERATOR, rep, REP));
-        // 未驗證的法人不能動用資金
+        // Info: (20261014 - Luphia) 未驗證的法人不能動用資金
         PackedUserOperation memory op = _op(entity, address(mv), _exec(vendor, 0.5 ether, ""));
         _signEntity(op, clerk, CLERK);
         _handleExpectFail(op);
@@ -221,7 +221,7 @@ contract EntityTest is Base {
         _signEntity(op, clerk, CLERK);
         _handle(op);
         assertEq(vendor.balance, 0.5 ether);
-        // 附帶 BOLT 的一般合約呼叫：只有 ADMIN
+        // Info: (20261014 - Luphia) 附帶 BOLT 的一般合約呼叫：只有 ADMIN
         op = _op(entity, address(mv), _exec(address(factory), 0.1 ether, abi.encodeCall(factory.rootKeyId, (bytes32(0), bytes32(0)))));
         _signEntity(op, clerk, CLERK);
         _handleExpectFail(op);
@@ -229,7 +229,7 @@ contract EntityTest is Base {
 
     function test_ForbiddenCalls() public {
         _verifyEntity();
-        // 對法人帳戶本身（安裝模組）
+        // Info: (20260929 - Luphia) 對法人帳戶本身（安裝模組）
         PackedUserOperation memory op = _op(
             entity,
             address(mv),
@@ -237,16 +237,16 @@ contract EntityTest is Base {
         );
         _signEntity(op, rep, REP);
         _handleExpectFail(op);
-        // 轉原生幣超過單筆額度
+        // Info: (20261014 - Luphia) 轉原生幣超過單筆額度
         op = _op(entity, address(mv), _exec(vendor, 2 ether, ""));
         _signEntity(op, rep, REP);
         _handleExpectFail(op);
-        // OPERATOR 呼叫一般合約
+        // Info: (20260929 - Luphia) OPERATOR 呼叫一般合約
         _handle(_setMemberOp(clerk, MemberValidator.Role.OPERATOR, rep, REP));
         op = _op(entity, address(mv), _exec(address(factory), 0, abi.encodeCall(factory.rootKeyId, (bytes32(0), bytes32(0)))));
         _signEntity(op, clerk, CLERK);
         _handleExpectFail(op);
-        // ADMIN 可以
+        // Info: (20260929 - Luphia) ADMIN 可以
         op = _op(entity, address(mv), _exec(address(factory), 0, abi.encodeCall(factory.rootKeyId, (bytes32(0), bytes32(0)))));
         _signEntity(op, rep, REP);
         _handle(op);

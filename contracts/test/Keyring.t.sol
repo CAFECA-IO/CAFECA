@@ -20,10 +20,10 @@ contract KeyringTest is Base {
         return _op(account, address(keyring), _exec(address(twdc), 0, abi.encodeCall(IERC20.transfer, (bob, amount))));
     }
 
-    // ── §4.4 開戶：initCode 部署＋第一把 passkey 同一筆完成 ──
+    // Info: (20260927 - Luphia) ── §4.4 開戶：initCode 部署＋第一把 passkey 同一筆完成 ──
 
     function test_CreateAccountViaInitCode() public {
-        // 身分以 FIDO2 金鑰為根：地址由公鑰決定，瀏覽器可自行算出並以 initCode 部署
+        // Info: (20260927 - Luphia) 身分以 FIDO2 金鑰為根：地址由公鑰決定，瀏覽器可自行算出並以 initCode 部署
         (bytes32 qx, bytes32 qy) = _pub(NEW_PHONE);
         address predicted = factory.getAddress(qx, qy);
         vm.deal(predicted, 1 ether);
@@ -39,7 +39,7 @@ contract KeyringTest is Base {
     }
 
     function test_InitCodeSignedByOtherKeyRejected() public {
-        // 用別人的公鑰部署，但沒有那把私鑰：第一筆 UserOp 驗簽失敗，整筆不上鏈
+        // Info: (20260927 - Luphia) 用別人的公鑰部署，但沒有那把私鑰：第一筆 UserOp 驗簽失敗，整筆不上鏈
         (bytes32 qx, bytes32 qy) = _pub(NEW_PHONE);
         address predicted = factory.getAddress(qx, qy);
         vm.deal(predicted, 1 ether);
@@ -50,16 +50,16 @@ contract KeyringTest is Base {
     }
 
     function test_FrontRunDeployStillOwnedByRootKey() public {
-        // 攻擊者搶先代為部署：帳戶仍只由這把金鑰控制，攻擊者得不到任何權限
+        // Info: (20260927 - Luphia) 攻擊者搶先代為部署：帳戶仍只由這把金鑰控制，攻擊者得不到任何權限
         (bytes32 qx, bytes32 qy) = _pub(NEW_PHONE);
         address a = factory.createAccount(qx, qy, RP);
         assertEq(a, factory.getAddress(qx, qy));
         assertEq(uint8(keyring.getKey(a, _keyId(NEW_PHONE)).keyClass), uint8(KeyringValidator.KeyClass.DAILY));
         assertEq(uint8(keyring.getKey(a, _keyId(ATTACKER)).keyClass), uint8(KeyringValidator.KeyClass.NONE));
-        assertEq(factory.createAccount(qx, qy, RP), a); // 重複呼叫冪等
+        assertEq(factory.createAccount(qx, qy, RP), a); // Info: (20260927 - Luphia) 重複呼叫冪等
     }
 
-    // ── §4.3 標準模式（尚未綁卡）──
+    // Info: (20260927 - Luphia) ── §4.3 標準模式（尚未綁卡）──
 
     function test_Standard_DailySmallTransfer() public {
         PackedUserOperation memory op = _transferOp(1_000e6);
@@ -68,7 +68,7 @@ contract KeyringTest is Base {
         assertEq(twdc.balanceOf(bob), 1_000e6);
     }
 
-    // ── 原生幣（BOLT）：開戶即有預設額度 ──
+    // Info: (20261014 - Luphia) ── 原生幣（BOLT）：開戶即有預設額度 ──
 
     function test_Native_DefaultLimitsAllowDailyTransfer() public {
         (uint128 perTx, uint128 daily) = keyring.limits(address(0), account);
@@ -81,7 +81,7 @@ contract KeyringTest is Base {
     }
 
     function test_Native_ValueWithContractCallWithinLimit() public {
-        // 網站合約呼叫附帶 BOLT（例如付費建立存證）：在額度內用手機即可
+        // Info: (20261014 - Luphia) 網站合約呼叫附帶 BOLT（例如付費建立存證）：在額度內用手機即可
         NativeSink sink = new NativeSink();
         PackedUserOperation memory op = _op(account, address(keyring), _exec(address(sink), 0.75 ether, abi.encodeCall(NativeSink.pay, (42))));
         _signDaily(op, PHONE);
@@ -93,7 +93,7 @@ contract KeyringTest is Base {
         PackedUserOperation memory op = _op(account, address(keyring), _exec(bob, NATIVE_PER_TX + 1, ""));
         _signDaily(op, PHONE);
         _handleExpectFail(op);
-        // 每日累計
+        // Info: (20261014 - Luphia) 每日累計
         for (uint256 i = 0; i < 5; i++) {
             op = _op(account, address(keyring), _exec(bob, 1 ether, ""));
             _signDaily(op, PHONE);
@@ -118,7 +118,7 @@ contract KeyringTest is Base {
         }
         PackedUserOperation memory op4 = _transferOp(1e6);
         _signDaily(op4, PHONE);
-        _handleExpectFail(op4); // 當日累計超過 30,000
+        _handleExpectFail(op4); // Info: (20260927 - Luphia) 當日累計超過 30,000
 
         vm.warp(block.timestamp + 1 days);
         PackedUserOperation memory op5 = _transferOp(1e6);
@@ -126,7 +126,7 @@ contract KeyringTest is Base {
         _handle(op5);
     }
 
-    // ── 多裝置共管：所有裝置金鑰同級 ──
+    // Info: (20260927 - Luphia) ── 多裝置共管：所有裝置金鑰同級 ──
 
     function test_Device_AddsAnotherDeviceImmediately() public {
         (bytes32 qx, bytes32 qy) = _pub(NEW_PHONE);
@@ -136,7 +136,7 @@ contract KeyringTest is Base {
         _handle(op);
         assertEq(uint8(keyring.getKey(account, _keyId(NEW_PHONE)).keyClass), uint8(KeyringValidator.KeyClass.DAILY));
 
-        // 新裝置與原裝置等級相同：新裝置也能移除原裝置
+        // Info: (20260927 - Luphia) 新裝置與原裝置等級相同：新裝置也能移除原裝置
         op = _op(account, address(keyring), _exec(address(keyring), 0, abi.encodeCall(keyring.removeKey, (_keyId(PHONE)))));
         _signDaily(op, NEW_PHONE);
         _handle(op);
@@ -152,11 +152,11 @@ contract KeyringTest is Base {
         PackedUserOperation memory op =
             _op(account, address(keyring), _exec(address(keyring), 0, abi.encodeCall(keyring.removeKey, (_keyId(PHONE)))));
         _signDaily(op, PHONE);
-        _handle(op); // 執行期 LastKey
+        _handle(op); // Info: (20260927 - Luphia) 執行期 LastKey
         assertEq(uint8(keyring.getKey(account, _keyId(PHONE)).keyClass), uint8(KeyringValidator.KeyClass.DAILY));
     }
 
-    // ── §4.5 綁卡 → 主金鑰模式 ──
+    // Info: (20260927 - Luphia) ── §4.5 綁卡 → 主金鑰模式 ──
 
     function test_BindCard_EntersMasterMode() public {
         _bindCard(account);
@@ -166,19 +166,19 @@ contract KeyringTest is Base {
 
     function test_BindCard_RejectsFakeIssuer() public {
         _kyc(account);
-        _bindCardKey(account, CARD, keccak256("fake"), bytes32(0), 0xFA4E); // 執行期 InvalidCardAttestation
+        _bindCardKey(account, CARD, keccak256("fake"), bytes32(0), 0xFA4E); // Info: (20260927 - Luphia) 執行期 InvalidCardAttestation
         assertFalse(keyring.isMasterMode(account));
     }
 
     function test_BindCard_RequiresKyc() public {
-        _bindCardKey(account, CARD, keccak256("card"), bytes32(0), issuerPk); // 執行期 KycRequired
+        _bindCardKey(account, CARD, keccak256("card"), bytes32(0), issuerPk); // Info: (20260927 - Luphia) 執行期 KycRequired
         assertFalse(keyring.isMasterMode(account));
         _kyc(account);
         _bindCardKey(account, CARD, keccak256("card"), bytes32(0), issuerPk);
         assertTrue(keyring.isMasterMode(account));
     }
 
-    // ── 實體卡不可被其他金鑰移除 ──
+    // Info: (20260927 - Luphia) ── 實體卡不可被其他金鑰移除 ──
 
     function test_Card_PhoneCannotRemoveCard_NorSchedule() public {
         _bindCard(account);
@@ -211,7 +211,7 @@ contract KeyringTest is Base {
         _handleExpectFail(op);
 
         op = _op(account, address(keyring), cd);
-        _signCard(op); // 卡片自己
+        _signCard(op); // Info: (20260927 - Luphia) 卡片自己
         _handle(op);
         assertEq(keyring.masterCount(account), 1);
     }
@@ -225,17 +225,17 @@ contract KeyringTest is Base {
         assertEq(uint8(keyring.getKey(account, _keyId(card2)).keyClass), uint8(KeyringValidator.KeyClass.MASTER));
     }
 
-    // ── §4.3＋§9.2 主金鑰模式：大額需卡片＋螢幕確認 ──
+    // Info: (20260927 - Luphia) ── §4.3＋§9.2 主金鑰模式：大額需卡片＋螢幕確認 ──
 
     function test_Master_LargeTransferNeedsCard() public {
         _bindCard(account);
 
         PackedUserOperation memory op = _transferOp(50_000e6);
         _signDaily(op, PHONE);
-        _handleExpectFail(op); // 手機不能做大額
+        _handleExpectFail(op); // Info: (20260927 - Luphia) 手機不能做大額
 
         op = _transferOp(50_000e6);
-        _signWith(op, CARD, _dailyAuthData()); // 卡片但沒有 ctxd（盲簽）
+        _signWith(op, CARD, _dailyAuthData()); // Info: (20260927 - Luphia) 卡片但沒有 ctxd（盲簽）
         _handleExpectFail(op);
 
         op = _transferOp(50_000e6);
@@ -247,7 +247,7 @@ contract KeyringTest is Base {
     function test_Master_TamperedDisplayRejected() public {
         _bindCard(account);
         PackedUserOperation memory op = _transferOp(50_000e6);
-        // 被動過的 App 讓卡片顯示「轉 500 給 bob」，實際 calldata 是 50,000
+        // Info: (20260927 - Luphia) 被動過的 App 讓卡片顯示「轉 500 給 bob」，實際 calldata 是 50,000
         TxSummary memory shown =
             TxSummary(uint8(OpKind.TRANSFER), block.chainid, address(twdc), 500e6, bob, bytes32(0));
         _signWith(op, CARD, _cardAuthData(TxSummaryLib.single(shown)));
@@ -268,7 +268,7 @@ contract KeyringTest is Base {
         _bindCard(account);
         PackedUserOperation memory op = _transferOp(50_000e6);
         (,,, bytes32 ctxd) = keyring.previewAssessment(account, op.callData);
-        // BE 旗標 = 1（可同步）的簽章不被當作卡片
+        // Info: (20260927 - Luphia) BE 旗標 = 1（可同步）的簽章不被當作卡片
         bytes memory ad = abi.encodePacked(RP, bytes1(0x8D), uint32(1), bytes8(0xA164637478645820), ctxd);
         _signWith(op, CARD, ad);
         _handleExpectFail(op);
@@ -313,14 +313,14 @@ contract KeyringTest is Base {
         op = _op(account, address(keyring), raise);
         _signCard(op);
         _handleExpectFail(op);
-        // 排程修改也不行
+        // Info: (20260929 - Luphia) 排程修改也不行
         bytes memory sched = _exec(
             address(keyring), 0, abi.encodeCall(keyring.schedule, (uint8(2), abi.encode(address(twdc), uint128(50_000e6), uint128(100_000e6))))
         );
         op = _op(account, address(keyring), sched);
         _signCard(op);
         _handleExpectFail(op);
-        // 直接呼叫也不行
+        // Info: (20260929 - Luphia) 直接呼叫也不行
         vm.prank(account);
         vm.expectRevert(KeyringValidator.LimitsManagedByAdmin.selector);
         keyring.setLimits(address(twdc), 1, 1);
@@ -346,7 +346,7 @@ contract KeyringTest is Base {
         (perTx, daily) = keyring.limits(address(twdc), account);
         assertEq(perTx, 500e6);
 
-        // 未初始化的帳戶不能設定
+        // Info: (20260929 - Luphia) 未初始化的帳戶不能設定
         vm.prank(gov);
         vm.expectRevert(KeyringValidator.NotInitialized.selector);
         keyring.setLimitsFor(makeAddr("nobody"), address(twdc), 1, 1, 1);
@@ -381,16 +381,16 @@ contract KeyringTest is Base {
         address evil = makeAddr("evilExecutor");
         bytes memory installCd = abi.encodeCall(IERC7579ModuleConfig.installModule, (MODULE_TYPE_EXECUTOR, evil, ""));
 
-        // 未排程：即使卡片簽也被拒
+        // Info: (20260927 - Luphia) 未排程：即使卡片簽也被拒
         PackedUserOperation memory op = _op(account, address(keyring), installCd);
         _signWith(op, CARD, _cardAuthData(bytes32(0)));
         _handleExpectFail(op);
 
-        // 卡片排程（螢幕確認）→ 72h 前仍被拒 → 72h 後卡片簽署安裝
+        // Info: (20260927 - Luphia) 卡片排程（螢幕確認）→ 72h 前仍被拒 → 72h 後卡片簽署安裝
         uint8 action = uint8(KeyringValidator.Action.MODULE);
         op = _op(account, address(keyring), _exec(address(keyring), 0, abi.encodeCall(keyring.schedule, (action, installCd))));
         _signDaily(op, PHONE);
-        _handleExpectFail(op); // 主金鑰模式下排程模組變更需卡片
+        _handleExpectFail(op); // Info: (20260927 - Luphia) 主金鑰模式下排程模組變更需卡片
         op = _op(account, address(keyring), _exec(address(keyring), 0, abi.encodeCall(keyring.schedule, (action, installCd))));
         _signCard(op);
         _handle(op);
@@ -401,7 +401,7 @@ contract KeyringTest is Base {
         _handleExpectFail(op);
 
         vm.warp(block.timestamp + 1 hours);
-        vm.etch(evil, hex"00"); // 讓 onInstall 呼叫成功（STOP）
+        vm.etch(evil, hex"00"); // Info: (20260927 - Luphia) 讓 onInstall 呼叫成功（STOP）
         op = _op(account, address(keyring), installCd);
         _signCard(op);
         _handle(op);

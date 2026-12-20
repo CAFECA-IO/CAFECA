@@ -4,7 +4,7 @@ import { bytesToHex, concat, keccak256, numberToHex, serializeSignature, type Ad
 import { sign } from "viem/accounts";
 import { sandbox } from "../../test/sandbox";
 
-// 測試向量取自 Borg 配對規格第 2 版 §7（以 Borg 實作算出，並以獨立的 Python 驗證）
+// Info: (20261211 - Luphia) 測試向量取自 Borg 配對規格第 2 版 §7（以 Borg 實作算出，並以獨立的 Python 驗證）
 sandbox();
 let approveDigest!: typeof import("./pairing").approveDigest;
 let base32Decode!: typeof import("./pairing").base32Decode;
@@ -17,7 +17,7 @@ before(async () => {
 const drone = "0x58f1f31b2aced3c6934fafcb68980cf7563895af" as Address;
 const owner = "0x7f8b12baeb21702d3cab6cb271641f8252a180f6" as Address;
 const nullifier = "0x050903daadd59a6433b58873efb158d676cfb2f0dc3088c88e5bbf10d3207a95" as Hex;
-// 開發鏈公開的測試金鑰（只能用於開發鏈）
+// Info: (20261211 - Luphia) 開發鏈公開的測試金鑰（只能用於開發鏈）
 const devIssuerKey = "0x59c6995e998f97a5a0044966f0945389dc9e86dae88c7a8412f4603b6b78690d" as Hex;
 const signRaw = async (hash: Hex) => serializeSignature(await sign({ hash, privateKey: devIssuerKey }));
 
@@ -26,7 +26,7 @@ test("配對碼：base32 解碼與 code_hash", () => {
   assert.ok(bytes);
   assert.equal(bytesToHex(bytes), "0x000102030405060708090a0b0c0d0e0f");
   assert.equal(keccak256(bytes), "0x01aec967ba5d2a807edd3fd8942c6f72c0c62961bfeb10c1f79c756f7294b0e3");
-  // 規格只用小寫；大寫由呼叫端（openPair）先轉小寫
+  // Info: (20261211 - Luphia) 規格只用小寫；大寫由呼叫端（openPair）先轉小寫
   assert.equal(base32Decode("AAAQEAYEAUDAOCAJBIFQYDIOB4"), null);
   assert.equal(base32Decode("aaaqeayeaudaocajbifqydiob1"), null);
 });

@@ -3,6 +3,7 @@ import { EmptyArt, type EmptyArtKind } from "./empty-art";
 import { Button, cx } from "./ui";
 
 /**
+ * Info: (20261211 - Luphia)
  * 沒有資料時的空狀態：靜態 SVG 插圖＋標題＋一句說明＋可選的動作。
  * compact：放在 Panel 或側欄內的精簡版（較小的插圖）。
  */
@@ -33,7 +34,7 @@ export function EmptyState({
   );
 }
 
-/** 讀取失敗：與「沒有資料」區分，提供重試 */
+/** Info: (20261211 - Luphia) 讀取失敗：與「沒有資料」區分，提供重試 */
 export function ErrorState({ description, onRetry, compact, className }: { description?: ReactNode; onRetry?: () => void; compact?: boolean; className?: string }) {
   return (
     <EmptyState

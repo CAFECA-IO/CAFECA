@@ -93,7 +93,7 @@ interface ILegacyKeyring {
 ///      注意：每日額度與時間鎖在驗證階段讀取 block.timestamp，需 CAFECA bundler 放寬 ERC-7562
 ///      的 TIMESTAMP 規則（見規格 §12 待決事項），或改以執行期 hook 實作。
 contract KeyringValidator2 is IValidator {
-    // ───────────────────────── 型別 ─────────────────────────
+    // Info: (20261211 - Luphia) ───────────────────────── 型別 ─────────────────────────
 
     enum KeyClass {
         NONE,
@@ -169,11 +169,11 @@ contract KeyringValidator2 is IValidator {
     struct Classified {
         TxSummary s;
         Req r;
-        bytes32 signer; // 非零時只能由這把金鑰簽（例如卡片只能自己移除自己）
-        bool frozenOk; // 恢復進行中仍允許
-        address token; // 需計入額度的代幣
+        bytes32 signer; // Info: (20261211 - Luphia) 非零時只能由這把金鑰簽（例如卡片只能自己移除自己）
+        bool frozenOk; // Info: (20261211 - Luphia) 恢復進行中仍允許
+        address token; // Info: (20261211 - Luphia) 需計入額度的代幣
         uint256 amount;
-        bool forceOver; // 例如 setApprovalForAll：一律視為超額
+        bool forceOver; // Info: (20261211 - Luphia) 例如 setApprovalForAll：一律視為超額
     }
 
     struct Assessment {
@@ -187,10 +187,10 @@ contract KeyringValidator2 is IValidator {
         uint256 spendCount;
     }
 
-    // ───────────────────────── 常數與不可變設定 ─────────────────────────
+    // Info: (20261211 - Luphia) ───────────────────────── 常數與不可變設定 ─────────────────────────
 
     uint48 public constant DELAY_DAILY = 24 hours;
-    uint8 public constant CARD_MIN_LEVEL = 2; // 購買卡片需完成 L2 KYC
+    uint8 public constant CARD_MIN_LEVEL = 2; // Info: (20261211 - Luphia) 購買卡片需完成 L2 KYC
     uint48 public constant DELAY_MODULE = 72 hours;
     uint48 public constant WINDOW = 24 hours;
 
@@ -215,7 +215,7 @@ contract KeyringValidator2 is IValidator {
     address public limitAdmin;
     address public pendingLimitAdmin;
 
-    // ───────────────────────── 儲存 ─────────────────────────
+    // Info: (20261211 - Luphia) ───────────────────────── 儲存 ─────────────────────────
 
     mapping(bytes32 keyId => mapping(address account => Key)) internal _keys;
     mapping(address account => AccountState) public accountState;
@@ -224,7 +224,7 @@ contract KeyringValidator2 is IValidator {
     mapping(bytes32 actionHash => mapping(address account => uint48 readyAt)) public scheduledAt;
     mapping(address account => bytes32[]) internal _keyList;
 
-    // ───────────────────────── 事件與錯誤 ─────────────────────────
+    // Info: (20261211 - Luphia) ───────────────────────── 事件與錯誤 ─────────────────────────
 
     event KeyAdded(address indexed account, bytes32 indexed keyId, KeyClass keyClass);
     event KeyRemoved(address indexed account, bytes32 indexed keyId);
@@ -276,7 +276,7 @@ contract KeyringValidator2 is IValidator {
         emit LimitAdminChanged(limitAdmin_);
     }
 
-    // ───────────────────────── ERC-7579 模組 ─────────────────────────
+    // Info: (20261211 - Luphia) ───────────────────────── ERC-7579 模組 ─────────────────────────
 
     /// @param data 新身分（由工廠在建立時安裝）：abi.encode(KeyInit firstDailyKey, LimitInit[] defaultLimits)；
     ///             第一代身分遷移：abi.encode(address[] tokens)——金鑰、這些代幣的額度與當日用量全部從第一代複製，
@@ -328,7 +328,7 @@ contract KeyringValidator2 is IValidator {
         if (address(legacyKeyring) == address(0)) return true;
         (uint32 keyCount, uint32 masters, bool init) = legacyKeyring.accountState(account);
         if (!init) return true;
-        // 裝置金鑰只剩封存金鑰
+        // Info: (20261211 - Luphia) 裝置金鑰只剩封存金鑰
         return keyCount - masters == 1 && legacyKeyring.getKey(account, BURN_KEY_ID).keyClass == uint8(KeyClass.DAILY);
     }
 
@@ -341,7 +341,7 @@ contract KeyringValidator2 is IValidator {
         return moduleTypeId == MODULE_TYPE_VALIDATOR;
     }
 
-    // ───────────────────────── 驗證 ─────────────────────────
+    // Info: (20261211 - Luphia) ───────────────────────── 驗證 ─────────────────────────
 
     function validateUserOp(PackedUserOperation calldata userOp, bytes32 userOpHash) external returns (uint256) {
         address account = userOp.sender;
@@ -349,17 +349,17 @@ contract KeyringValidator2 is IValidator {
         Key memory k = _keys[sd.keyId][account];
         if (k.keyClass == KeyClass.NONE) return VALIDATION_FAILED;
 
-        // 1. 先驗簽，失敗時不改任何狀態
+        // Info: (20261211 - Luphia) 1. 先驗簽，失敗時不改任何狀態
         if (!WebAuthnLib.verify(abi.encodePacked(userOpHash), sd.sig, k.rpIdHash, k.qx, k.qy)) {
             return VALIDATION_FAILED;
         }
-        // 2. MASTER 必須是裝置綁定金鑰（卡片），BE 旗標不得為 1
+        // Info: (20261211 - Luphia) 2. MASTER 必須是裝置綁定金鑰（卡片），BE 旗標不得為 1
         if (k.keyClass == KeyClass.MASTER && (WebAuthnLib.flags(sd.sig.authenticatorData) & WebAuthnLib.FLAG_BE) != 0)
         {
             return VALIDATION_FAILED;
         }
 
-        // 3. 依權限矩陣分類
+        // Info: (20261211 - Luphia) 3. 依權限矩陣分類
         Assessment memory a = _assess(account, userOp.callData);
         if (a.req == Req.REJECT) return VALIDATION_FAILED;
         if (a.requiredSigner != bytes32(0) && a.requiredSigner != sd.keyId) return VALIDATION_FAILED;
@@ -369,10 +369,10 @@ contract KeyringValidator2 is IValidator {
             if (!present || ctxd != TxSummaryLib.digest(a.summaries)) return VALIDATION_FAILED;
         }
 
-        // 4. 恢復進行中：凍結所有轉出與放寬權限的操作
+        // Info: (20261211 - Luphia) 4. 恢復進行中：凍結所有轉出與放寬權限的操作
         if (!a.frozenOk && IRecoveryStatus(recovery).isPending(account)) return VALIDATION_FAILED;
 
-        // 5. 寫入額度與排程消耗
+        // Info: (20261211 - Luphia) 5. 寫入額度與排程消耗
         _commit(account, a);
         return VALIDATION_SUCCESS;
     }
@@ -437,7 +437,7 @@ contract KeyringValidator2 is IValidator {
         } else if (
             sel == IERC7579ModuleConfig.installModule.selector || sel == IERC7579ModuleConfig.uninstallModule.selector
         ) {
-            // 模組變更必須事先排程並等待 72 小時（第一代封存前不行）
+            // Info: (20261211 - Luphia) 模組變更必須事先排程並等待 72 小時（第一代封存前不行）
             if (!legacySealed(account)) {
                 a.req = Req.REJECT;
                 return a;
@@ -470,13 +470,13 @@ contract KeyringValidator2 is IValidator {
         bytes4 fsel = ExecLib.selector(e.callData);
 
         if (e.target == account) {
-            c.r = Req.REJECT; // 自呼叫一律走 installModule 等直接入口
+            c.r = Req.REJECT; // Info: (20261211 - Luphia) 自呼叫一律走 installModule 等直接入口
             return c;
         }
         if (address(legacyKeyring) != address(0) && e.target == address(legacyKeyring)) {
             return _classifyLegacy(account, e, fsel);
         }
-        // 第一代封存前只能做封存的操作
+        // Info: (20261211 - Luphia) 第一代封存前只能做封存的操作
         if (!legacySealed(account)) {
             c.r = Req.REJECT;
             return c;
@@ -487,10 +487,10 @@ contract KeyringValidator2 is IValidator {
             if (fsel == IRecoveryStatus.cancelRecovery.selector) {
                 c.s.kind = uint8(OpKind.RECOVERY_CANCEL);
                 c.frozenOk = true;
-                // 平台人工複核後的「升級恢復」只能由卡片取消，避免已被盜的裝置金鑰無限期阻擋本人恢復
+                // Info: (20261211 - Luphia) 平台人工複核後的「升級恢復」只能由卡片取消，避免已被盜的裝置金鑰無限期阻擋本人恢復
                 if (IRecoveryStatus(recovery).isEscalated(account)) c.r = master ? Req.MASTER : Req.REJECT;
             } else if (fsel == IRecoveryStatus.setGuardian.selector) {
-                // 安裝平台備援金鑰：須附平台授權簽章（執行期驗證），且只能安裝一次
+                // Info: (20261211 - Luphia) 安裝平台備援金鑰：須附平台授權簽章（執行期驗證），且只能安裝一次
                 (address guardian,) = abi.decode(ExecLib.args(e.callData), (address, bytes));
                 c.s.kind = uint8(OpKind.GUARDIAN_SET);
                 c.s.counterparty = guardian;
@@ -521,9 +521,9 @@ contract KeyringValidator2 is IValidator {
         }
         if (e.target == channelControl) return _classifyChannel(e, fsel, master);
 
-        // ── 一般合約呼叫 ──
+        // Info: (20261211 - Luphia) ── 一般合約呼叫 ──
         if (e.callData.length == 0) {
-            c.s.kind = uint8(OpKind.TRANSFER); // 原生幣，額度在外層以 value 計入
+            c.s.kind = uint8(OpKind.TRANSFER); // Info: (20261211 - Luphia) 原生幣，額度在外層以 value 計入
         } else if (fsel == IERC20.transfer.selector) {
             (address to, uint256 amt) = abi.decode(ExecLib.args(e.callData), (address, uint256));
             c.s.kind = uint8(OpKind.TRANSFER);
@@ -539,7 +539,7 @@ contract KeyringValidator2 is IValidator {
             c.s.amount = amt;
             c.s.counterparty = spender;
             if (amt == 0 && fsel == IERC20.approve.selector) {
-                c.frozenOk = true; // 撤銷授權屬收緊
+                c.frozenOk = true; // Info: (20261211 - Luphia) 撤銷授權屬收緊
             } else {
                 c.token = e.target;
                 c.amount = amt;
@@ -559,9 +559,9 @@ contract KeyringValidator2 is IValidator {
             c.s.token = e.target;
             c.s.amount = amt;
             c.s.counterparty = to;
-            if (from == account) c.forceOver = true; // NFT 或自身資產搬移，視為高風險
+            if (from == account) c.forceOver = true; // Info: (20261211 - Luphia) NFT 或自身資產搬移，視為高風險
         } else {
-            c.s.kind = uint8(OpKind.UNKNOWN_CALL); // 盲簽：DAILY 可用，但不能夾帶超額 value
+            c.s.kind = uint8(OpKind.UNKNOWN_CALL); // Info: (20261211 - Luphia) 盲簽：DAILY 可用，但不能夾帶超額 value
             c.s.extra = bytes32(fsel);
         }
     }
@@ -576,12 +576,12 @@ contract KeyringValidator2 is IValidator {
         c.r = Req.DAILY;
 
         if (fsel == this.addDailyKey.selector) {
-            // 共管：任何裝置金鑰都能立即加入另一台裝置（所有裝置金鑰同級）
+            // Info: (20261211 - Luphia) 共管：任何裝置金鑰都能立即加入另一台裝置（所有裝置金鑰同級）
             (bytes32 qx, bytes32 qy,) = abi.decode(ExecLib.args(e.callData), (bytes32, bytes32, bytes32));
             c.s.kind = uint8(OpKind.KEY_ADD_DAILY);
             c.s.extra = keyIdOf(qx, qy);
         } else if (fsel == this.addMasterKey.selector) {
-            // 綁定／補發實體卡：真正的門檻是發卡方簽章（已 KYC、已付款），在執行期驗證
+            // Info: (20261211 - Luphia) 綁定／補發實體卡：真正的門檻是發卡方簽章（已 KYC、已付款），在執行期驗證
             (bytes32 qx, bytes32 qy,,,,) =
                 abi.decode(ExecLib.args(e.callData), (bytes32, bytes32, bytes32, bytes32, bytes32, bytes));
             c.s.kind = uint8(OpKind.KEY_ADD_MASTER);
@@ -592,7 +592,7 @@ contract KeyringValidator2 is IValidator {
             c.s.extra = keyId;
             c.frozenOk = true;
             if (_keys[keyId][account].keyClass == KeyClass.MASTER) {
-                // 卡片不可被其他金鑰移除：只有卡片本身（螢幕確認）能解除綁定
+                // Info: (20261211 - Luphia) 卡片不可被其他金鑰移除：只有卡片本身（螢幕確認）能解除綁定
                 c.r = Req.MASTER;
                 c.signer = keyId;
             }
@@ -643,7 +643,7 @@ contract KeyringValidator2 is IValidator {
             c.s.extra = keyId;
             c.r = Req.DAILY;
             if (legacyKeyring.getKey(account, keyId).keyClass == uint8(KeyClass.MASTER)) {
-                // 與第一代相同：卡片只能由卡片本身移除
+                // Info: (20261211 - Luphia) 與第一代相同：卡片只能由卡片本身移除
                 c.r = Req.MASTER;
                 c.signer = keyId;
             }
@@ -740,14 +740,14 @@ contract KeyringValidator2 is IValidator {
         }
     }
 
-    // ───────────────────────── ERC-1271 ─────────────────────────
+    // Info: (20261211 - Luphia) ───────────────────────── ERC-1271 ─────────────────────────
 
     /// @notice ERC-1271（msg.sender = 帳戶）：data = abi.encode(Sig7739)，金鑰簽的是 ERC-7739 重雜湊後的 hash。
     ///         裝置金鑰（DAILY）不能簽名稱以 Permit 開頭的結構（ERC-2612 Permit、Permit2 的 PermitSingle／
     ///         PermitBatch／PermitTransferFrom 等），避免被誘騙簽下代幣授權而繞過權限矩陣（規格 §11）；卡片可以。
     function isValidSignatureWithSender(address, bytes32 hash, bytes calldata data) external view returns (bytes4) {
         if (data.length < 64) return ERC1271_INVALID;
-        // abi.encode(Sig7739)：第 1 個字是 tuple 的位移，第 2 個字是 keyId
+        // Info: (20261211 - Luphia) abi.encode(Sig7739)：第 1 個字是 tuple 的位移，第 2 個字是 keyId
         Key memory k = _keys[bytes32(data[32:64])][msg.sender];
         if (k.keyClass == KeyClass.NONE) return ERC1271_INVALID;
         if (!hasher.verify(msg.sender, hash, data, k.qx, k.qy, k.rpIdHash, k.keyClass == KeyClass.MASTER)) {
@@ -756,7 +756,7 @@ contract KeyringValidator2 is IValidator {
         return ERC1271_MAGIC;
     }
 
-    // ───────────────────────── 金鑰管理（msg.sender = 身分帳戶） ─────────────────────────
+    // Info: (20261211 - Luphia) ───────────────────────── 金鑰管理（msg.sender = 身分帳戶） ─────────────────────────
 
     function addDailyKey(bytes32 qx, bytes32 qy, bytes32 rpIdHash) external {
         _requireInit(msg.sender);
@@ -850,7 +850,7 @@ contract KeyringValidator2 is IValidator {
         emit ScheduleCancelled(msg.sender, actionHash);
     }
 
-    // ───────────────────────── 恢復模組介面 ─────────────────────────
+    // Info: (20261211 - Luphia) ───────────────────────── 恢復模組介面 ─────────────────────────
 
     /// @notice 平台備援恢復生效：清除所有裝置金鑰（可能已被盜），加入新裝置。卡片不受影響（不可被其他金鑰移除）。
     function applyRecovery(address account, bytes32 qx, bytes32 qy, bytes32 rpIdHash, bool wipe) external {
@@ -875,7 +875,7 @@ contract KeyringValidator2 is IValidator {
         _addKey(account, qx, qy, rpIdHash, KeyClass.DAILY);
     }
 
-    // ───────────────────────── 查詢 ─────────────────────────
+    // Info: (20261211 - Luphia) ───────────────────────── 查詢 ─────────────────────────
 
     function keyIdOf(bytes32 qx, bytes32 qy) public pure returns (bytes32) {
         return keccak256(abi.encode(qx, qy));
@@ -909,7 +909,7 @@ contract KeyringValidator2 is IValidator {
         );
     }
 
-    // ───────────────────────── 內部 ─────────────────────────
+    // Info: (20261211 - Luphia) ───────────────────────── 內部 ─────────────────────────
 
     function _requireInit(address account) internal view {
         if (!accountState[account].initialized) revert NotInitialized();

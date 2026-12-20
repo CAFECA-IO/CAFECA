@@ -4,6 +4,7 @@ import { requireReviewer } from "@/server/kyc-review";
 import { handle, HttpError } from "@/server/session";
 
 /**
+ * Info: (20260930 - Luphia)
  * 依賴方登記（資料調閱 API）
  * GET  → 依賴方列表
  * POST { name, ubn?, domains[], contact, encJwk, dpaVersion, dpaSignedAt } → 建立，回傳一次性顯示的 API 金鑰

@@ -1,4 +1,5 @@
 /*!
+ * Info: (20260927 - Luphia)
  * cafeca-connect.js — Sign in with CAFECA 瀏覽器 SDK（協定 v1，規格 §15）
  *
  * <script src="https://<CAFECA 錢包網域>/sdk/cafeca-connect.js"></script>
@@ -19,7 +20,7 @@
   var REQUEST_TTL = 300;
   var enc = new TextEncoder();
 
-  // ───────────────────────── 工具 ─────────────────────────
+  // Info: (20260927 - Luphia) ───────────────────────── 工具 ─────────────────────────
 
   function bytesToB64u(bytes) {
     var bin = "";
@@ -61,7 +62,7 @@
     channel_closed: "使用者已關閉簽章通道",
   };
 
-  /** nonce 可以是字串、Promise，或回傳兩者之一的函式；也可以回傳 { nonce, issuedAt, expiresAt } */
+  /** Info: (20260927 - Luphia) nonce 可以是字串、Promise，或回傳兩者之一的函式；也可以回傳 { nonce, issuedAt, expiresAt } */
   function resolveNonce(n) {
     var v = typeof n === "function" ? n() : n;
     return Promise.resolve(v).then(function (r) {
@@ -80,7 +81,7 @@
     return p;
   }
 
-  // ───────────────────────── 通道金鑰（IndexedDB，私鑰不可匯出） ─────────────────────────
+  // Info: (20260927 - Luphia) ───────────────────────── 通道金鑰（IndexedDB，私鑰不可匯出） ─────────────────────────
 
   function db() {
     return new Promise(function (resolve, reject) {
@@ -148,13 +149,13 @@
     return m ? { id: m[1], sitePub: m[2], walletPub: m[3], expiresAt: Number(m[4]) } : null;
   }
 
-  // ───────────────────────── 主要 API ─────────────────────────
+  // Info: (20260927 - Luphia) ───────────────────────── 主要 API ─────────────────────────
 
   function create(options) {
     if (!options || !options.wallet) throw CafecaError("invalid_config", "需要 wallet（CAFECA 錢包網址）");
     var walletOrigin = new URL(options.wallet).origin;
 
-    /** 要求簽章通道時先產生網站端金鑰，以 nonce 暫存；錢包回應後由 channel(response) 啟用 */
+    /** Info: (20260927 - Luphia) 要求簽章通道時先產生網站端金鑰，以 nonce 暫存；錢包回應後由 channel(response) 啟用 */
     function prepareChannel(o, nonce) {
       if (!o.channel) return Promise.resolve(null);
       var ttl = (typeof o.channel === "object" && o.channel.ttl) || 7 * 24 * 3600;
@@ -190,14 +191,14 @@
       return walletOrigin + "/dl/auth?v=1&req=" + b64url(JSON.stringify(req));
     }
 
-    /** 產生錢包深連結（QR code 或自行開啟），回傳 Promise<string> */
+    /** Info: (20260927 - Luphia) 產生錢包深連結（QR code 或自行開啟），回傳 Promise<string> */
     function authLink(o) {
       return resolveNonce(o.nonce).then(function (n) {
         return prepareChannel(o, n.nonce).then(function (ch) { return linkOf(buildRequest(o, n, ch)); });
       });
     }
 
-    /** 彈出視窗登入：必須在使用者點擊的事件中呼叫（避免被瀏覽器擋下彈出視窗） */
+    /** Info: (20260927 - Luphia) 彈出視窗登入：必須在使用者點擊的事件中呼叫（避免被瀏覽器擋下彈出視窗） */
     function signIn(o) {
       o = o || {};
       var popup;
@@ -224,7 +225,7 @@
                 done(null, CafecaError("timeout", "登入逾時"));
               }, (req.expiresAt - Math.floor(Date.now() / 1000) + 5) * 1000);
               function onMessage(e) {
-                // 只接受 CAFECA 錢包、而且是我們開的那個視窗送來的訊息
+                // Info: (20260927 - Luphia) 只接受 CAFECA 錢包、而且是我們開的那個視窗送來的訊息
                 if (e.origin !== walletOrigin || e.source !== popup) return;
                 var d = e.data;
                 if (!d || d.type !== "cafeca:auth" || d.v !== VERSION) return;
@@ -252,16 +253,16 @@
         );
     }
 
-    /** 整頁導向登入（行動裝置、擋彈出視窗的環境）；回來後在 redirectUri 頁面呼叫 handleRedirect() */
+    /** Info: (20260927 - Luphia) 整頁導向登入（行動裝置、擋彈出視窗的環境）；回來後在 redirectUri 頁面呼叫 handleRedirect() */
     function redirect(o) {
       return authLink(Object.assign({}, o, { mode: "redirect" })).then(function (url) {
         global.location.assign(url);
       });
     }
 
-    // ───────────── 簽章通道 ─────────────
+    // Info: (20260927 - Luphia) ───────────── 簽章通道 ─────────────
 
-    /** 以登入回應啟用簽章通道；使用者沒有同意開啟時回傳 null */
+    /** Info: (20260927 - Luphia) 以登入回應啟用簽章通道；使用者沒有同意開啟時回傳 null */
     function channel(response) {
       var c = response && response.message && parseChannelString(response.message.channel);
       if (!c) return Promise.resolve(null);
@@ -274,7 +275,7 @@
       });
     }
 
-    /** 之後的頁面載入：以通道 id 取回（網站自行記住 id，例如存在 session 或 localStorage） */
+    /** Info: (20260927 - Luphia) 之後的頁面載入：以通道 id 取回（網站自行記住 id，例如存在 session 或 localStorage） */
     function restoreChannel(id) {
       return kv.get("ch:" + id).then(function (rec) {
         if (!rec || rec.wallet !== walletOrigin) return null;
@@ -386,19 +387,19 @@
         id: rec.id,
         account: rec.account,
         expiresAt: rec.expiresAt,
-        /** EIP-191 文字訊息 → { signature }（ERC-1271） */
+        /** Info: (20260927 - Luphia) EIP-191 文字訊息 → { signature }（ERC-1271） */
         signMessage: function (message, description, opts) {
           return request("sign_message", { message: String(message) }, description, opts);
         },
-        /** EIP-712（數值請用 number 或十進位字串）→ { signature } */
+        /** Info: (20260927 - Luphia) EIP-712（數值請用 number 或十進位字串）→ { signature } */
         signTypedData: function (typedData, description, opts) {
           return request("sign_typed_data", { typedData: typedData }, description, opts);
         },
-        /** 鏈上操作 [{ to, value?, data? }] → { txHash, success }（gas 由平台贊助） */
+        /** Info: (20260927 - Luphia) 鏈上操作 [{ to, value?, data? }] → { txHash, success }（gas 由平台贊助） */
         sendCalls: function (calls, description, opts) {
           return request("send_calls", { calls: calls }, description, opts);
         },
-        /** 刪除這台瀏覽器上的通道金鑰（使用者端的通道要在 CAFECA「安全」頁關閉） */
+        /** Info: (20260927 - Luphia) 刪除這台瀏覽器上的通道金鑰（使用者端的通道要在 CAFECA「安全」頁關閉） */
         forget: function () {
           return kv.del("ch:" + rec.id);
         },
@@ -409,6 +410,7 @@
   }
 
   /**
+   * Info: (20260927 - Luphia)
    * 在 redirectUri 頁面讀取錢包帶回的結果（放在 #fragment，不會送到任何伺服器），讀完即清除網址列。
    * 回傳 { response } / { error } / null（沒有結果）。
    */

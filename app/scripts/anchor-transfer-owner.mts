@@ -1,4 +1,5 @@
 /**
+ * Info: (20261207 - Luphia)
  * 把 CafecaAnchor 的擁有者移交給另一把部署金鑰（兩段式：舊擁有者 transferOwnership → 新擁有者 acceptOwnership）。
  * 私鑰只從金鑰檔讀取，不會印出。
  *

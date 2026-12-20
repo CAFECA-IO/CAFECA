@@ -9,6 +9,7 @@ import { ScanIcon } from "@/components/icons";
 import { Button, inputCls, Notice, Panel, errMsg } from "@/components/ui";
 
 /**
+ * Info: (20261207 - Luphia)
  * 掃描：讀取 CAFECA 的 QR code（身分、新裝置配對、驗票、網站登入、簽署請求），交給 /dl 深連結處理。
  * 只開啟對應畫面，任何變更仍需使用者在下一頁確認。
  */

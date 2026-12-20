@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { encodeAbiParameters, keccak256, toBytes } from "viem";
 import { headerHashOf, ZERO32 } from "./header";
 
-// 期望值由 contracts/src/anchor/CafecaAnchor.sol 的 anchor() 以相同輸入算出（forge test），確保鏈下與合約一致
+// Info: (20261207 - Luphia) 期望值由 contracts/src/anchor/CafecaAnchor.sol 的 anchor() 以相同輸入算出（forge test），確保鏈下與合約一致
 test("header 雜湊與 CafecaAnchor 合約一致", () => {
   const h1 = headerHashOf("audit", 1, keccak256(toBytes("r1")), ZERO32, encodeAbiParameters([{ type: "uint64" }], [42n]));
   assert.equal(h1, "0x0d7d6059bc8f0b9027037faa33a1c2dfb0bb1f879b7ede255c6d139b8c9dceba");

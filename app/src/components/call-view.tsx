@@ -8,7 +8,7 @@ import type { InboxCall } from "./inbox-provider";
 export type CallPeer = { name: string; address: string };
 export type CallOutcome = "cancelled" | "unanswered" | "declined" | "completed" | "failed";
 
-/** 通話時長：3:05、1:02:09 */
+/** Info: (20261209 - Luphia) 通話時長：3:05、1:02:09 */
 export function fmtDuration(s: number) {
   const h = Math.floor(s / 3600);
   const m = Math.floor((s % 3600) / 60);
@@ -19,11 +19,12 @@ export function fmtDuration(s: number) {
 type Media = { video: Track | null; muted: boolean; speaking: boolean };
 type Phase = "connecting" | "ringing" | "connected";
 
-/** 撥出後等待對方接聽的時間 */
-/** 響鈴保險時間：DropHere 響鈴 60 秒（ringsUntil），事件遺失時最晚 75 秒結束 */
+/** Info: (20261208 - Luphia) 撥出後等待對方接聽的時間 */
+/** Info: (20261209 - Luphia) 響鈴保險時間：DropHere 響鈴 60 秒（ringsUntil），事件遺失時最晚 75 秒結束 */
 const RING_FALLBACK_MS = 75_000;
 
 /**
+ * Info: (20261208 - Luphia)
  * 通話（DropHere 自架的 LiveKit SFU）。
  * - 撥出：連線後顯示「撥號中」，等對方加入才進入通話畫面；逾時未接聽自動掛斷
  * - 一開始只開麥克風，畫面只顯示對方身分；任一方開啟相機或分享畫面時才切換為影像
@@ -40,13 +41,14 @@ export function CallView({
 }: {
   getToken: () => Promise<{ url: string; token: string }>;
   peer: CallPeer;
-  /** true：我撥出（等待對方接聽）；false：我接聽對方的來電 */
+  /** Info: (20261208 - Luphia) true：我撥出（等待對方接聽）；false：我接聽對方的來電 */
   outgoing: boolean;
-  /** DropHere 收件匣中這間房目前的通話（ringing、ringsUntil、awaiting、declines）；撥出方依此判斷拒接與響鈴逾時 */
+  /** Info: (20261209 - Luphia) DropHere 收件匣中這間房目前的通話（ringing、ringsUntil、awaiting、declines）；撥出方依此判斷拒接與響鈴逾時 */
   serverCall?: InboxCall;
-  /** 離開通話（DropHere call/leave）：對方所有裝置立即停止響鈴；結束、掛斷與關閉頁面時都會呼叫 */
+  /** Info: (20261209 - Luphia) 離開通話（DropHere call/leave）：對方所有裝置立即停止響鈴；結束、掛斷與關閉頁面時都會呼叫 */
   onLeave?: (keepalive?: boolean) => void;
   /**
+   * Info: (20261209 - Luphia)
    * 通話結束時回報一次結果（聊天室依此留下紀錄）：
    * cancelled＝響鈴中自己掛斷；unanswered＝響鈴逾時；declined＝對方拒接；completed＝接通後結束（seconds＝通話時長）；failed＝連線失敗
    */
@@ -64,11 +66,11 @@ export function CallView({
   const [needAudio, setNeedAudio] = useState(false);
   const [since, setSince] = useState<number | null>(null);
   const closeRef = useRef(onClose);
-  /** 響鈴中才有作用的結束（對方拒接時用） */
+  /** Info: (20261209 - Luphia) 響鈴中才有作用的結束（對方拒接時用） */
   const endRef = useRef<(message: string) => void>(() => {});
-  /** 撥號中（已響鈴、尚未接通） */
+  /** Info: (20261209 - Luphia) 撥號中（已響鈴、尚未接通） */
   const ringingRef = useRef(false);
-  /** 接通的時間（計算通話時長） */
+  /** Info: (20261209 - Luphia) 接通的時間（計算通話時長） */
   const answeredAtRef = useRef<number | null>(null);
   const finishedRef = useRef(false);
   const leaveRef = useRef(onLeave);
@@ -79,7 +81,7 @@ export function CallView({
   useEffect(() => {
     finishedCb.current = onFinished;
   }, [onFinished]);
-  /** 回報結果（只回報一次），回傳通話秒數 */
+  /** Info: (20261209 - Luphia) 回報結果（只回報一次），回傳通話秒數 */
   const finish = (outcome: CallOutcome) => {
     const seconds = answeredAtRef.current ? Math.max(0, Math.round((Date.now() - answeredAtRef.current) / 1000)) : 0;
     if (finishedRef.current) return seconds;
@@ -175,7 +177,7 @@ export function CallView({
           .on(lk.RoomEvent.ActiveSpeakersChanged, refresh)
           .on(lk.RoomEvent.AudioPlaybackStatusChanged, () => setNeedAudio(!room?.canPlaybackAudio))
           .on(lk.RoomEvent.Disconnected, () => {
-            // 連線中斷：已接通就記下時長，響鈴中則視為取消
+            // Info: (20261209 - Luphia) 連線中斷：已接通就記下時長，響鈴中則視為取消
             if (answeredAtRef.current) end(`通話已結束（${fmtDuration(finish("completed"))}）`);
             else {
               if (ringingRef.current) finish("cancelled");
@@ -185,7 +187,7 @@ export function CallView({
 
         await room.connect(url, token);
         if (cancelled) return room.disconnect();
-        // 一開始只開麥克風
+        // Info: (20261208 - Luphia) 一開始只開麥克風
         await room.localParticipant.setMicrophoneEnabled(true).catch(() => {
           setMic(false);
           toastRef.current("無法使用麥克風，請在瀏覽器設定中允許", "danger");
@@ -195,7 +197,7 @@ export function CallView({
           if (outgoing) {
             setPhase("ringing");
             ringingRef.current = true;
-            // 響鈴時間以 DropHere 為準（ringsUntil，見下方）；這裡只是事件遺失時的保險
+            // Info: (20261209 - Luphia) 響鈴時間以 DropHere 為準（ringsUntil，見下方）；這裡只是事件遺失時的保險
             ring = setTimeout(() => {
               finish("unanswered");
               end("對方未接聽，已取消通話");
@@ -220,12 +222,16 @@ export function CallView({
       audios.forEach((el) => el.remove());
       roomRef.current = null;
     };
+    // Deprecated: (20261220 - Luphia) remove eslint-disable
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // 撥出方：依 DropHere 的通話狀態結束響鈴（CAFECA.md「拒接來電」）
-  // - 有人拒接且沒有其他人還在響鈴（awaiting 為 0）→ 顯示拒接原因並掛斷
-  // - 響鈴時間到（ringsUntil）仍沒人接 → 顯示未接聽並掛斷
+  /**
+   * Info: (20261209 - Luphia)
+   * 撥出方：依 DropHere 的通話狀態結束響鈴（CAFECA.md「拒接來電」）
+   * - 有人拒接且沒有其他人還在響鈴（awaiting 為 0）→ 顯示拒接原因並掛斷
+   * - 響鈴時間到（ringsUntil）仍沒人接 → 顯示未接聽並掛斷
+   */
   const [, setTick] = useState(0);
   useEffect(() => {
     const c = serverCall;
@@ -244,13 +250,13 @@ export function CallView({
         endRef.current("對方未接聽，已取消通話");
         return;
       }
-      // 到時間再檢查一次（伺服器也會推送 call-updated）
+      // Info: (20261209 - Luphia) 到時間再檢查一次（伺服器也會推送 call-updated）
       const t = setTimeout(() => setTick((n) => n + 1), Math.max(0, left) + 2500);
       return () => clearTimeout(t);
     }
   }, [serverCall, outgoing]);
 
-  // 關閉或離開頁面時也離開通話，對方才不會一直響鈴
+  // Info: (20261209 - Luphia) 關閉或離開頁面時也離開通話，對方才不會一直響鈴
   useEffect(() => {
     const onHide = () => leaveRef.current?.(true);
     window.addEventListener("pagehide", onHide);
@@ -294,7 +300,7 @@ export function CallView({
 
   return (
     <div className="fixed inset-0 z-[60] flex flex-col overflow-hidden bg-[#0d0a18] text-white" data-testid="call-view" data-phase={phase}>
-      {/* 影像：對方開啟相機或分享畫面時滿版 */}
+      {/* Info: (20261208 - Luphia) 影像：對方開啟相機或分享畫面時滿版 */}
       {remoteVideo ? (
         <VideoBox track={remoteVideo} className="absolute inset-0" fit="contain" />
       ) : (
@@ -358,7 +364,7 @@ export function CallView({
   );
 }
 
-/** 來電：接聽或拒絕（拒絕只關閉提示，不影響對方） */
+/** Info: (20261208 - Luphia) 來電：接聽或拒絕（拒絕只關閉提示，不影響對方） */
 export function IncomingCall({ peer, onAccept, onDecline }: { peer: CallPeer; onAccept: () => void; onDecline: () => void }) {
   return (
     <div className="fixed inset-0 z-[60] flex flex-col bg-[#0d0a18] text-white" role="dialog" aria-label={`${peer.name} 來電`} data-testid="incoming-call">
@@ -441,7 +447,7 @@ function CallButton({ children, label, on, onClick, disabled }: { children: Reac
   );
 }
 
-/** 位置由 className 決定（absolute／relative），避免與預設的 relative 衝突 */
+/** Info: (20261208 - Luphia) 位置由 className 決定（absolute／relative），避免與預設的 relative 衝突 */
 function VideoBox({ track, className, mirror, fit = "cover" }: { track: Track; className?: string; mirror?: boolean; fit?: "cover" | "contain" }) {
   const ref = useRef<HTMLVideoElement>(null);
   useEffect(() => {

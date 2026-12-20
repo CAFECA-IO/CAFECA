@@ -5,7 +5,7 @@ import { retentionTargets } from "@/server/retention";
 import { termsStats } from "@/server/terms";
 import { handle } from "@/server/session";
 
-/** 政策與保存期限：GET 目前的政策值與將被清除的案件（預覽）；POST 立即執行排程工作（admin） */
+/** Info: (20260930 - Luphia) 政策與保存期限：GET 目前的政策值與將被清除的案件（預覽）；POST 立即執行排程工作（admin） */
 export const GET = handle(async () => {
   await requireStaff("admin", "audit");
   const t = await retentionTargets();

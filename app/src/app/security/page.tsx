@@ -25,7 +25,7 @@ import { useWallet } from "@/components/wallet-provider";
 import { Badge, Button, inputCls, Notice, Panel, TxLink, errMsg, short, useToast } from "@/components/ui";
 import { keyringOf, recoveryFor } from "@/lib/keyring";
 
-/** addedAt：毫秒。onChain＝鏈上帳戶上已有；inDb＝資料庫的身分金鑰（為準） */
+/** Info: (20261207 - Luphia) addedAt：毫秒。onChain＝鏈上帳戶上已有；inDb＝資料庫的身分金鑰（為準） */
 type KeyRow = { keyId: Hex; keyClass: number; addedAt: number; label: string; qx?: Hex; qy?: Hex; rpIdHash?: Hex; onChain: boolean; inDb: boolean };
 
 export default function SecurityPage() {
@@ -63,7 +63,7 @@ function SecurityBody() {
       if (card?.info.keyId === keyId) return "CAFECA 實體卡（此瀏覽器的模擬器）";
       return saved || (keyClass === KeyClass.MASTER ? "CAFECA 實體卡" : "其他裝置");
     };
-    // 資料庫為準（區塊鏈異常時仍可顯示與管理裝置）
+    // Info: (20261207 - Luphia) 資料庫為準（區塊鏈異常時仍可顯示與管理裝置）
     const me = await identityMe().catch(() => null);
     const rows: KeyRow[] = [];
     if (me?.registered) {
@@ -74,7 +74,7 @@ function SecurityBody() {
     }
     let down = false;
     try {
-      // 鏈上補充：資料庫尚未登記的身分、或還沒同步進資料庫的金鑰
+      // Info: (20261207 - Luphia) 鏈上補充：資料庫尚未登記的身分、或還沒同步進資料庫的金鑰
       const kr = await keyringOf(w.address);
       const ids = await publicClient.readContract({ address: kr, abi: keyringValidatorAbi, functionName: "keysOf", args: [w.address] });
       for (const id of ids) {
@@ -105,6 +105,7 @@ function SecurityBody() {
   }, [w]);
 
   useEffect(() => {
+    // Deprecated: (20261220 - Luphia) remove eslint-disable
     // eslint-disable-next-line react-hooks/set-state-in-effect
     load().catch((e) => console.warn(e));
   }, [load, chain.masterMode, chain.recoveryPending]);
@@ -122,17 +123,17 @@ function SecurityBody() {
     }
   };
 
-  /** 在這台瀏覽器再建立一把 passkey（例如另一個瀏覽器設定檔、或不同步的安全金鑰） */
+  /** Info: (20260927 - Luphia) 在這台瀏覽器再建立一把 passkey（例如另一個瀏覽器設定檔、或不同步的安全金鑰） */
   const addPasskey = () =>
     wrap("add", async () => {
-      // userHandle 存身分地址：這把金鑰在任何裝置上都能直接登入此身分
+      // Info: (20260927 - Luphia) userHandle 存身分地址：這把金鑰在任何裝置上都能直接登入此身分
       const pk = await registerPasskey(`CAFECA ${short(w.address)}`, label || "新裝置", hexToBytes(w.address));
       const res = await addDeviceKey(w, pk, confirmOnCard);
       saveWallet({ ...w, passkeys: [...w.passkeys, pk] });
       toast(<span>已新增 Passkey{res.txHash ? <> <TxLink hash={res.txHash} /></> : res.chainError ? "（鏈上帳戶稍後同步）" : ""}</span>, "ok");
     });
 
-  /** 共管：掃描新裝置的配對 QR（或貼上配對連結）→ 比對確認碼 → 加入（所有裝置金鑰同級） */
+  /** Info: (20260927 - Luphia) 共管：掃描新裝置的配對 QR（或貼上配對連結）→ 比對確認碼 → 加入（所有裝置金鑰同級） */
   const openPairLink = (text: string) => {
     try {
       const l = parseDeeplink(text, window.location.origin);
@@ -144,7 +145,9 @@ function SecurityBody() {
       toast(errMsg(e), "danger");
     }
   };
-  const onScan = useCallback((text: string) => openPairLink(text), []); // eslint-disable-line react-hooks/exhaustive-deps
+  // Deprecated: (20261220 - Luphia) remove eslint-disable
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const onScan = useCallback((text: string) => openPairLink(text), []);
 
   const removeKey = (k: KeyRow) =>
     wrap("rm" + k.keyId, async () => {
@@ -152,7 +155,7 @@ function SecurityBody() {
       toast(<span>已移除 {k.label}{res.txHash ? <> <TxLink hash={res.txHash} /></> : res.chainError ? "（鏈上帳戶稍後同步）" : ""}</span>, "ok");
     });
 
-  /** 資料庫已生效、鏈上帳戶尚未同步的變更：由使用者簽署補送 */
+  /** Info: (20261207 - Luphia) 資料庫已生效、鏈上帳戶尚未同步的變更：由使用者簽署補送 */
   const syncAdd = (k: KeyRow) =>
     wrap("sa" + k.keyId, async () => {
       if (!k.qx || !k.qy || !k.rpIdHash) throw new Error("缺少公鑰資料");

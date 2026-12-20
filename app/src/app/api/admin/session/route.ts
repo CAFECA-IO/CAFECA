@@ -2,6 +2,7 @@ import { bootstrapAdmin, currentStaff, loginChallenge, publicStaff, staffLogin, 
 import { handle, HttpError } from "@/server/session";
 
 /**
+ * Info: (20260929 - Luphia)
  * 管理後台登入（Passkey）
  * GET → 目前登入的人員；尚無管理者時 bootstrap = true
  * POST { action: "challenge" } → 登入挑戰

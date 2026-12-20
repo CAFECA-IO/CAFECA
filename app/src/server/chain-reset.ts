@@ -13,6 +13,7 @@ import { kycSigner } from "./keys";
 import { read, update, type KycCase, type Store } from "./store";
 
 /**
+ * Info: (20261214 - Luphia)
  * 鏈重置（或換到新部署）之後的復原（docs/chain-reset.md）。
  *
  * 資料庫是唯一真實來源，鏈上狀態只是見證；重新部署後新合約是空的：
@@ -47,13 +48,13 @@ export type ReattestSkip = { account: Address; kind: "person" | "entity"; why: s
 const latestApproved = (cases: KycCase[] | undefined) =>
   (cases ?? []).filter((c) => c.status === "approved").sort((a, b) => (b.processedAt ?? b.createdAt) - (a.processedAt ?? a.createdAt))[0];
 
-/** 恢復後被暫停、之後沒有新的核准案件（identity-sync 的紀錄） */
+/** Info: (20261214 - Luphia) 恢復後被暫停、之後沒有新的核准案件（identity-sync 的紀錄） */
 function suspendedAfterRecovery(s: Store, account: string, approvedAt: number) {
   const last = (s.identitySync?.log ?? []).filter((l) => l.account.toLowerCase() === account.toLowerCase()).sort((a, b) => b.at - a.at)[0];
   return last?.action === "suspend" && last.at > approvedAt;
 }
 
-/** 依資料庫算出應有的證明（不碰鏈；給測試與預覽） */
+/** Info: (20261214 - Luphia) 依資料庫算出應有的證明（不碰鏈；給測試與預覽） */
 export function desiredAttestations(s: Store, opts: { now?: number; allowPrototype: boolean }): { items: ReattestItem[]; skipped: ReattestSkip[] } {
   const now = Math.floor((opts.now ?? Date.now()) / 1000);
   const items: ReattestItem[] = [];
@@ -156,7 +157,7 @@ export async function runReattest(who: string, opts: { limit?: number } = {}) {
 export type RedeployItem = { account: Address; kind: string; why: string };
 export type RedeployPlan = { todo: RedeployItem[]; done: number; skipped: DeploySkip[] };
 
-/** 已登記、尚未在這條鏈上部署錢包合約的身分 */
+/** Info: (20261214 - Luphia) 已登記、尚未在這條鏈上部署錢包合約的身分 */
 export async function planRedeploy(): Promise<RedeployPlan> {
   if (!DEPLOYMENT.deployed) throw new Error("尚未部署");
   const s = await read();
@@ -174,7 +175,7 @@ export async function planRedeploy(): Promise<RedeployPlan> {
       done++;
       continue;
     }
-    // 第一代身分在舊鏈遷移過 keyring2：新部署的錢包是第一代，使用者要重新完成安全升級，第三方才驗得過
+    // Info: (20261214 - Luphia) 第一代身分在舊鏈遷移過 keyring2：新部署的錢包是第一代，使用者要重新完成安全升級，第三方才驗得過
     const migrated = t.kind !== "v3" && !!id.keyring2At;
     todo.push({ account: t.account, kind: t.kind, why: migrated ? "部署後需要使用者重新完成安全升級（keyring2）" : "只部署根金鑰；其他裝置由使用者同步" });
   }
@@ -199,7 +200,7 @@ export async function runRedeploy(who: string, opts: { limit?: number } = {}) {
   return { results, skipped: plan.skipped, alreadyDone: plan.done, remaining: Math.max(0, plan.todo.length - results.length) };
 }
 
-/** 後台與 CLI 用的總覽 */
+/** Info: (20261214 - Luphia) 後台與 CLI 用的總覽 */
 export async function chainResetStatus() {
   const genesis = await checkGenesis({ force: true });
   const [anchors, accounts, reattest] = await Promise.all([

@@ -3,6 +3,7 @@ import { requireStaff, whoOf } from "@/server/kyc-review";
 import { handle, HttpError } from "@/server/session";
 
 /**
+ * Info: (20261214 - Luphia)
  * 鏈重置復原（admin；docs/chain-reset.md）
  * GET → 創世區塊檢查、存證序列的接續計畫、實名證明的重新簽發計畫（不送交易）
  * POST { action: "checkpoint" } → 新的 CafecaAnchor 接續本機歷史

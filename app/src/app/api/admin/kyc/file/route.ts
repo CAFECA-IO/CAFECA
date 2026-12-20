@@ -8,10 +8,11 @@ import { serveFile } from "@/server/http-range";
 import { REVIEW_VIDEO } from "@/server/retention";
 import { handle, HttpError } from "@/server/session";
 
-/** 同一支影片同時被要求轉檔時只轉一次 */
+/** Info: (20261211 - Luphia) 同一支影片同時被要求轉檔時只轉一次 */
 const converting = new Map<string, Promise<string | null>>();
 
 /**
+ * Info: (20261211 - Luphia)
  * 後台播放用的臉部影像：第一次播放時轉成 MP4（H.264，所有瀏覽器都能播、能拖曳），之後沿用。
  * 轉檔失敗（例如伺服器沒有 ffmpeg）時退回原檔。
  */
@@ -35,7 +36,7 @@ async function playable(dir: string, original: string): Promise<{ file: string; 
   return done ? { file: done, type: "video/mp4" } : fallback;
 }
 
-/** 複核人員檢視案件檔案（只有浮水印版證件、臉部影像與遮罩後的 OCR 文字）；每次檢視都寫入稽核紀錄 */
+/** Info: (20261020 - Luphia) 複核人員檢視案件檔案（只有浮水印版證件、臉部影像與遮罩後的 OCR 文字）；每次檢視都寫入稽核紀錄 */
 export const GET = handle(async (req: Request) => {
   const who = await requireReviewer("kyc");
   const q = new URL(req.url).searchParams;
@@ -47,14 +48,14 @@ export const GET = handle(async (req: Request) => {
   if (!c) throw new HttpError(404, "找不到案件");
   if (c.purgedAt) throw new HttpError(410, "這個案件的檔案已依保存期限刪除");
   if (kind === "ocr") {
-    // OCR 診斷文字（統一編號與長數字已遮罩）
+    // Info: (20261020 - Luphia) OCR 診斷文字（統一編號與長數字已遮罩）
     const ocr = await readOcr(account, id).catch(() => null);
     await audit({ who, action: "view", account, caseId: id, kind });
     return Response.json({ ocr }, { headers: { "cache-control": "no-store" } });
   }
   const dir = caseDir(account, id);
   if (!(await fs.stat(path.join(dir, c.files[kind])).then(() => true, () => false))) throw new HttpError(404, "找不到檔案");
-  // 影片播放會分段要求（Range），只在第一段記一次稽核
+  // Info: (20261211 - Luphia) 影片播放會分段要求（Range），只在第一段記一次稽核
   const range = req.headers.get("range");
   if (!range || /^bytes=0-/.test(range)) await audit({ who, action: "view", account, caseId: id, kind });
   if (kind !== "face") return serveFile(req, path.join(dir, c.files[kind]), "image/jpeg");

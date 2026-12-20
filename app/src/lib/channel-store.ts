@@ -4,6 +4,7 @@ import { deriveChannelKey, exportPub, generateChannelKey, randomId, type GuardCo
 import { CHAIN_ID } from "./config";
 
 /**
+ * Info: (20260927 - Luphia)
  * 錢包端的簽章通道紀錄（只存在這台裝置）。
  * 錢包通道私鑰只用來解密網站的請求，不能簽署任何東西；簽署一律要使用者以 Passkey／實體卡確認。
  * （原型以 JWK 存在 localStorage；正式版改為 IndexedDB 內不可匯出的 CryptoKey。）
@@ -17,7 +18,7 @@ export type ChannelRecord = {
   walletPub: string;
   walletPriv: JsonWebKey;
   createdAt: number;
-  expiresAt: number; // Unix 秒
+  expiresAt: number; // Info: (20260927 - Luphia) Unix 秒
   seen: string[];
   count: number;
 };
@@ -45,7 +46,7 @@ export function getChannel(account: Address, id: string): ChannelRecord | undefi
   return listChannels(account).find((c) => c.id === id);
 }
 
-/** 登入時建立：產生錢包端 ECDH 金鑰與通道 id（通道要等登入簽章送出後才生效） */
+/** Info: (20260927 - Luphia) 登入時建立：產生錢包端 ECDH 金鑰與通道 id（通道要等登入簽章送出後才生效） */
 export async function newChannel(account: Address, domain: string, sitePub: string, ttl: number, issuedAt: number, name?: string) {
   const kp = await generateChannelKey(true);
   const rec: ChannelRecord = {
@@ -96,7 +97,7 @@ export function subscribeChannels(cb: () => void) {
   };
 }
 
-/** 錢包防護用：使用者帳戶與所有 CAFECA 系統合約（TWDC 不在其中，授權 TWDC 會顯示警示而不是封鎖） */
+/** Info: (20260927 - Luphia) 錢包防護用：使用者帳戶與所有 CAFECA 系統合約（TWDC 不在其中，授權 TWDC 會顯示警示而不是封鎖） */
 export function guardContext(account: Address): GuardContext {
   const d = DEPLOYMENT;
   return {

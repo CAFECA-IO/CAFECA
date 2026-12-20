@@ -10,6 +10,7 @@ import { HttpError } from "./session";
 import { read, update, type Staff, type StaffRole } from "./store";
 
 /**
+ * Info: (20260929 - Luphia)
  * 管理後台人員（規格 §16.6 P3-A3）：每人一個帳號、以 Passkey 登入，稽核紀錄的「誰」是已驗證的人員帳號。
  *
  * - 角色：admin（人員與依賴方管理）、kyc（KYC 與法人複核）、disclosure（資料調閱核准）、limits（交易額度）、audit（稽核紀錄唯讀）
@@ -34,7 +35,7 @@ const key = () => new TextEncoder().encode(env.sessionSecret() + ":staff");
 const sha = (s: string) => createHash("sha256").update(s).digest("hex");
 const b64u = (b: Uint8Array | Buffer) => Buffer.from(b).toString("base64url");
 
-/** 稽核與畫面上顯示的人員身分：姓名＋帳號 id（同名也分得開） */
+/** Info: (20260929 - Luphia) 稽核與畫面上顯示的人員身分：姓名＋帳號 id（同名也分得開） */
 export const whoOf = (s: Pick<Staff, "id" | "name">) => `${s.name}（${s.id}）`;
 
 export type PasskeyReg = { credentialId: string; qx: string; qy: string; label?: string };
@@ -62,7 +63,7 @@ async function startSession(st: Staff) {
   (await cookies()).set(COOKIE, jwt, { httpOnly: true, sameSite: "strict", secure: productionMode(), path: "/", maxAge: 8 * 3600 });
 }
 
-// ───────────────────────── 第一位管理者 ─────────────────────────
+// Info: (20260929 - Luphia) ───────────────────────── 第一位管理者 ─────────────────────────
 
 export async function staffStatus() {
   const s = (await read()).staff ?? {};
@@ -92,7 +93,7 @@ export async function bootstrapAdmin(token: string, name: string, passkey: Passk
   return publicStaff(st);
 }
 
-// ───────────────────────── 邀請與加入 ─────────────────────────
+// Info: (20260929 - Luphia) ───────────────────────── 邀請與加入 ─────────────────────────
 
 export async function inviteStaff(by: Staff, p: { name?: string; roles?: unknown; staffId?: string }) {
   const code = randomBytes(18).toString("base64url");
@@ -147,7 +148,7 @@ export async function joinStaff(code: string, passkey: PasskeyReg) {
   return publicStaff(x);
 }
 
-// ───────────────────────── Passkey 登入 ─────────────────────────
+// Info: (20260929 - Luphia) ───────────────────────── Passkey 登入 ─────────────────────────
 
 export async function loginChallenge() {
   const c = randomBytes(32);
@@ -156,7 +157,7 @@ export async function loginChallenge() {
   return { challenge: b64u(c) };
 }
 
-/** 驗證 WebAuthn assertion：challenge、origin、rpId、UP／UV 旗標與 ES256 簽章 */
+/** Info: (20260929 - Luphia) 驗證 WebAuthn assertion：challenge、origin、rpId、UP／UV 旗標與 ES256 簽章 */
 export async function staffLogin(req: Request, a: { credentialId?: string; authenticatorData?: string; clientDataJSON?: string; signature?: string }) {
   const jar = await cookies();
   const chal = jar.get(CHAL)?.value;
@@ -210,7 +211,7 @@ export async function staffLogin(req: Request, a: { credentialId?: string; authe
   return publicStaff(st);
 }
 
-/** 正式環境只接受 PUBLIC_ORIGIN；開發環境接受瀏覽器送來的 Origin（同源 fetch 一定帶） */
+/** Info: (20260929 - Luphia) 正式環境只接受 PUBLIC_ORIGIN；開發環境接受瀏覽器送來的 Origin（同源 fetch 一定帶） */
 function allowedOrigin(req: Request): string | null {
   const pub = process.env.PUBLIC_ORIGIN?.replace(/\/+$/, "");
   const o = req.headers.get("origin");
@@ -222,7 +223,7 @@ export async function staffLogout() {
   (await cookies()).delete(COOKIE);
 }
 
-// ───────────────────────── 權限檢查 ─────────────────────────
+// Info: (20260929 - Luphia) ───────────────────────── 權限檢查 ─────────────────────────
 
 export async function currentStaff(): Promise<Staff | null> {
   const t = (await cookies()).get(COOKIE)?.value;
@@ -236,7 +237,7 @@ export async function currentStaff(): Promise<Staff | null> {
   }
 }
 
-/** 需要指定角色之一（admin 不自動擁有其他角色，雙人覆核與職能分離才有意義） */
+/** Info: (20260929 - Luphia) 需要指定角色之一（admin 不自動擁有其他角色，雙人覆核與職能分離才有意義） */
 export async function requireStaff(...roles: StaffRole[]): Promise<Staff> {
   const st = await currentStaff();
   if (!st) throw new HttpError(401, "請先以 Passkey 登入管理後台");
@@ -244,7 +245,7 @@ export async function requireStaff(...roles: StaffRole[]): Promise<Staff> {
   return st;
 }
 
-/** 相容舊呼叫：回傳稽核用的人員身分字串 */
+/** Info: (20260929 - Luphia) 相容舊呼叫：回傳稽核用的人員身分字串 */
 export async function requireReviewer(...roles: StaffRole[]): Promise<string> {
   return whoOf(await requireStaff(...roles));
 }
@@ -263,7 +264,7 @@ export function publicStaff(s: Staff) {
   };
 }
 
-// ───────────────────────── 人員管理 ─────────────────────────
+// Info: (20260929 - Luphia) ───────────────────────── 人員管理 ─────────────────────────
 
 export async function listStaff() {
   return Object.values((await read()).staff ?? {})
@@ -299,7 +300,7 @@ export async function manageStaff(by: Staff, b: { action?: string; staffId?: str
   await writeAudit({ who: whoOf(by), action: `staff.${b.action}`, staff: id, ...detail });
 }
 
-/** 稽核紀錄：寫入 hash-chained 的 data/audit/audit.jsonl（見 server/audit.ts） */
+/** Info: (20260929 - Luphia) 稽核紀錄：寫入 hash-chained 的 data/audit/audit.jsonl（見 server/audit.ts） */
 export async function audit(e: Record<string, unknown>) {
   const { who, action, ...rest } = e as { who?: string; action?: string };
   await writeAudit({ who: String(who ?? "system"), action: String(action ?? "unknown"), ...rest });

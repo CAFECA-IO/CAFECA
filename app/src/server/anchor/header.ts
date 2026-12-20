@@ -1,6 +1,7 @@
 import { encodeAbiParameters, keccak256, toBytes, type Hex } from "viem";
 
 /**
+ * Info: (20261207 - Luphia)
  * 與 CafecaAnchor.headerHashOf 相同的 header 雜湊（不含 chainId：換鏈時同一份歷史雜湊相同）。
  * 平台先在鏈下算好整條 header 鏈並保存（唯一真實來源），上鏈只是見證。
  */
@@ -21,6 +22,7 @@ export function headerHashOf(seqType: string, seqId: number, root: Hex, prevHead
 }
 
 /**
+ * Info: (20261214 - Luphia)
  * 歷史 Merkle root（CafecaAnchor.checkpoint 的 historyRoot）：葉子是第 1～n 筆的 headerHash（依 seqId 排序），
  * 兩兩排序後 keccak256（與 OpenZeppelin MerkleProof 相同），奇數個時最後一個與自己配對。
  * headerHash 本身已包含 seqId 與前一筆的雜湊，所以葉子順序不影響可驗證性。
@@ -42,6 +44,7 @@ export function historyRootOf(headers: Hex[]): Hex {
 export type HeaderLike = { seqId: number; root: string; meta?: string; headerHash: string };
 
 /**
+ * Info: (20261214 - Luphia)
  * 驗證一段 header 鏈：第 1～n 筆連續、每筆的 headerHash 都能由 (root, 前一筆 headerHash, meta) 重算。
  * 同一個 seqId 有多筆時（同一份歷史上過多條鏈）取 headerHash 相同的任一筆。
  */

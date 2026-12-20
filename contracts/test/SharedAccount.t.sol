@@ -84,12 +84,12 @@ contract SharedAccountTest is Base {
         deadline = block.timestamp + 7 days;
     }
 
-    // ───────────────────────── helpers ─────────────────────────
+    // Info: (20261215 - Luphia) ───────────────────────── helpers ─────────────────────────
 
     function _identity(uint256 pk) internal returns (address acct) {
         (bytes32 qx, bytes32 qy) = _pub(pk);
         acct = factory.createAccount(qx, qy, RP);
-        vm.deal(acct, 1 ether); // UserOp 的預付手續費
+        vm.deal(acct, 1 ether); // Info: (20261215 - Luphia) UserOp 的預付手續費
     }
 
     function _sorted(address a, address b, address c) internal pure returns (address[] memory o) {
@@ -130,16 +130,16 @@ contract SharedAccountTest is Base {
         return shared.execute(to, value, data, deadline, _sigs2(alice, bob, d));
     }
 
-    // ───────────────────────── 建立 ─────────────────────────
+    // Info: (20261215 - Luphia) ───────────────────────── 建立 ─────────────────────────
 
     function test_Create_DeterministicAndIdempotent() public {
         address[] memory o = _sorted(alice, bob, carol);
         assertEq(sf.getAddress(o, 2, keccak256("aihub")), address(shared));
-        assertEq(sf.create(o, 2, keccak256("aihub")), address(shared)); // 已存在：直接回傳
+        assertEq(sf.create(o, 2, keccak256("aihub")), address(shared)); // Info: (20261215 - Luphia) 已存在：直接回傳
         assertEq(shared.threshold(), 2);
         assertEq(shared.owners().length, 3);
         assertTrue(shared.isOwner(alice) && shared.isOwner(bob) && shared.isOwner(carol));
-        // 參數不同 → 地址不同（初始化參數綁在 salt）
+        // Info: (20261215 - Luphia) 參數不同 → 地址不同（初始化參數綁在 salt）
         assertTrue(sf.getAddress(o, 3, keccak256("aihub")) != address(shared));
     }
 
@@ -166,7 +166,7 @@ contract SharedAccountTest is Base {
         sf.create(dup, 1, keccak256("z"));
     }
 
-    // ───────────────────────── 收款（T-2） ─────────────────────────
+    // Info: (20261215 - Luphia) ───────────────────────── 收款（T-2） ─────────────────────────
 
     function test_Receive_FromDepositContractNeverReverts() public {
         address payer = makeAddr("payer");
@@ -185,12 +185,12 @@ contract SharedAccountTest is Base {
         (bool ok,) = address(shared).call{value: 0.1 ether}("");
         uint256 used = g - gasleft();
         assertTrue(ok);
-        // 含 CALL 附帶金額的固定成本（9,000）與冷帳戶存取；receive 本身只發一個事件
+        // Info: (20261215 - Luphia) 含 CALL 附帶金額的固定成本（9,000）與冷帳戶存取；receive 本身只發一個事件
         emit log_named_uint("receive gas (incl. call overhead)", used);
         assertLt(used, 20_000);
     }
 
-    // ───────────────────────── 一般交易（T-3、A-1） ─────────────────────────
+    // Info: (20261215 - Luphia) ───────────────────────── 一般交易（T-3、A-1） ─────────────────────────
 
     function test_Execute_TwoOfThreeTransfersBolt() public {
         _exec2(payee, 3 ether, "");
@@ -246,7 +246,7 @@ contract SharedAccountTest is Base {
     function test_Execute_WrongKeyRejected() public {
         bytes32 d = shared.txHash(payee, 1 ether, "", 0, deadline);
         CafecaSharedAccount.Sig[] memory s = _sigs2(alice, bob, d);
-        // 把 bob 的簽章換成攻擊者的 passkey（同一個身分錢包、不是它的金鑰）
+        // Info: (20261215 - Luphia) 把 bob 的簽章換成攻擊者的 passkey（同一個身分錢包、不是它的金鑰）
         uint256 i = s[0].signer == bob ? 0 : 1;
         s[i].signature = _sig1271(ATTACKER, d);
         vm.expectRevert(abi.encodeWithSelector(CafecaSharedAccount.BadSignature.selector, bob));
@@ -256,7 +256,7 @@ contract SharedAccountTest is Base {
     function test_Execute_TamperedParamsRejected() public {
         bytes32 d = shared.txHash(payee, 1 ether, "", 0, deadline);
         CafecaSharedAccount.Sig[] memory s = _sigs2(alice, bob, d);
-        vm.expectRevert(); // 金額被改：簽章對不上
+        vm.expectRevert(); // Info: (20261215 - Luphia) 金額被改：簽章對不上
         shared.execute(payee, 2 ether, "", deadline, s);
     }
 
@@ -264,7 +264,7 @@ contract SharedAccountTest is Base {
         bytes32 d = shared.txHash(payee, 1 ether, "", 0, deadline);
         CafecaSharedAccount.Sig[] memory s = _sigs2(alice, bob, d);
         shared.execute(payee, 1 ether, "", deadline, s);
-        vm.expectRevert(); // nonce 已前進
+        vm.expectRevert(); // Info: (20261215 - Luphia) nonce 已前進
         shared.execute(payee, 1 ether, "", deadline, s);
 
         uint256 dl = block.timestamp + 1 hours;
@@ -276,7 +276,7 @@ contract SharedAccountTest is Base {
     }
 
     function test_Execute_SignatureBoundToAccount() public {
-        // 同樣成員、不同 salt 的另一個共同帳戶：簽章不能互用（EIP-712 domain 綁定帳戶地址）
+        // Info: (20261215 - Luphia) 同樣成員、不同 salt 的另一個共同帳戶：簽章不能互用（EIP-712 domain 綁定帳戶地址）
         CafecaSharedAccount other = CafecaSharedAccount(payable(sf.create(_sorted(alice, bob, carol), 2, keccak256("other"))));
         vm.deal(address(other), 10 ether);
         bytes32 d = shared.txHash(payee, 1 ether, "", 0, deadline);
@@ -290,10 +290,10 @@ contract SharedAccountTest is Base {
         CafecaSharedAccount.Sig[] memory s = _sigs2(alice, bob, d);
         vm.expectRevert();
         shared.execute(address(dep), 0, abi.encodeCall(MockDeposit.acceptAdmin, ()), deadline, s);
-        assertEq(shared.nonce(), 0); // 失敗不消耗 nonce
+        assertEq(shared.nonce(), 0); // Info: (20261215 - Luphia) 失敗不消耗 nonce
     }
 
-    // ───────────────────────── 成員與門檻（T-4） ─────────────────────────
+    // Info: (20261215 - Luphia) ───────────────────────── 成員與門檻（T-4） ─────────────────────────
 
     function test_Owners_OnlyViaThreshold() public {
         address dave = _identity(NEW_PHONE);
@@ -326,7 +326,7 @@ contract SharedAccountTest is Base {
         shared.execute(address(shared), 0, cd, deadline, s);
     }
 
-    // ───────────────────────── 快速通道（A-5） ─────────────────────────
+    // Info: (20261215 - Luphia) ───────────────────────── 快速通道（A-5） ─────────────────────────
 
     function _fastSig(address who, bytes memory data, uint256 dl) internal view returns (CafecaSharedAccount.Sig memory) {
         return CafecaSharedAccount.Sig(who, _sig1271(_pkOf(who), shared.fastHash(address(dep), data, shared.fastNonce(), dl)));
@@ -340,7 +340,7 @@ contract SharedAccountTest is Base {
         shared.executeFast(address(dep), pause, deadline, _fastSig(carol, pause, deadline));
         assertTrue(dep.paused());
         assertEq(shared.fastNonce(), 1);
-        assertEq(shared.nonce(), 1); // 一般交易的 nonce 不受影響
+        assertEq(shared.nonce(), 1); // Info: (20261215 - Luphia) 一般交易的 nonce 不受影響
     }
 
     function test_FastPath_UnpauseStillNeedsThreshold() public {
@@ -357,7 +357,7 @@ contract SharedAccountTest is Base {
         _exec2(address(shared), 0, abi.encodeCall(CafecaSharedAccount.setFastPath, (address(dep), pause, true)));
         CafecaSharedAccount.Sig memory s = _fastSig(alice, pause, deadline);
         shared.executeFast(address(dep), pause, deadline, s);
-        vm.expectRevert(); // fastNonce 已前進
+        vm.expectRevert(); // Info: (20261215 - Luphia) fastNonce 已前進
         shared.executeFast(address(dep), pause, deadline, s);
 
         address mallory = _identity(ATTACKER);
@@ -393,10 +393,10 @@ contract SharedAccountTest is Base {
         shared.executeFast(address(dep), pause, deadline, sg);
     }
 
-    // ───────────────────────── 成員換裝置（T-1、T-5） ─────────────────────────
+    // Info: (20261215 - Luphia) ───────────────────────── 成員換裝置（T-1、T-5） ─────────────────────────
 
     function test_MemberNewDevice_StillSameMember() public {
-        // alice 新增一台裝置（新 passkey）：身分錢包地址不變，新裝置的簽章照樣有效
+        // Info: (20261215 - Luphia) alice 新增一台裝置（新 passkey）：身分錢包地址不變，新裝置的簽章照樣有效
         (bytes32 qx, bytes32 qy) = _pub(NEW_PHONE);
         PackedUserOperation memory op =
             _op(alice, address(keyring), _exec(address(keyring), 0, abi.encodeCall(keyring.addDailyKey, (qx, qy, RP))));
@@ -413,7 +413,7 @@ contract SharedAccountTest is Base {
     }
 
     function test_MemberRemovedKey_NoLongerSigns() public {
-        // alice 加入新裝置後移除舊裝置：舊 passkey 的簽章失效
+        // Info: (20261215 - Luphia) alice 加入新裝置後移除舊裝置：舊 passkey 的簽章失效
         (bytes32 qx, bytes32 qy) = _pub(NEW_PHONE);
         PackedUserOperation memory op =
             _op(alice, address(keyring), _exec(address(keyring), 0, abi.encodeCall(keyring.addDailyKey, (qx, qy, RP))));
@@ -429,10 +429,10 @@ contract SharedAccountTest is Base {
         shared.execute(payee, 1 ether, "", deadline, sg);
     }
 
-    // ───────────────────────── 其他種類的成員 ─────────────────────────
+    // Info: (20261215 - Luphia) ───────────────────────── 其他種類的成員 ─────────────────────────
 
     function test_Erc7739IdentityMember() public {
-        // 第三版身分（KeyringValidator2，ERC-7739 TypedDataSign）也能當成員
+        // Info: (20261215 - Luphia) 第三版身分（KeyringValidator2，ERC-7739 TypedDataSign）也能當成員
         Erc7739Hasher hasher = new Erc7739Hasher();
         uint64 n = vm.getNonce(address(this));
         address recovery2Addr = vm.computeCreateAddress(address(this), n + 1);
@@ -471,7 +471,7 @@ contract SharedAccountTest is Base {
     }
 
     function test_EntityAccountMember() public {
-        // 法人帳戶（MemberValidator）當成員：由法人的成員代簽
+        // Info: (20261215 - Luphia) 法人帳戶（MemberValidator）當成員：由法人的成員代簽
         MemberValidator mv = new MemberValidator(address(att), gov);
         EntityAccountFactory ef =
             new EntityAccountFactory(address(impl), address(mv), address(0), uint128(NATIVE_PER_TX), uint128(NATIVE_DAILY), 0, 0);

@@ -23,7 +23,7 @@ contract MultisigTest is Test {
 
     function _sigs(address to, uint256 value, bytes memory data, uint256[] memory keys) internal view returns (bytes[] memory out) {
         bytes32 d = MessageHashUtils.toEthSignedMessageHash(ms.txHash(to, value, data, ms.nonce()));
-        // 依位址排序
+        // Info: (20261004 - Luphia) 依位址排序
         for (uint256 i; i < keys.length; i++)
             for (uint256 j = i + 1; j < keys.length; j++)
                 if (vm.addr(keys[j]) < vm.addr(keys[i])) (keys[i], keys[j]) = (keys[j], keys[i]);
@@ -46,10 +46,10 @@ contract MultisigTest is Test {
         bytes memory accept = abi.encodeCall(IdentityRegistry.acceptGovernance, ());
         ms.execute(address(reg), 0, accept, _sigs(address(reg), 0, accept, _two(pk[0], pk[2])));
         assertEq(reg.governance(), address(ms));
-        // 部署者不能再換簽章者
+        // Info: (20261004 - Luphia) 部署者不能再換簽章者
         vm.expectRevert(IdentityRegistry.OnlyGovernance.selector);
         reg.setSigner(address(0x1234), IdentityRegistry.SignerClass.PRODUCTION);
-        // 多簽可以
+        // Info: (20261004 - Luphia) 多簽可以
         bytes memory set = abi.encodeCall(IdentityRegistry.setSigner, (address(0x1234), IdentityRegistry.SignerClass.PRODUCTION));
         ms.execute(address(reg), 0, set, _sigs(address(reg), 0, set, _two(pk[1], pk[2])));
         assertEq(uint8(reg.signerClass(address(0x1234))), 2);

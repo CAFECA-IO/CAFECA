@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 
 /**
+ * Info: (20261211 - Luphia)
  * 空狀態的靜態插圖（原創；不使用動畫）。
  * 統一構圖：淡紫圓形背景＋中央的主題物件＋左下角的小鯨魚，顏色全部取自 CSS 變數，淺色與深色模式自動切換。
  */
@@ -29,21 +30,21 @@ const C = {
   danger: "var(--danger)",
 };
 
-/** 物件的外框樣式 */
+/** Info: (20261211 - Luphia) 物件的外框樣式 */
 const card = { fill: C.surface, stroke: C.ink3, strokeWidth: 2, strokeLinejoin: "round" as const };
 const stroke = { fill: "none", stroke: C.ink3, strokeWidth: 2, strokeLinecap: "round" as const, strokeLinejoin: "round" as const };
 
 function Whale() {
   return (
     <g>
-      {/* 噴水 */}
+      {/* Info: (20261211 - Luphia) 噴水 */}
       <path d="M47 77 V71 M47 71 C45 67.5 41.5 67.5 40 70 M47 71 C49 67.5 52.5 67.5 54 70" fill="none" stroke={C.brand} strokeWidth="1.6" strokeLinecap="round" />
-      {/* 尾鰭 */}
+      {/* Info: (20261211 - Luphia) 尾鰭 */}
       <path d="M6 84 Q11 91 18 93 Q11 95 6 103 Q13 102 21 97 L21 90 Q13 85 6 84 Z" fill={C.brand} />
-      {/* 身體 */}
+      {/* Info: (20261211 - Luphia) 身體 */}
       <path d="M17 93 C18 85 28 79 41 79 C53 79 61 85 61 93 C61 100 54 105 42 105 C31 105 22 100 17 93 Z" fill={C.brand} />
       <path d="M27 100 C35 104 49 104 57 98" fill="none" stroke={C.brand3} strokeWidth="2" strokeLinecap="round" />
-      {/* 胸鰭 */}
+      {/* Info: (20261211 - Luphia) 胸鰭 */}
       <path d="M36 101 Q37 108 44 109 Q42 104 41 101 Z" fill={C.brand} />
       <circle cx="51" cy="90" r="2.3" fill={C.surface} />
       <circle cx="51.6" cy="90.4" r="1.15" fill="var(--ink)" />

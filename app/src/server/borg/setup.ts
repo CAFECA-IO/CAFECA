@@ -12,6 +12,7 @@ import { generateKey, issuerSigner, keySource, relayerAccount, saltMac, type Bor
 import { predictOwner } from "./owner";
 
 /**
+ * Info: (20261210 - Luphia)
  * 管理後台的 Borg 設定（ADR-15）：檢查、設定、產生金鑰、部署工廠、開關。
  * 只回傳公開資訊（地址、餘額、來源、是否已設定），任何金鑰的值都不離開伺服器。
  */
@@ -19,13 +20,13 @@ import { predictOwner } from "./owner";
 export type Step = {
   key: string;
   title: string;
-  ok: boolean | null; // null＝無法檢查
+  ok: boolean | null; // Info: (20261210 - Luphia) null＝無法檢查
   value?: string;
   detail?: string;
   source?: string;
-  /** 可在後台執行的操作 */
+  /** Info: (20261210 - Luphia) 可在後台執行的操作 */
   actions?: ("generate" | "rotate" | "edit" | "deploy" | "import" | "enable" | "disable")[];
-  /** 已有會員使用、不能再更換 */
+  /** Info: (20261210 - Luphia) 已有會員使用、不能再更換 */
   locked?: string;
   how: string[];
 };
@@ -187,7 +188,7 @@ export async function borgSetup() {
   };
 }
 
-// ───────────────────────── 後台操作 ─────────────────────────
+// Info: (20261210 - Luphia) ───────────────────────── 後台操作 ─────────────────────────
 
 const ownersExist = async () => Object.keys((await read()).borgOwners ?? {}).length > 0;
 
@@ -230,7 +231,7 @@ export async function adminUpdateSettings(by: string, p: Patch) {
   if (p.relayPerDay !== undefined) out.relayPerDay = int(p.relayPerDay, "每日代送上限", 1, 1000);
   if (p.credentialsPerDay !== undefined) out.credentialsPerDay = int(p.credentialsPerDay, "每日憑證上限", 1, 50);
   if ((out.rpcUrl || out.chainId) && (await ownersExist())) {
-    // 已有主人合約時換節點只允許同一條鏈
+    // Info: (20261210 - Luphia) 已有主人合約時換節點只允許同一條鏈
     const id = await (await import("viem")).createPublicClient({ transport: (await import("viem")).http(out.rpcUrl ?? d.rpcUrl.value) }).getChainId().catch(() => null);
     if (id !== (out.chainId ?? d.chainId.value)) throw new HttpError(409, "已有會員的主人合約：只能換到同一條鏈（chain id 相同）的節點");
   }
@@ -241,7 +242,7 @@ export async function adminUpdateSettings(by: string, p: Patch) {
   return out;
 }
 
-/** 只讀驗證既有工廠。與錢包部署分開，沿用 Borg 自己的 RPC、協定與會員鎖定規則。 */
+/** Info: (20261220 - Luphia) 只讀驗證既有工廠。與錢包部署分開，沿用 Borg 自己的 RPC、協定與會員鎖定規則。 */
 export async function adminImportFactory(by: string, address: unknown, expected: unknown, save: boolean) {
   const d = await borgConfigDetail();
   if (d.ownerFactory.source === "env") throw new HttpError(409, "工廠地址由環境變數設定");
@@ -272,7 +273,7 @@ export async function adminImportFactory(by: string, address: unknown, expected:
   return { factory, protocol, chainId: id };
 }
 
-/** 由代送錢包部署主人合約工廠並記錄地址 */
+/** Info: (20261210 - Luphia) 由代送錢包部署主人合約工廠並記錄地址 */
 export async function adminDeployFactory(by: string) {
   const d = await borgConfigDetail();
   if (d.ownerFactory.source === "env") throw new HttpError(409, "工廠地址由環境變數設定");
@@ -282,7 +283,7 @@ export async function adminDeployFactory(by: string) {
   const w = await borgRelayer();
   const pub = await borgPublic();
   const data = (art.bytecode + encodeAbiParameters([{ type: "address" }], [cfg.protocol]).slice(2)) as Hex;
-  // 先確認代送錢包有 nanite，避免把節點的原始錯誤丟給管理者
+  // Info: (20261210 - Luphia) 先確認代送錢包有 nanite，避免把節點的原始錯誤丟給管理者
   const bal = await pub.getBalance({ address: w.account.address }).catch((e) => {
     throw chainError(e, "部署工廠", "admin");
   });

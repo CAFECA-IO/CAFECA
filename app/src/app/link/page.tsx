@@ -18,6 +18,7 @@ const PK = "cafeca.link.pending.v2";
 type Pending = { passkey: PasskeyInfo; session: string; exp: number };
 
 /**
+ * Info: (20260927 - Luphia)
  * 新裝置連結既有身分：
  * 1. 在這台裝置註冊 passkey（此時還不知道要加入哪個身分）
  * 2. 顯示配對 QR code（pair 深連結，含新裝置公鑰）與 6 位確認碼
@@ -37,10 +38,11 @@ export default function LinkDevicePage() {
   useEffect(() => {
     try {
       const raw = localStorage.getItem(PK);
+      // Deprecated: (20261220 - Luphia) remove eslint-disable
       // eslint-disable-next-line react-hooks/set-state-in-effect
       if (raw) setPending(JSON.parse(raw));
     } catch {
-      /* ignore */
+      /* Info: (20260927 - Luphia) ignore */
     }
   }, []);
 
@@ -68,7 +70,7 @@ export default function LinkDevicePage() {
     setPending(p);
   }, []);
 
-  // 等待既有裝置確認
+  // Info: (20260927 - Luphia) 等待既有裝置確認
   useEffect(() => {
     if (!pending) return;
     let stop = false;
@@ -103,7 +105,7 @@ export default function LinkDevicePage() {
   const createKey = async () => {
     setBusy("key");
     try {
-      // 還不知道要加入哪個身分：userHandle 用隨機值；之後登入時由鏈上 KeyAdded 事件反查身分
+      // Info: (20260927 - Luphia) 還不知道要加入哪個身分：userHandle 用隨機值；之後登入時由鏈上 KeyAdded 事件反查身分
       const userId = crypto.getRandomValues(new Uint8Array(32));
       const pk = await registerPasskey(`CAFECA · ${label || "新裝置"}`, label || "新裝置", userId);
       await openSession(pk);
@@ -175,6 +177,7 @@ export default function LinkDevicePage() {
                 <li>確認兩邊顯示的確認碼相同，按「加入」</li>
               </ol>
               {qr && (
+                // Deprecated: (20261220 - Luphia) remove eslint-disable
                 // eslint-disable-next-line @next/next/no-img-element
                 <img src={qr} alt="配對 QR code" className="mx-auto rounded-xl bg-white p-2" width={260} height={260} />
               )}

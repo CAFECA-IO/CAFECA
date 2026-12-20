@@ -11,6 +11,7 @@ import { policy } from "./policy";
 import { read, update, type AccountDeletion, type Store } from "./store";
 
 /**
+ * Info: (20261208 - Luphia)
  * 帳號生命週期（服務條款第八條「久未使用的帳號」）
  *
  * - 最後使用時間：登入、或已登入時使用 App（每 6 小時最多記錄一次）；沒有紀錄時以建立身分、新增裝置、同意條款、實名送件中最晚的時間推估
@@ -40,7 +41,7 @@ export async function isClosed(account: Address | string): Promise<boolean> {
   return (await closedSet()).has(account.toLowerCase());
 }
 
-/** 記錄使用時間；預定刪除中的帳號再次使用時自動取消刪除 */
+/** Info: (20261208 - Luphia) 記錄使用時間；預定刪除中的帳號再次使用時自動取消刪除 */
 export async function touchActivity(account: Address, force = false) {
   const k = account.toLowerCase();
   const now = Date.now();
@@ -62,7 +63,7 @@ export async function touchActivity(account: Address, force = false) {
 
 type ActivitySource = "activity" | "created" | "device" | "terms" | "kyc";
 
-/** 最後使用時間與依據 */
+/** Info: (20261208 - Luphia) 最後使用時間與依據 */
 function lastActiveOf(s: Store, k: string): { at: number; source: ActivitySource } {
   const c: [number, ActivitySource][] = [
     [s.accountActivity?.[k] ?? 0, "activity"],
@@ -157,13 +158,13 @@ export async function listAccounts(p: { q?: string; status?: string; limit?: num
     .map((k) => rowOf(s, k))
     .filter((r) => (p.status && p.status !== "all" ? r.status === p.status : r.status !== "deleted"))
     .filter((r) => !q || r.id.toLowerCase().includes(q) || (r.handle ?? "").includes(q));
-  // 久未使用與預定刪除：最久沒用的在前；其他：最近使用的在前
+  // Info: (20261208 - Luphia) 久未使用與預定刪除：最久沒用的在前；其他：最近使用的在前
   rows.sort((a, b) => (p.status === "inactive" || p.status === "scheduled" ? a.lastActiveAt - b.lastActiveAt : b.lastActiveAt - a.lastActiveAt));
   const limit = Math.min(Math.max(p.limit ?? 100, 1), 500);
   return { total: rows.length, rows: rows.slice(0, limit), policy: policy().account };
 }
 
-/** 刪除前需要人工處理的關聯（法人帳戶的建立者或申請人） */
+/** Info: (20261208 - Luphia) 刪除前需要人工處理的關聯（法人帳戶的建立者或申請人） */
 function blockersOf(s: Store, k: string): string[] {
   return Object.values(s.entities ?? {})
     .filter((e) => e.creator.toLowerCase() === k || e.application?.applicant.toLowerCase() === k)
@@ -201,7 +202,7 @@ const logEvent = (s: Store, account: string, action: string, by: string, note?: 
   s.accountDeletionLog[id] = { account, action, by, at: Date.now(), note };
 };
 
-/** 預定刪除（只限久未使用的帳號）：寬限期內使用者再次使用即自動取消 */
+/** Info: (20261208 - Luphia) 預定刪除（只限久未使用的帳號）：寬限期內使用者再次使用即自動取消 */
 export async function scheduleDeletion(by: string, ids: string[], reason: string) {
   const pol = policy().account;
   const now = Date.now();
@@ -257,10 +258,11 @@ export async function cancelDeletion(by: string, id: string, note: string) {
 }
 
 /**
+ * Info: (20261208 - Luphia)
  * 刪除帳號（寬限期滿、期間沒有再使用）。confirm 必須是地址的最後 6 碼，避免誤刪。
  * 先刪除 DropHere 帳戶（失敗即中止、可重試），再停用身分並移除個人資料。
  */
-/** 終止帳號的依據：inactive＝久未使用（第八條）；request＝本人申請（第九條第 1 項）；violation＝違反條款或法令（第九條第 2 項） */
+/** Info: (20261208 - Luphia) 終止帳號的依據：inactive＝久未使用（第八條）；request＝本人申請（第九條第 1 項）；violation＝違反條款或法令（第九條第 2 項） */
 export type TerminationBasis = "inactive" | "request" | "violation";
 const BASIS_LABEL: Record<TerminationBasis, string> = { inactive: "久未使用", request: "本人申請終止", violation: "違反服務條款或法令" };
 
@@ -278,7 +280,7 @@ export async function deleteAccount(by: string, id: string, confirm: string, opt
     if (Date.now() < d.dueAt) throw new Error(`寬限期到 ${new Date(d.dueAt).toLocaleString("zh-TW")} 才結束`);
     if (lastActiveOf(s0, k).at > d.scheduledAt) throw new Error("使用者在寬限期內有使用紀錄，不能刪除");
   } else {
-    // 本人申請或違規：需要具體原因（例如申請信件的日期與確認方式、違規事實），寫入紀錄與稽核
+    // Info: (20261208 - Luphia) 本人申請或違規：需要具體原因（例如申請信件的日期與確認方式、違規事實），寫入紀錄與稽核
     const reason = (opts.reason ?? "").trim();
     if (reason.length < 4) throw new Error("請填寫終止原因（申請信件與本人確認方式，或違規事實）");
   }
@@ -296,7 +298,7 @@ export async function deleteAccount(by: string, id: string, confirm: string, opt
 
   const address = getAddress(ident.id);
   const handle = profileOf(s0, k)?.handle ?? null;
-  // 先刪除 DropHere 帳戶（金鑰、聊天室、授權）；失敗時中止，保留金鑰以便重試
+  // Info: (20261208 - Luphia) 先刪除 DropHere 帳戶（金鑰、聊天室、授權）；失敗時中止，保留金鑰以便重試
   const chat = await deleteDropHereAccount(address);
 
   const removed = await update((s) => {
@@ -306,7 +308,7 @@ export async function deleteAccount(by: string, id: string, confirm: string, opt
     i.closedAt = now;
     i.closedBy = by;
     i.closedReason = s.accountDeletions![k].reason;
-    // 所有裝置金鑰失效（標記為使用者移除：鏈上同步不會恢復）
+    // Info: (20261208 - Luphia) 所有裝置金鑰失效（標記為使用者移除：鏈上同步不會恢復）
     for (const key of Object.values(s.identityKeys?.[k] ?? {})) {
       if (key.revokedAt) continue;
       key.revokedAt = now;
@@ -314,7 +316,7 @@ export async function deleteAccount(by: string, id: string, confirm: string, opt
       n.devices++;
     }
     if (s.keyDirectory?.[k]) delete s.keyDirectory[k];
-    // 代稱：釋出對應，但保留給這個（已刪除的）帳號，避免被他人註冊冒用
+    // Info: (20261208 - Luphia) 代稱：釋出對應，但保留給這個（已刪除的）帳號，避免被他人註冊冒用
     for (const [h, a] of Object.entries(s.handles ?? {})) {
       if (a.toLowerCase() !== k) continue;
       delete s.handles[h];
@@ -332,7 +334,7 @@ export async function deleteAccount(by: string, id: string, confirm: string, opt
       delete s.dropHere![key];
       n.chatKey++;
     }
-    // 自己建立的聊天室已隨 DropHere 帳戶刪除；對方建立的聊天室屬於對方（DropHere 已移除他的授權），保留
+    // Info: (20261208 - Luphia) 自己建立的聊天室已隨 DropHere 帳戶刪除；對方建立的聊天室屬於對方（DropHere 已移除他的授權），保留
     for (const [rid, r] of Object.entries(s.dropHereRooms ?? {})) {
       if (r.owner.toLowerCase() !== k) continue;
       delete s.dropHereRooms![rid];
@@ -348,15 +350,15 @@ export async function deleteAccount(by: string, id: string, confirm: string, opt
       delete s.pairings[pid];
       n.pairings++;
     }
-    // AI Agent 的授權與通知（Agent 之後查不到這位用戶）
+    // Info: (20261209 - Luphia) AI Agent 的授權與通知（Agent 之後查不到這位用戶）
     n.agents = removeAgentData(s, k);
-    // 系統通知（小鈴鐺）
+    // Info: (20261210 - Luphia) 系統通知（小鈴鐺）
     n.notices = removeSystemNotices(s, k);
-    // 聊天邀請、聯絡人與封鎖紀錄
+    // Info: (20261211 - Luphia) 聊天邀請、聯絡人與封鎖紀錄
     n.chatInvites = removeChatData(s, k);
-    // 區塊鏈智能代理的配對請求
+    // Info: (20261211 - Luphia) 區塊鏈智能代理的配對請求
     n.borg += removePairs(s, k);
-    // Borg drone（服務條款第六條之二第 7 項）：刪除對話、停止對話與主人合約的代為操作；鏈上的主人合約與憑證無法刪除
+    // Info: (20261210 - Luphia) Borg drone（服務條款第六條之二第 7 項）：刪除對話、停止對話與主人合約的代為操作；鏈上的主人合約與憑證無法刪除
     for (const [id, m] of Object.entries(s.borgMessages ?? {}))
       if (m.account === k) {
         delete s.borgMessages![id];
@@ -383,7 +385,7 @@ export async function deleteAccount(by: string, id: string, confirm: string, opt
     return n;
   });
   (await closedSet()).add(k);
-  // 最後一封通知寄出後才刪除 Email
+  // Info: (20261208 - Luphia) 最後一封通知寄出後才刪除 Email
   const why =
     basis === "inactive"
       ? `已依服務條款第八條，因超過 ${policy().account.inactiveDays} 天未使用而刪除`
@@ -405,7 +407,7 @@ export async function deleteAccount(by: string, id: string, confirm: string, opt
 
 const origin = () => process.env.PUBLIC_ORIGIN?.split(",")[0]?.trim() || "https://cafeca.io";
 
-/** 預定刪除通知（寄到已驗證的 Email） */
+/** Info: (20261208 - Luphia) 預定刪除通知（寄到已驗證的 Email） */
 async function sendDeletionNotice(k: string) {
   const s = await read();
   const d = s.accountDeletions?.[k];

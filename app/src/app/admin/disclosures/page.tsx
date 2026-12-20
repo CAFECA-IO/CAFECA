@@ -48,7 +48,7 @@ const ST: Record<D["status"], { t: string; tone: "warn" | "ok" | "danger" | "neu
   rejected: { t: "已退件", tone: "danger" },
 };
 
-/** 資料調閱雙人覆核：第一位核准欄位，第二位（不同人）放行；每次檢視與決策都寫入稽核紀錄 */
+/** Info: (20260929 - Luphia) 資料調閱雙人覆核：第一位核准欄位，第二位（不同人）放行；每次檢視與決策都寫入稽核紀錄 */
 export default function DisclosureReviewPage() {
   const [data, setData] = useState<{ reviewer: string; disclosures: D[] } | null>(null);
   const [needLogin, setNeedLogin] = useState(false);
@@ -70,6 +70,7 @@ export default function DisclosureReviewPage() {
     }
   }, [status, toast]);
   useEffect(() => {
+    // Deprecated: (20261220 - Luphia) remove eslint-disable
     // eslint-disable-next-line react-hooks/set-state-in-effect
     load();
   }, [load]);

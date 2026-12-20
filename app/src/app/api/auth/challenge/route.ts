@@ -5,7 +5,7 @@ import { loginHash } from "@/server/login";
 import { env } from "@/server/env";
 import { handle, HttpError } from "@/server/session";
 
-/** 登入挑戰：帳戶以 passkey 對雜湊做 ERC-1271 簽章 */
+/** Info: (20260927 - Luphia) 登入挑戰：帳戶以 passkey 對雜湊做 ERC-1271 簽章 */
 export const GET = handle(async (req: Request) => {
   const address = new URL(req.url).searchParams.get("address") ?? "";
   if (!isAddress(address)) throw new HttpError(400, "地址格式錯誤");

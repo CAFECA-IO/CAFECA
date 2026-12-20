@@ -1,4 +1,5 @@
 /**
+ * Info: (20261004 - Luphia)
  * HSM（PKCS#11）檢查：npm run hsm -- status
  * 讀 .env.local 的 PKCS11_* 設定，確認每把金鑰存在、不可匯出，並各做一次簽章自我測試。
  * 建立金鑰與切換由 npm run cutover -- prepare（KEY_BACKEND_NEXT=pkcs11）處理。

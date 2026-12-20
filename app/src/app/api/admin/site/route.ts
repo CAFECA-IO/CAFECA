@@ -3,6 +3,7 @@ import { handle, HttpError } from "@/server/session";
 import { setTestnet, siteFlags } from "@/server/site";
 
 /**
+ * Info: (20261210 - Luphia)
  * 網站設定（admin）
  * GET → { testnet, updatedAt, updatedBy }
  * POST { testnet: boolean } → 開啟或關閉測試網緞帶（寫入稽核紀錄）

@@ -20,19 +20,20 @@ const LABEL: Record<LivenessAction, string> = {
   speak: "念出數字",
 };
 
-// 門檻（裝置端與後台重檢使用同一組）
-const YAW_TARGET = 0.17; // 鼻尖偏離臉頰中線的比例
-const PITCH_TARGET = 0.07; // 相對正視基準
+// Info: (20260927 - Luphia) 門檻（裝置端與後台重檢使用同一組）
+const YAW_TARGET = 0.17; // Info: (20260927 - Luphia) 鼻尖偏離臉頰中線的比例
+const PITCH_TARGET = 0.07; // Info: (20260927 - Luphia) 相對正視基準
 const NEUTRAL = 0.06;
 const BLINK_ON = 0.55;
 const BLINK_OFF = 0.3;
 const SPEAK_MS = 1400;
 const ACTION_TIMEOUT = 15_000;
 
-/** 測試網／E2E：以按鈕模擬完成動作（不載入臉部模型）。正式環境不得開啟。 */
+/** Info: (20260927 - Luphia) 測試網／E2E：以按鈕模擬完成動作（不載入臉部模型）。正式環境不得開啟。 */
 const SIMULATE = process.env.NEXT_PUBLIC_KYC_SIMULATE === "1";
 
 /**
+ * Info: (20260927 - Luphia)
  * 活體影像：後台發出 6 個隨機動作（上下左右轉頭、眨眼、念數字），
  * 偵測到依指示動作時，橢圓框線依達成比例平滑填滿綠色；全程錄影並記錄動作序列。
  */
@@ -46,7 +47,7 @@ export function FaceLiveness({ onDone }: { onDone: (r: LivenessResult | null) =>
   const [result, setResult] = useState<{ seconds: number } | null>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
   const simRef = useRef<() => void>(() => undefined);
-  // 每按一次「開始錄製」遞增，effect 只依這個值執行（避免 phase 變化時中斷相機）
+  // Info: (20260927 - Luphia) 每按一次「開始錄製」遞增，effect 只依這個值執行（避免 phase 變化時中斷相機）
   const [run, setRun] = useState(0);
   const start = () => {
     setError(null);
@@ -75,7 +76,7 @@ export function FaceLiveness({ onDone }: { onDone: (r: LivenessResult | null) =>
         v.srcObject = stream;
         await v.play().catch(() => undefined);
 
-        // 音量（念數字時判斷有在說話）
+        // Info: (20260927 - Luphia) 音量（念數字時判斷有在說話）
         let analyser: AnalyserNode | null = null;
         if (stream.getAudioTracks().length) {
           audioCtx = new AudioContext();
@@ -114,7 +115,7 @@ export function FaceLiveness({ onDone }: { onDone: (r: LivenessResult | null) =>
         const chunks: Blob[] = [];
         recorder.ondataavailable = (e) => e.data.size > 0 && chunks.push(e.data);
 
-        // 狀態機
+        // Info: (20260927 - Luphia) 狀態機
         let stage: "align" | "act" = "align";
         let i = 0;
         let neutralNeeded = false;
@@ -152,7 +153,7 @@ export function FaceLiveness({ onDone }: { onDone: (r: LivenessResult | null) =>
               const seconds = (performance.now() - t0) / 1000;
               stream?.getTracks().forEach((tr) => tr.stop());
               audioCtx?.close().catch(() => undefined);
-              // 錄影只上傳給後台驗證，不在畫面上回放
+              // Info: (20260927 - Luphia) 錄影只上傳給後台驗證，不在畫面上回放
               setResult({ seconds });
               setPhase("done");
               onDone({ video: blob, seconds, challengeId: ch.id, log });
@@ -200,7 +201,7 @@ export function FaceLiveness({ onDone }: { onDone: (r: LivenessResult | null) =>
           }
 
           if (stage === "align") {
-            // 臉在框內、大致正視 1 秒 → 記錄基準姿態，開始錄影與第一個動作
+            // Info: (20260927 - Luphia) 臉在框內、大致正視 1 秒 → 記錄基準姿態，開始錄影與第一個動作
             const centered = SIMULATE || (pose && Math.abs(pose.cx - 0.5) < 0.15 && Math.abs(pose.cy - 0.5) < 0.18 && pose.size > 0.3 && Math.abs(pose.yaw) < 0.08);
             if (centered) {
               alignSince ||= now;
@@ -267,7 +268,7 @@ export function FaceLiveness({ onDone }: { onDone: (r: LivenessResult | null) =>
 
           target = Math.min(1, target);
           peak = Math.max(peak, target);
-          // 平滑填色
+          // Info: (20260927 - Luphia) 平滑填色
           shown += (target - shown) * Math.min(1, dt / 120);
           setProgress(shown);
           if (target >= 1 && shown > 0.97) {
@@ -289,7 +290,9 @@ export function FaceLiveness({ onDone }: { onDone: (r: LivenessResult | null) =>
       stream?.getTracks().forEach((t) => t.stop());
       audioCtx?.close().catch(() => undefined);
     };
-  }, [run]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Deprecated: (20261220 - Luphia) remove eslint-disable
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [run]);
 
   const running = phase === "loading" || phase === "align" || phase === "act";
   const action = challenge?.actions[step];

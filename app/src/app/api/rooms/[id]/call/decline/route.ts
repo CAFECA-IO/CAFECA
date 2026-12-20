@@ -1,7 +1,7 @@
 import { declineCall } from "@/server/drophere";
 import { handle, requireSession } from "@/server/session";
 
-/** POST { callId?, reason?: "declined" | "busy" }：拒接來電（DropHere；所有裝置停止響鈴，撥出方收到 call-declined） */
+/** Info: (20261209 - Luphia) POST { callId?, reason?: "declined" | "busy" }：拒接來電（DropHere；所有裝置停止響鈴，撥出方收到 call-declined） */
 export const POST = handle(async (req: Request, { params }: { params: Promise<{ id: string }> }) => {
   const me = await requireSession();
   const { id } = await params;

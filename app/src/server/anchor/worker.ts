@@ -3,6 +3,7 @@ import { syncKeyDirectory } from "../passkey-auth/key-sync";
 import { processOutbox } from "./outbox";
 
 /**
+ * Info: (20261207 - Luphia)
  * 背景工作（Node.js runtime 啟動時開始）：
  * - 每分鐘處理上鏈佇列；
  * - 每分鐘同步鏈下金鑰目錄（server/passkey-auth）。

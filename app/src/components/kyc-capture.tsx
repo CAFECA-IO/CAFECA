@@ -6,7 +6,7 @@ import { DocCapture, type DocShot } from "./doc-capture";
 import { FaceLiveness, type LivenessResult } from "./face-liveness";
 import { cx } from "./ui";
 
-/** 上傳內容只有浮水印版證件、臉部影像與動作序列（規格 §14） */
+/** Info: (20260927 - Luphia) 上傳內容只有浮水印版證件、臉部影像與動作序列（規格 §14） */
 export type KycEvidence = { front: DocShot; back: DocShot; face: LivenessResult };
 
 export async function postKyc<T>(path: string, ev: KycEvidence, fields: Record<string, string> = {}): Promise<T> {
@@ -26,6 +26,7 @@ export async function postKyc<T>(path: string, ev: KycEvidence, fields: Record<s
 }
 
 /**
+ * Info: (20260927 - Luphia)
  * 實名驗證的三個步驟：身分證正面 → 反面（即時拍攝、自動偵測、浮水印）→ 6 動作活體影像。
  * 全部完成時呼叫 onChange(evidence)。
  */

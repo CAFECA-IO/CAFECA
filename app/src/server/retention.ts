@@ -7,6 +7,7 @@ import { policy } from "./policy";
 import { read, update, type KycCase } from "./store";
 
 /**
+ * Info: (20260930 - Luphia)
  * 保存期限清除（P3-B5）：只清除「不是帳戶目前依據」的案件檔案。
  * - 未通過的案件：rejectedCaseDays 後清除證件影像、臉部影片與人臉特徵
  * - 已被較新核准案件取代的案件：新案件核准後 supersededCaseDays 清除
@@ -24,7 +25,7 @@ export async function retentionTargets(now = Date.now()): Promise<Target[]> {
     const cases = rec.cases ?? [];
     const approved = cases.filter((c) => c.status === "approved").sort((a, b) => b.createdAt - a.createdAt);
     const current = approved[0];
-    // 帳號已終止且超過保存年限：清除所有案件的影像與人臉特徵
+    // Info: (20261208 - Luphia) 帳號已終止且超過保存年限：清除所有案件的影像與人臉特徵
     const closedAt = s.identities?.[account.toLowerCase()]?.closedAt;
     if (closedAt && now - closedAt > p.closedAccountYears * 365 * 86400_000) {
       for (const c of cases) if (!c.purgedAt) out.push({ account, caseId: c.id, why: "closed", age: now - closedAt });
@@ -43,7 +44,7 @@ export async function retentionTargets(now = Date.now()): Promise<Target[]> {
   return out;
 }
 
-/** 後台複核播放用的臉部影像轉檔 */
+/** Info: (20261211 - Luphia) 後台複核播放用的臉部影像轉檔 */
 export const REVIEW_VIDEO = "face.review.mp4";
 
 async function purgeCase(account: string, c: KycCase) {
@@ -53,7 +54,7 @@ async function purgeCase(account: string, c: KycCase) {
     const f = path.join(dir, c.files[k]);
     if (await fs.rm(f).then(() => true, () => false)) removed.push(k);
   }
-  // 後台播放用的轉檔（見 kyc-ml/media.ts reviewMp4）
+  // Info: (20261211 - Luphia) 後台播放用的轉檔（見 kyc-ml/media.ts reviewMp4）
   await fs.rm(path.join(dir, REVIEW_VIDEO)).catch(() => undefined);
   const cj = path.join(dir, "case.json");
   const raw = await fs.readFile(cj, "utf8").catch(() => null);

@@ -1,6 +1,7 @@
 import { hashTypedData, type Address, type Hex } from "viem";
 
 /**
+ * Info: (20260929 - Luphia)
  * KYC Credential（規格 §16.3）：可驗證的實名 claims。
  *
  * 由 KYC 簽章者（與 IdentityRegistry v2 的 attestation 同一把）以 EIP-712 簽署，綁定：
@@ -13,9 +14,9 @@ import { hashTypedData, type Address, type Hex } from "viem";
  * 不上鏈、不經過 CAFECA 伺服器，網站以公開 RPC 就能完成。
  */
 
-/** 需要 KYC Credential 才能提供的 claims */
+/** Info: (20260929 - Luphia) 需要 KYC Credential 才能提供的 claims */
 export const CREDENTIAL_CLAIMS = ["legal_name", "doc_type", "nationality", "pairwise_id", "entity_ubn", "entity_name"] as const;
-/** 自然人才有的 claims；法人帳戶（以公司身分登入）只提供 entity_ubn、entity_name */
+/** Info: (20260929 - Luphia) 自然人才有的 claims；法人帳戶（以公司身分登入）只提供 entity_ubn、entity_name */
 export const PERSON_CLAIMS = ["legal_name", "doc_type", "nationality", "pairwise_id"] as const;
 export const ENTITY_CLAIMS = ["entity_ubn", "entity_name"] as const;
 export type CredentialClaim = (typeof CREDENTIAL_CLAIMS)[number];
@@ -28,18 +29,18 @@ export type KycCredentialMessage = {
   account: Address;
   audience: string;
   nonce: string;
-  attestationNonce: string; // uint64，十進位字串
+  attestationNonce: string; // Info: (20260929 - Luphia) uint64，十進位字串
   issuedAt: number;
   expiresAt: number;
-  /** 未提供的欄位為空字串；是否提供以 disclosed 為準 */
+  /** Info: (20260929 - Luphia) 未提供的欄位為空字串；是否提供以 disclosed 為準 */
   legalName: string;
   docType: string;
   nationality: string;
-  pairwiseId: Hex; // 未提供時為 0x00…00
-  /** 法人（以公司身分登入時）：統一編號與登記名稱 */
+  pairwiseId: Hex; // Info: (20260929 - Luphia) 未提供時為 0x00…00
+  /** Info: (20260929 - Luphia) 法人（以公司身分登入時）：統一編號與登記名稱 */
   entityUbn: string;
   entityName: string;
-  /** 這份 credential 揭露的 claims，逗號分隔並排序 */
+  /** Info: (20260929 - Luphia) 這份 credential 揭露的 claims，逗號分隔並排序 */
   disclosed: string;
 };
 
@@ -65,7 +66,7 @@ export const KYC_CREDENTIAL_TYPES = {
   ],
 } as const;
 
-/** EIP-712 domain：綁定鏈與 IdentityRegistry v2 */
+/** Info: (20260929 - Luphia) EIP-712 domain：綁定鏈與 IdentityRegistry v2 */
 export function kycCredentialDomain(chainId: number, identityRegistry: Address) {
   return { name: "CAFECA KYC Credential", version: "1", chainId, verifyingContract: identityRegistry } as const;
 }

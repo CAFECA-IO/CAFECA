@@ -17,7 +17,7 @@ export async function adminCall<T>(url: string, body?: unknown): Promise<T> {
 
 export type StaffView = { id: string; name: string; who: string; roles: string[] };
 
-/** 以管理後台人員的 Passkey 登入（WebAuthn assertion 交給伺服器驗證） */
+/** Info: (20260929 - Luphia) 以管理後台人員的 Passkey 登入（WebAuthn assertion 交給伺服器驗證） */
 export async function staffPasskeyLogin(): Promise<StaffView> {
   const { challenge } = await adminCall<{ challenge: string }>("/api/admin/session", { action: "challenge" });
   const cred = (await navigator.credentials.get({
@@ -35,13 +35,13 @@ export async function staffPasskeyLogin(): Promise<StaffView> {
   return staff;
 }
 
-/** 在這台裝置建立管理後台專用的 Passkey（與錢包的 Passkey 分開） */
+/** Info: (20260929 - Luphia) 在這台裝置建立管理後台專用的 Passkey（與錢包的 Passkey 分開） */
 export async function newStaffPasskey(name: string) {
   const p = await registerPasskey(`CAFECA 管理後台 · ${name}`, navigator.platform || "Passkey");
   return { credentialId: p.credentialId, qx: p.qx, qy: p.qy, label: p.label };
 }
 
-/** 管理後台登入：每位人員以自己的 Passkey 登入；尚無管理者時以 KYC_REVIEW_TOKEN 建立第一位管理者 */
+/** Info: (20260929 - Luphia) 管理後台登入：每位人員以自己的 Passkey 登入；尚無管理者時以 KYC_REVIEW_TOKEN 建立第一位管理者 */
 export function AdminLogin({ title, onDone }: { title: string; onDone: () => void }) {
   const [bootstrap, setBootstrap] = useState<boolean | null>(null);
   const [token, setToken] = useState("");
@@ -59,7 +59,7 @@ export function AdminLogin({ title, onDone }: { title: string; onDone: () => voi
     setBusy(true);
     try {
       await fn();
-      // 通知管理後台外框（側邊選單）重新讀取登入的人員
+      // Info: (20261208 - Luphia) 通知管理後台外框（側邊選單）重新讀取登入的人員
       window.dispatchEvent(new Event(ADMIN_SESSION_EVENT));
       onDone();
     } catch (e) {

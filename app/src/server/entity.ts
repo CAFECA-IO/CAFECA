@@ -13,6 +13,7 @@ import { HttpError } from "./session";
 import { read, update, type EntityRecord, type GcisCompany } from "./store";
 
 /**
+ * Info: (20260929 - Luphia)
  * 法人帳戶驗證（規格 §16.4、issue #1）
  *
  * 1. 經濟部商工登記公示資料（data.gcis.nat.gov.tw）依統編查詢，只接受「核准設立」。
@@ -26,7 +27,7 @@ import { read, update, type EntityRecord, type GcisCompany } from "./store";
 
 export const REASON_ENTITY_DISSOLVED = 3;
 export const REASON_REPRESENTATIVE_CHANGED = 4;
-/** 經濟部商工登記公示資料：公司登記基本資料（可用 GCIS_COMPANY_URL 覆寫，測試用） */
+/** Info: (20260929 - Luphia) 經濟部商工登記公示資料：公司登記基本資料（可用 GCIS_COMPANY_URL 覆寫，測試用） */
 const GCIS_COMPANY = process.env.GCIS_COMPANY_URL ?? "https://data.gcis.nat.gov.tw/od/data/api/5F64D864-61CB-4D0D-8AD9-492047CC1EA6";
 const ACTIVE_STATUS = "核准設立";
 
@@ -36,7 +37,7 @@ export enum Role {
   ADMIN = 2,
 }
 
-/** 統一編號檢查碼（財政部 2023 年起：加權和可被 5 整除；第 7 碼為 7 時另一種算法也可） */
+/** Info: (20260929 - Luphia) 統一編號檢查碼（財政部 2023 年起：加權和可被 5 整除；第 7 碼為 7 時另一種算法也可） */
 export function validUbn(ubn: string): boolean {
   if (!/^\d{8}$/.test(ubn)) return false;
   const w = [1, 2, 1, 2, 1, 2, 4, 1];
@@ -47,7 +48,7 @@ export function validUbn(ubn: string): boolean {
   return sum % 5 === 0 || (ubn[6] === "7" && (sum + 1) % 5 === 0);
 }
 
-/** 姓名比對：去掉空白、全形轉半形 */
+/** Info: (20260929 - Luphia) 姓名比對：去掉空白、全形轉半形 */
 export function normName(s: string): string {
   return s
     .normalize("NFKC")
@@ -97,7 +98,7 @@ export async function isEntity(entity: Address): Promise<boolean> {
 
 const keyOf = (a: string) => a.toLowerCase();
 
-/** 登記由錢包建立的法人帳戶（鏈上確認是法人帳戶、而且呼叫者是成員） */
+/** Info: (20260929 - Luphia) 登記由錢包建立的法人帳戶（鏈上確認是法人帳戶、而且呼叫者是成員） */
 export async function registerEntity(me: Address, entity: Address, displayName?: string) {
   if (!hasEntity()) throw new HttpError(503, "法人帳戶合約尚未部署");
   if (!(await isEntity(entity))) throw new HttpError(400, "這個地址不是法人帳戶");
@@ -112,7 +113,7 @@ export async function registerEntity(me: Address, entity: Address, displayName?:
   });
 }
 
-/** 我所屬的法人帳戶（伺服器已登記的法人中，鏈上仍是成員者） */
+/** Info: (20260929 - Luphia) 我所屬的法人帳戶（伺服器已登記的法人中，鏈上仍是成員者） */
 export async function myEntities(me: Address) {
   const s = await read();
   const recs = Object.values(s.entities ?? {});
@@ -146,12 +147,12 @@ export function publicEntity(r: EntityRecord) {
   };
 }
 
-/** 法人證明的 claimsRoot（核准時的商工登記資料；鏈重置後重新簽發也用它） */
+/** Info: (20261214 - Luphia) 法人證明的 claimsRoot（核准時的商工登記資料；鏈重置後重新簽發也用它） */
 export function entityClaimsRootOf(c: GcisCompany): `0x${string}` {
   return keccak256(toHex(`ubn:${c.ubn}|name:${c.name}|responsible:${c.responsible}|change:${c.changeDate}`));
 }
 
-/** 申請前的共同檢查：管理者、已登記、沒有審核中的申請、統編沒有綁定其他法人帳戶 */
+/** Info: (20260929 - Luphia) 申請前的共同檢查：管理者、已登記、沒有審核中的申請、統編沒有綁定其他法人帳戶 */
 async function precheck(me: Address, entity: Address, ubn?: string) {
   if ((await roleOf(me, entity)) !== Role.ADMIN) throw new HttpError(403, "只有法人帳戶的管理者可以申請驗證");
   const s0 = await read();
@@ -166,6 +167,7 @@ async function precheck(me: Address, entity: Address, ubn?: string) {
 }
 
 /**
+ * Info: (20260929 - Luphia)
  * 工商憑證綁定（P1.5）
  * 1. 伺服器產生一次性挑戰：法人帳戶地址、鏈、隨機碼、到期時間
  * 2. 使用者以 HiPKI 跨平台網頁元件，用工商憑證 IC 卡簽署（PKCS#7）
@@ -244,7 +246,7 @@ export async function applyEntityByCert(me: Address, p: { id: string; signature:
   return publicEntity((await read()).entities![keyOf(entity)]);
 }
 
-/** 申請驗證 */
+/** Info: (20260929 - Luphia) 申請驗證 */
 export async function applyEntity(me: Address, entity: Address, ubn: string, letter?: File | null) {
   if (!hasEntity()) throw new HttpError(503, "法人帳戶合約尚未部署");
   if (!validUbn(ubn)) throw new HttpError(400, "統一編號格式或檢查碼錯誤");
@@ -303,12 +305,12 @@ export function entityDir(entity: string, id: string) {
   return path.join(/*turbopackIgnore: true*/ process.cwd(), "data", "entity", entity.toLowerCase(), id);
 }
 
-/** 核准後簽發法人證明（自動通過與人工核准共用） */
+/** Info: (20260929 - Luphia) 核准後簽發法人證明（自動通過與人工核准共用） */
 export async function finalizeEntity(entity: Address, reviewer?: string) {
   const rec = (await read()).entities?.[keyOf(entity)];
   const a = rec?.application;
   if (!rec || !a || a.status !== "approved" || !a.gcis || a.result?.txHash) return;
-  // 核准時再確認一次：統編沒有被搶先綁到別的帳戶
+  // Info: (20260929 - Luphia) 核准時再確認一次：統編沒有被搶先綁到別的帳戶
   const bound = Object.values((await read()).entities ?? {}).find((r) => r.verified?.ubn === a.ubn && keyOf(r.entity) !== keyOf(entity));
   if (bound) {
     await update((s) => {
@@ -342,6 +344,7 @@ export async function finalizeEntity(entity: Address, reviewer?: string) {
 }
 
 /**
+ * Info: (20260929 - Luphia)
  * 每日監控：重新查詢商工登記。
  * - 公司狀況不再是「核准設立」→ 撤銷（原因碼 3）
  * - 代表人或最後核准變更日期改變 → 暫停（原因碼 4），需要重新驗證
@@ -385,7 +388,7 @@ export async function monitorEntities(opts: { force?: boolean } = {}) {
     await update((x) => {
       const e = x.entities![keyOf(r.entity)];
       e.monitor = { lastCheck: Date.now(), status: action === "revoke" ? "revoked" : action === "suspend" || st.status === IdentityStatus.SUSPENDED ? "suspended" : "ok", detail, ...(tx ? { tx } : {}) };
-      // 統編綁定（verified）保留，避免別人趁暫停期間綁走；同一個法人帳戶可以用新的登記資料重新申請
+      // Info: (20260929 - Luphia) 統編綁定（verified）保留，避免別人趁暫停期間綁走；同一個法人帳戶可以用新的登記資料重新申請
     });
     out.push({ entity: r.entity, action, detail, tx });
   }

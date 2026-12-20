@@ -13,7 +13,7 @@ function key() {
 const CLOSED_MESSAGE = "這個帳號已因長期未使用而刪除。如需繼續使用，請以新的 Passkey 建立數位身分。";
 
 export async function createSession(address: Address) {
-  // 以動態載入避免循環相依（accounts → drophere → session）
+  // Info: (20261208 - Luphia) 以動態載入避免循環相依（accounts → drophere → session）
   const accounts = await import("./accounts");
   if (await accounts.isClosed(address)) throw new HttpError(403, CLOSED_MESSAGE);
   await accounts.touchActivity(address, true);
@@ -59,7 +59,7 @@ export class HttpError extends Error {
   }
 }
 
-/** Route Handler 的共用錯誤處理 */
+/** Info: (20260927 - Luphia) Route Handler 的共用錯誤處理 */
 export function handle<A extends unknown[]>(fn: (...args: A) => Promise<Response>) {
   return async (...args: A): Promise<Response> => {
     try {

@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 
 /**
+ * Info: (20261211 - Luphia)
  * 測試用沙盒：在暫存資料夾建立獨立的 data/store.json，避免動到開發資料。
  * 必須在 import 任何 server 模組「之前」呼叫（store 在載入時決定檔案路徑），之後以動態 import 載入要測的模組。
  * 條款內容（content/）以符號連結沿用專案的檔案。
@@ -18,5 +19,5 @@ export function sandbox(env: Record<string, string> = {}) {
   return dir;
 }
 
-/** 隨機身分地址（測試用） */
+/** Info: (20261211 - Luphia) 隨機身分地址（測試用） */
 export const addr = (n: number) => `0x${n.toString(16).padStart(40, "0")}` as `0x${string}`;

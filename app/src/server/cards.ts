@@ -7,6 +7,7 @@ import { keyringFor } from "./keyring-gen";
 import { read, update, type CardOrder } from "./store";
 
 /**
+ * Info: (20260927 - Luphia)
  * 訂單在卡片「實際綁定上鏈」後才算用掉：發卡方簽了證明但綁定失敗時可以重試。
  * 每次查詢時把已綁定的訂單標記為 used，回傳此帳戶的所有訂單。
  */

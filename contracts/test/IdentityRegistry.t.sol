@@ -65,7 +65,7 @@ contract IdentityRegistryTest is Test {
         assertEq(reg.productionLevelOf(user), 0);
     }
 
-    /// v1 的漏洞：撤銷後重送舊的 L2 簽章就能恢復。v2 必須拒絕
+    /// Info: (20260929 - Luphia) v1 的漏洞：撤銷後重送舊的 L2 簽章就能恢復。v2 必須拒絕
     function test_replayAfterRevokeRejected() public {
         (bytes memory oldSig, uint64 n, uint48 exp) = _attest(prodPk, 0, 2);
         reg.revoke(user, reg.REASON_EVIDENCE_INVALID(), 2, _statusSig(prodPk, user, IdentityRegistry.Status.REVOKED, 2, 2));
@@ -82,7 +82,7 @@ contract IdentityRegistryTest is Test {
         vm.prank(gov);
         reg.revoke(user, 3, 2, "");
         assertEq(reg.levelOf(user), 0);
-        // 非治理不能不帶簽章撤銷
+        // Info: (20260929 - Luphia) 非治理不能不帶簽章撤銷
         _attest(prodPk, 1, 2);
         vm.expectRevert(IdentityRegistry.OnlyGovernance.selector);
         reg.revoke(user, 3, 4, "");
@@ -94,7 +94,7 @@ contract IdentityRegistryTest is Test {
         emit Suspended(user, 5, vm.addr(protoPk), 2);
         reg.suspend(user, 5, 2, _statusSig(protoPk, user, IdentityRegistry.Status.SUSPENDED, 5, 2));
         assertEq(reg.levelOf(user), 0);
-        _attest(protoPk, 0, 2); // 重新驗證通過
+        _attest(protoPk, 0, 2); // Info: (20260929 - Luphia) 重新驗證通過
         assertEq(reg.levelOf(user), 2);
         (,,,,,,, uint64 n,,,) = reg.statusOf(user);
         assertEq(n, 3);
@@ -103,7 +103,7 @@ contract IdentityRegistryTest is Test {
     function test_statusSigCannotBeReplayedOrRetargeted() public {
         _attest(prodPk, 0, 2);
         bytes memory sig = _statusSig(prodPk, user, IdentityRegistry.Status.SUSPENDED, 5, 2);
-        // 暫停簽章不能拿去撤銷
+        // Info: (20260929 - Luphia) 暫停簽章不能拿去撤銷
         vm.expectRevert(IdentityRegistry.InvalidSigner.selector);
         reg.revoke(user, 5, 2, sig);
         reg.suspend(user, 5, 2, sig);

@@ -1,4 +1,5 @@
 /**
+ * Info: (20260929 - Luphia)
  * 正式模式上線閘門（npm run gate）：讀 .env.local（再疊上目前的環境變數），列出正式模式不允許的設定。
  * CAFECA_MODE=production 時伺服器啟動也會做同樣的檢查（src/instrumentation.ts），不通過就拒絕啟動。
  */

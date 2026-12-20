@@ -4,11 +4,12 @@ import * as ort from "onnxruntime-node";
 import sharp from "sharp";
 
 /**
+ * Info: (20260929 - Luphia)
  * KYC 後台模型執行環境（規格 §14.6）：全部在本機以 onnxruntime-node 推論，影像不送往任何第三方。
  * 模型由 npm run fetch-models 下載到 models/kyc（可用 KYC_MODEL_DIR 覆寫）。
  */
 export const MODEL_DIR = process.env.KYC_MODEL_DIR ?? path.join(/*turbopackIgnore: true*/ process.cwd(), "models", "kyc");
-/** 模型檔的絕對路徑（執行期才決定，不讓建置工具追蹤整個專案） */
+/** Info: (20260929 - Luphia) 模型檔的絕對路徑（執行期才決定，不讓建置工具追蹤整個專案） */
 export const modelPath = (f: string) => path.join(/*turbopackIgnore: true*/ MODEL_DIR, f);
 
 export const MODEL_FILES = {
@@ -37,7 +38,7 @@ export function session(file: string): Promise<ort.InferenceSession> {
 
 export { ort };
 
-/** RGB 影像（每像素 3 bytes） */
+/** Info: (20260929 - Luphia) RGB 影像（每像素 3 bytes） */
 export type Rgb = { data: Uint8Array; width: number; height: number };
 
 export async function decodeImage(input: Buffer | string, maxSide = 1600): Promise<Rgb> {
@@ -50,7 +51,7 @@ export async function decodeImage(input: Buffer | string, maxSide = 1600): Promi
   return { data: new Uint8Array(data.buffer, data.byteOffset, data.length), width: info.width, height: info.height };
 }
 
-/** 雙線性取樣 */
+/** Info: (20260929 - Luphia) 雙線性取樣 */
 export function sample(img: Rgb, x: number, y: number, c: number): number {
   const x0 = Math.max(0, Math.min(img.width - 1, Math.floor(x)));
   const y0 = Math.max(0, Math.min(img.height - 1, Math.floor(y)));
@@ -62,7 +63,7 @@ export function sample(img: Rgb, x: number, y: number, c: number): number {
   return p(x0, y0) * (1 - fx) * (1 - fy) + p(x1, y0) * fx * (1 - fy) + p(x0, y1) * (1 - fx) * fy + p(x1, y1) * fx * fy;
 }
 
-/** 仿射取樣：dst(u,v) = src(a*u + b*v + c, d*u + e*v + f) */
+/** Info: (20260929 - Luphia) 仿射取樣：dst(u,v) = src(a*u + b*v + c, d*u + e*v + f) */
 export function warp(img: Rgb, w: number, h: number, m: [number, number, number, number, number, number]): Rgb {
   const out = new Uint8Array(w * h * 3);
   const [a, b, c, d, e, f] = m;

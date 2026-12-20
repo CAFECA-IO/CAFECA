@@ -6,6 +6,7 @@ import { Button, Notice } from "./ui";
 type Detector = { detect: (src: CanvasImageSource) => Promise<{ rawValue: string }[]> };
 
 /**
+ * Info: (20260927 - Luphia)
  * 相機掃描 QR code：優先用瀏覽器內建的 BarcodeDetector（Chrome／Android），
  * 其他瀏覽器（Safari 等）改用 jsQR 逐格解碼。
  */

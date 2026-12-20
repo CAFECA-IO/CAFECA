@@ -1,4 +1,5 @@
 /**
+ * Info: (20260927 - Luphia)
  * Sign in with CAFECA 範例網站（第三方）：npm run demo:signin → http://localhost:10003
  *
  * 模擬一個和 CAFECA 毫無關係、也沒有向 CAFECA 註冊的網站：
@@ -19,7 +20,7 @@ const WALLET = process.env.CAFECA_WALLET ?? "http://localhost:10002";
 const cafeca = createCafecaVerifier({ wallet: WALLET, rpcUrl: process.env.RPC_URL });
 
 type Nonce = { sid: string; exp: number; used: boolean; result?: VerifiedSignIn; response?: SignInResponse; error?: string };
-/** 範例商店收款地址（任意地址即可） */
+/** Info: (20260927 - Luphia) 範例商店收款地址（任意地址即可） */
 const SHOP: Address = "0x000000000000000000000000000000000000cafe";
 const nonces = new Map<string, Nonce>();
 const sessions = new Map<string, VerifiedSignIn>();
@@ -46,12 +47,12 @@ function json(res: ServerResponse, code: number, v: unknown, extra: Record<strin
   res.end(JSON.stringify(v));
 }
 
-/** 驗證並作廢 nonce；一個 nonce 只能成功使用一次 */
+/** Info: (20260927 - Luphia) 驗證並作廢 nonce；一個 nonce 只能成功使用一次 */
 async function consume(response: SignInResponse): Promise<{ n: Nonce; user: VerifiedSignIn }> {
   const nonce = response?.message?.nonce;
   const n = nonce ? nonces.get(nonce) : undefined;
   if (!n || n.used || n.exp < Date.now() / 1000) throw new Error("nonce 無效或已使用");
-  n.used = true; // 先作廢再驗證：同一個 nonce 不能重試
+  n.used = true; // Info: (20260927 - Luphia) 先作廢再驗證：同一個 nonce 不能重試
   const user = await cafeca.verify(response, { domain: ORIGIN, nonce: nonce! });
   return { n, user };
 }
@@ -59,7 +60,7 @@ async function consume(response: SignInResponse): Promise<{ n: Nonce; user: Veri
 const server = createServer(async (req, res) => {
   const url = new URL(req.url ?? "/", ORIGIN);
   try {
-    // 網站自我介紹（錢包顯示名稱與圖示用，需開放 CORS）
+    // Info: (20260927 - Luphia) 網站自我介紹（錢包顯示名稱與圖示用，需開放 CORS）
     if (url.pathname === "/.well-known/cafeca-site.json") {
       return json(res, 200, { name: "咖啡豆小舖（範例）", icon: "/icon.svg" }, { "access-control-allow-origin": "*" });
     }
@@ -76,7 +77,7 @@ const server = createServer(async (req, res) => {
       return json(res, 200, { nonce });
     }
 
-    // 彈出視窗／整頁導向：前端把錢包的回應交給後端
+    // Info: (20260927 - Luphia) 彈出視窗／整頁導向：前端把錢包的回應交給後端
     if (url.pathname === "/api/login" && req.method === "POST") {
       const response = JSON.parse(await body(req)) as SignInResponse;
       const { n, user } = await consume(response);
@@ -85,7 +86,7 @@ const server = createServer(async (req, res) => {
       return json(res, 200, user);
     }
 
-    // 跨裝置 QR：錢包（使用者的手機）以 no-cors POST 直接送到這裡，沒有 cookie
+    // Info: (20260927 - Luphia) 跨裝置 QR：錢包（使用者的手機）以 no-cors POST 直接送到這裡，沒有 cookie
     if (url.pathname === "/api/cafeca/callback" && req.method === "POST") {
       const raw = JSON.parse(await body(req)) as SignInResponse & { error?: string; nonce?: string };
       if (raw.error) {
@@ -95,11 +96,11 @@ const server = createServer(async (req, res) => {
       }
       const { n, user } = await consume(raw);
       n.result = user;
-      n.response = raw; // 電腦頁面需要原始回應才能啟用簽章通道（通道金鑰在電腦的瀏覽器裡）
+      n.response = raw; // Info: (20260927 - Luphia) 電腦頁面需要原始回應才能啟用簽章通道（通道金鑰在電腦的瀏覽器裡）
       return json(res, 200, { ok: true });
     }
 
-    // 原本的電腦頁面輪詢：nonce 屬於這個瀏覽器才會把登入結果綁到它的 session
+    // Info: (20260927 - Luphia) 原本的電腦頁面輪詢：nonce 屬於這個瀏覽器才會把登入結果綁到它的 session
     if (url.pathname === "/api/poll") {
       const n = nonces.get(url.searchParams.get("nonce") ?? "");
       if (!n || n.sid !== sid) return json(res, 404, { error: "unknown" });
@@ -115,7 +116,7 @@ const server = createServer(async (req, res) => {
       return res.end(svg);
     }
 
-    // 簽章通道回傳的簽章：後端以 ERC-1271 驗證，而且只接受目前登入的帳戶
+    // Info: (20260927 - Luphia) 簽章通道回傳的簽章：後端以 ERC-1271 驗證，而且只接受目前登入的帳戶
     if (url.pathname === "/api/verify-sig" && req.method === "POST") {
       const me = sessions.get(sid);
       if (!me) throw new Error("尚未登入");
@@ -144,7 +145,7 @@ const server = createServer(async (req, res) => {
 });
 
 function page(chainId: number) {
-  return /* html */ `<!doctype html>
+  return /* Info: (20260927 - Luphia) html */ `<!doctype html>
 <html lang="zh-Hant"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>咖啡豆小舖（Sign in with CAFECA 範例）</title>
 <style>

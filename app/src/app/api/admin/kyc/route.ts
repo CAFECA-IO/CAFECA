@@ -5,7 +5,7 @@ import { audit, requireReviewer } from "@/server/kyc-review";
 import { handle, HttpError } from "@/server/session";
 import { read, type KycCase } from "@/server/store";
 
-/** GET：待複核（或指定狀態）的案件；POST：核准或退件 */
+/** Info: (20260929 - Luphia) GET：待複核（或指定狀態）的案件；POST：核准或退件 */
 export const GET = handle(async (req: Request) => {
   const who = await requireReviewer("kyc");
   const status = new URL(req.url).searchParams.get("status") ?? "review";
@@ -19,6 +19,7 @@ export const GET = handle(async (req: Request) => {
 });
 
 /**
+ * Info: (20261020 - Luphia)
  * POST { account, caseId, decision: "approved"|"rejected", note?, fields? }
  *   開戶案件核准時一併確認欄位（姓名、出生日期、統一編號…）；OCR 沒擷取到的必須由複核人員對照證件輸入
  * POST { action: "correct", account, caseId, fields, note } → 更正已核准案件的欄位（必填原因）

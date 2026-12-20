@@ -150,7 +150,7 @@ export function AddrLink({ address }: { address: Address | string }) {
   );
 }
 
-// ───────────────────────── Toast ─────────────────────────
+// Info: (20260927 - Luphia) ───────────────────────── Toast ─────────────────────────
 
 type Toast = { id: number; text: ReactNode; tone: "ok" | "danger" | "neutral" };
 const ToastCtx = createContext<(text: ReactNode, tone?: Toast["tone"]) => void>(() => {});
@@ -194,10 +194,10 @@ export function errMsg(e: unknown): string {
   return m;
 }
 
-/** 隱藏金額時顯示的遮罩 */
+/** Info: (20260927 - Luphia) 隱藏金額時顯示的遮罩 */
 export const HIDDEN_AMOUNT = "••••••";
 
-/** 顯示／隱藏餘額的眼睛按鈕 */
+/** Info: (20260927 - Luphia) 顯示／隱藏餘額的眼睛按鈕 */
 export function EyeToggle({ shown, onToggle, className }: { shown: boolean; onToggle: () => void; className?: string }) {
   return (
     <button
@@ -216,7 +216,7 @@ export function EyeToggle({ shown, onToggle, className }: { shown: boolean; onTo
   );
 }
 
-/** 左右滑動的開關（取代原生 checkbox）；role="switch" 供讀屏與測試使用 */
+/** Info: (20260929 - Luphia) 左右滑動的開關（取代原生 checkbox）；role="switch" 供讀屏與測試使用 */
 export function Switch({
   checked,
   onChange,

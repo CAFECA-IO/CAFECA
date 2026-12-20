@@ -12,11 +12,12 @@ import { Badge, cx } from "@/components/ui";
 const ROLE_LABEL: Record<string, string> = { admin: "管理者", kyc: "KYC 複核", disclosure: "資料調閱", limits: "額度", audit: "稽核" };
 
 /**
+ * Info: (20261208 - Luphia)
  * 管理後台外框：桌面版左側選單、手機版上方橫向選單，依角色顯示功能。
  * 未登入時直接顯示頁面（各頁自己的 Passkey 登入畫面）。
  */
 export default function AdminLayout({ children }: { children: ReactNode }) {
-  // 所有後台頁面：確認用 useConfirm()（ConfirmProvider 在根版面的 Providers，會員端共用），操作結果與錯誤用 useToast()
+  // Info: (20261211 - Luphia) 所有後台頁面：確認用 useConfirm()（ConfirmProvider 在根版面的 Providers，會員端共用），操作結果與錯誤用 useToast()
   return (
     <ToastProvider>
       <AdminShell>{children}</AdminShell>
@@ -49,14 +50,14 @@ function AdminShell({ children }: { children: ReactNode }) {
   const logout = async () => {
     await adminCall("/api/admin/session", { action: "logout" });
     setMe(null);
-    // 回到總覽：各頁重新掛載時會顯示登入畫面
+    // Info: (20261208 - Luphia) 回到總覽：各頁重新掛載時會顯示登入畫面
     router.replace("/admin");
     router.refresh();
   };
 
   return (
     <div className="min-h-dvh bg-bg md:flex">
-      {/* 桌面：左側選單 */}
+      {/* Info: (20261208 - Luphia) 桌面：左側選單 */}
       <aside className="sticky top-0 hidden h-dvh w-60 shrink-0 flex-col border-r border-line bg-surface md:flex">
         <Link href="/admin" className="flex items-center gap-2 px-5 py-5">
           <CafecaTile className="size-8" />
@@ -90,7 +91,7 @@ function AdminShell({ children }: { children: ReactNode }) {
         </div>
       </aside>
 
-      {/* 手機：上方列＋橫向選單 */}
+      {/* Info: (20261208 - Luphia) 手機：上方列＋橫向選單 */}
       <div className="sticky top-0 z-30 border-b border-line bg-surface/90 backdrop-blur md:hidden">
         <div className="flex items-center justify-between px-4 py-2.5">
           <Link href="/admin" className="flex items-center gap-2">

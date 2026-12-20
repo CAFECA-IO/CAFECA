@@ -1,15 +1,15 @@
-# dependencies / build
+# Info: (20260927 - Luphia) dependencies / build
 node_modules/
 .next/
 out/
 *.tsbuildinfo
 
-# secrets & local data
+# Info: (20260927 - Luphia) secrets & local data
 .env
 .env*.local
 app/data/
 
-# foundry
+# Info: (20260927 - Luphia) foundry
 contracts/out/
 contracts/cache/
 contracts/broadcast/
@@ -17,29 +17,29 @@ contracts/lib/
 
 .DS_Store
 
-# logs & coverage
+# Info: (20260927 - Luphia) logs & coverage
 *.log
 coverage/
 contracts/coverage/
 lcov.info
 
-# editors / OS
+# Info: (20260927 - Luphia) editors / OS
 .vscode/
 .idea/
 *.swp
 Thumbs.db
 
-# 暫存與同步檔（Claude 同步用的壓縮檔、輸出資料夾）
+# Info: (20260927 - Luphia) 暫存與同步檔（Claude 同步用的壓縮檔、輸出資料夾）
 *.tar.gz
 Claude outputs/
 
-# 私鑰與憑證
+# Info: (20260927 - Luphia) 私鑰與憑證
 *.pem
 *.key
 
-# 部署結果（合約地址）不進 git：每個環境各自部署（deployments/<network>.<env>.json），執行時以 CAFECA_DEPLOYMENT 提供
+# Info: (20261220 - Luphia) 部署結果不進 Git。啟動時優先使用後台合約設定。
 app/deployments/*.json
 !app/deployments/networks.json
 
-# MediaPipe wasm 與臉部模型（npm install 時由 scripts/fetch-models.mjs 下載）
+# Info: (20260927 - Luphia) MediaPipe wasm 與臉部模型（npm install 時由 scripts/fetch-models.mjs 下載）
 app/public/mediapipe/

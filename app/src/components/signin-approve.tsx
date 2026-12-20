@@ -52,6 +52,7 @@ const NO_AVAIL: Available = { active: false, legal_name: null, doc_type: null, n
 const NATION: Record<string, string> = { TW: "中華民國（臺灣）" };
 
 /**
+ * Info: (20260927 - Luphia)
  * 網站自己宣告的名稱與圖示：https://<domain>/.well-known/cafeca-site.json（需開放 CORS）。
  * 由網站自己宣告、CAFECA 不背書，畫面上永遠以網域為主、名稱為輔。
  */
@@ -69,9 +70,9 @@ function useSiteMeta(domain: string): SiteMeta | null {
         if (typeof j.icon === "string") {
           try {
             const u = new URL(j.icon, domain);
-            if (u.origin === domain) icon = u.href; // 圖示只接受網站自己網域上的檔案
+            if (u.origin === domain) icon = u.href; // Info: (20260927 - Luphia) 圖示只接受網站自己網域上的檔案
           } catch {
-            /* ignore */
+            /* Info: (20260927 - Luphia) ignore */
           }
         }
         setMeta({ name: name || undefined, icon });
@@ -95,7 +96,7 @@ export function useNow() {
   return now;
 }
 
-/** 把結果送回網站：只送往請求中的 origin（popup 的 targetOrigin、redirect／response URI 皆已檢查同源） */
+/** Info: (20260927 - Luphia) 把結果送回網站：只送往請求中的 origin（popup 的 targetOrigin、redirect／response URI 皆已檢查同源） */
 async function deliver(req: SignInRequest, payload: SignInResponse | SignInError): Promise<"closed" | "redirected" | "posted"> {
   if (req.mode === "popup") {
     if (!window.opener) throw new Error("找不到原本的網站視窗，請回到網站重新點選登入");
@@ -109,7 +110,7 @@ async function deliver(req: SignInRequest, payload: SignInResponse | SignInError
     window.location.replace(u.href);
     return "redirected";
   }
-  // post（跨裝置 QR）：no-cors 單向送出，網站後端收到後由原本的頁面輪詢取得結果
+  // Info: (20260927 - Luphia) post（跨裝置 QR）：no-cors 單向送出，網站後端收到後由原本的頁面輪詢取得結果
   await fetch(req.responseUri!, {
     method: "POST",
     mode: "no-cors",
@@ -136,7 +137,7 @@ export function SignInApprove({ request }: { request: SignInRequest }) {
     () => !findSignIn(w.address, request.domain),
     () => false,
   );
-  // 實名等級與代稱預設提供；姓名、證件類型、國籍、同一人識別碼屬於個人資料，預設關閉，由使用者逐項開啟
+  // Info: (20260929 - Luphia) 實名等級與代稱預設提供；姓名、證件類型、國籍、同一人識別碼屬於個人資料，預設關閉，由使用者逐項開啟
   const [grant, setGrant] = useState<Record<Claim, boolean>>(() => ({
     kyc_level: request.claims?.includes("kyc_level") ?? false,
     handle: request.claims?.includes("handle") ?? false,
@@ -147,7 +148,7 @@ export function SignInApprove({ request }: { request: SignInRequest }) {
     entity_ubn: false,
     entity_name: false,
   }));
-  // 以個人或以公司身分登入：公司帳戶由你以成員身分代為簽署（MemberValidator）
+  // Info: (20260929 - Luphia) 以個人或以公司身分登入：公司帳戶由你以成員身分代為簽署（MemberValidator）
   const [entities, setEntities] = useState<MyEntity[]>([]);
   const [subject, setSubject] = useState<Address>(w.address);
   useEffect(() => {
@@ -193,14 +194,14 @@ export function SignInApprove({ request }: { request: SignInRequest }) {
     setBusy("approve");
     setError(null);
     try {
-      // 網站以錢包合約的 isValidSignature（ERC-1271）驗證：個人錢包還沒部署時先由平台部署（不需要再簽一次）
+      // Info: (20261214 - Luphia) 網站以錢包合約的 isValidSignature（ERC-1271）驗證：個人錢包還沒部署時先由平台部署（不需要再簽一次）
       if (!asEntity) {
         setStage("deploy");
         if ((await ensureAccountDeployed(subject)) === "deployed") refresh().catch(() => undefined);
         setStage(null);
       }
       let granted = (Object.keys(grant) as Claim[]).filter((c) => grant[c] && request.claims?.includes(c) && !(asEntity ? PERSON_ONLY : ENTITY_ONLY).includes(c));
-      // 個人資料由 KYC 簽章者簽成 credential（綁定這個網站與這次登入的 nonce）；沒有資料的項目不列入同意範圍
+      // Info: (20260929 - Luphia) 個人資料由 KYC 簽章者簽成 credential（綁定這個網站與這次登入的 nonce）；沒有資料的項目不列入同意範圍
       let credential: KycCredential | null = null;
       const credWanted = granted.filter(isCred);
       if (credWanted.length) {
@@ -210,7 +211,7 @@ export function SignInApprove({ request }: { request: SignInRequest }) {
         const disclosed = credential?.message.disclosed.split(",") ?? [];
         granted = granted.filter((c) => !isCred(c) || disclosed.includes(c));
       }
-      // 簽章通道：錢包產生自己的通道金鑰，通道 id 與雙方公鑰一起寫進登入簽章
+      // Info: (20260927 - Luphia) 簽章通道：錢包產生自己的通道金鑰，通道 id 與雙方公鑰一起寫進登入簽章
       const ch =
         request.channel && allowChannel && !asEntity
           ? await newChannel(w.address, request.domain, request.channel.pub, request.channel.ttl!, request.issuedAt, meta?.name)
@@ -230,10 +231,10 @@ export function SignInApprove({ request }: { request: SignInRequest }) {
       if (asEntity) {
         signature = await entity1271(w, subject, hash);
       } else {
-        // ERC-7739：keyring2 的身分以巢狀 EIP-712 簽 SignIn（網站仍以 isValidSignature(hash) 驗證）
+        // Info: (20261211 - Luphia) ERC-7739：keyring2 的身分以巢狀 EIP-712 簽 SignIn（網站仍以 isValidSignature(hash) 驗證）
         signature = (await sign1271(w, { typed: signInTypedData(subject, CHAIN_ID, message) })).signature;
       }
-      // 送出前以網站相同的方式驗一次：驗不過就不送出（避免網站只顯示「無法驗證這次登入」）
+      // Info: (20261214 - Luphia) 送出前以網站相同的方式驗一次：驗不過就不送出（避免網站只顯示「無法驗證這次登入」）
       setStage("verify");
       const why = await whyUnverifiable(subject, hash, signature, { entity: asEntity });
       setStage(null);
@@ -250,7 +251,7 @@ export function SignInApprove({ request }: { request: SignInRequest }) {
         ...(ch ? { channel: { id: ch.id, walletPub: ch.walletPub, expiresAt: ch.expiresAt } } : {}),
         ...(credential ? { credential } : {}),
       };
-      if (ch) storeChannel(ch); // 簽署完成才保存；redirect 模式會立刻離開頁面，所以要在送出前存好
+      if (ch) storeChannel(ch); // Info: (20260927 - Luphia) 簽署完成才保存；redirect 模式會立刻離開頁面，所以要在送出前存好
       recordSignIn(w.address, request.domain, message.claims, meta?.name);
       const r = await deliver(request, res);
       if (r === "posted") setDone("posted");
@@ -290,6 +291,7 @@ export function SignInApprove({ request }: { request: SignInRequest }) {
     <div className="space-y-4" data-testid="signin-approve">
       <div className="flex items-center gap-3">
         {meta?.icon ? (
+          // Deprecated: (20261220 - Luphia) remove eslint-disable
           // eslint-disable-next-line @next/next/no-img-element
           <img src={meta.icon} alt="" className="size-12 rounded-xl border border-line object-cover" />
         ) : (

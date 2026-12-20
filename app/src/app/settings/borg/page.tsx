@@ -15,7 +15,7 @@ type Drone = { drone: string; owner: string; status: "issued" | "active" | "unli
 type State = { enabled: false } | { enabled: true; chainId: number; l2: boolean; issuer: string | null; owner: Owner | null; drones: Drone[] };
 type Credential = { drone: string; owner: string; nullifier: string; credential: string; command: string };
 
-/** 設定 → Borg drone：成為 drone 主人（主人合約）、申請主人身分憑證、撥 nanite、開啟對話 */
+/** Info: (20261210 - Luphia) 設定 → Borg drone：成為 drone 主人（主人合約）、申請主人身分憑證、撥 nanite、開啟對話 */
 export default function BorgSettingsPage() {
   return (
     <AppShell title="區塊鏈智能代理">
@@ -37,6 +37,7 @@ function Body() {
     setSt(await api<State>("/api/borg").catch(() => ({ enabled: false }) as State));
   }, []);
   useEffect(() => {
+    // Deprecated: (20261220 - Luphia) remove eslint-disable
     // eslint-disable-next-line react-hooks/set-state-in-effect
     load();
   }, [load]);
@@ -178,7 +179,7 @@ function Copy({ value }: { value: string }) {
   );
 }
 
-/** 方式 A 的加入請求：drone 輸入了你的主人合約地址；以 Passkey 同意或拒絕（Borg 配對規格第 2 版） */
+/** Info: (20261211 - Luphia) 方式 A 的加入請求：drone 輸入了你的主人合約地址；以 Passkey 同意或拒絕（Borg 配對規格第 2 版） */
 function PairRequests({ w, onChanged }: { w: NonNullable<ReturnType<typeof useWallet>["wallet"]>; onChanged: () => void }) {
   const toast = useToast();
   const [list, setList] = useState<PairView[]>([]);
@@ -238,7 +239,7 @@ function PairRequests({ w, onChanged }: { w: NonNullable<ReturnType<typeof useWa
 
 type Device = { keyId: string; label: string | null; addedAt: number; qx: string; qy: string; rpIdHash: string; onContract: boolean; root: boolean };
 
-/** 可以管理主人合約的裝置：已加入的裝置以自己的 Passkey 確認後，加入或移除其他裝置（至少保留一把） */
+/** Info: (20261211 - Luphia) 可以管理主人合約的裝置：已加入的裝置以自己的 Passkey 確認後，加入或移除其他裝置（至少保留一把） */
 function OwnerDevices({ w }: { w: NonNullable<ReturnType<typeof useWallet>["wallet"]> }) {
   const toast = useToast();
   const confirm = useConfirm();

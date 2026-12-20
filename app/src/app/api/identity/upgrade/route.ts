@@ -9,13 +9,14 @@ import { forgetKeyringCheck, markKeyring2 } from "@/server/keyring-gen";
 import { handle, HttpError, requireSession } from "@/server/session";
 import { read } from "@/server/store";
 
-/** GET → 安全性升級（ERC-7739）的進度；鏈上狀態為準 */
+/** Info: (20261211 - Luphia) GET → 安全性升級（ERC-7739）的進度；鏈上狀態為準 */
 export const GET = handle(async () => {
   const me = await requireSession();
   return Response.json(await status(me), { headers: { "cache-control": "no-store" } });
 });
 
 /**
+ * Info: (20261211 - Luphia)
  * POST { action: "guardian" }：第一代已封存後，撤銷第一代的平臺備援金鑰，回傳第二代的安裝授權（使用者以 keyring2 送出 setGuardian）。
  */
 export const POST = handle(async (req: Request) => {
@@ -40,7 +41,7 @@ async function status(me: Address): Promise<UpgradeStatus> {
   const id = (await read()).identities?.[me.toLowerCase()];
   if (id?.factoryKind === "v3") return { ...base, stage: "native" };
   const code = await publicClient.getCode({ address: me });
-  // 錢包合約還沒上鏈（第一次鏈上操作才部署）：第一步的 UserOp 會帶 initCode，由原本的工廠部署（地址不變）後一併排程
+  // Info: (20261211 - Luphia) 錢包合約還沒上鏈（第一次鏈上操作才部署）：第一步的 UserOp 會帶 initCode，由原本的工廠部署（地址不變）後一併排程
   if (!code || code === "0x") return id ? { ...base, available: true, stage: "none", undeployed: true } : base;
   const [k2, legacy, rInstalled] = await Promise.all([
     publicClient.readContract({ address: DEPLOYMENT.keyring2, abi: keyringValidator2Abi, functionName: "accountState", args: [me] }),

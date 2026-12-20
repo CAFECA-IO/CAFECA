@@ -6,6 +6,7 @@ import { read } from "@/server/store";
 import { getAddress } from "viem";
 
 /**
+ * Info: (20261209 - Luphia)
  * 授權碼流程（/oauth/authorize 頁面使用）
  * GET  ?<授權請求參數> → Agent 資料、是否可核准（我是負責公司的管理者）、參數錯誤
  * POST { params, approve } → { redirect }：核准或拒絕後導回 Agent 的 redirect_uri

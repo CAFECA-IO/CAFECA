@@ -70,7 +70,7 @@ contract CafecaAnchorTest is Test {
         a.anchor(AUDIT, 1, bytes32(0), bytes32(0), "");
     }
 
-    /// 換鏈：舊鏈的歷史在新鏈上 headerHash 完全相同；checkpoint 接續後可繼續上鏈並 backfill 舊歷史
+    /// Info: (20261207 - Luphia) 換鏈：舊鏈的歷史在新鏈上 headerHash 完全相同；checkpoint 接續後可繼續上鏈並 backfill 舊歷史
     function test_reanchorOnAnotherChainKeepsHeaders() public {
         vm.startPrank(op);
         bytes32 h1 = a.anchor(AUDIT, 1, _root(1), bytes32(0), "");
@@ -80,12 +80,12 @@ contract CafecaAnchorTest is Test {
         vm.chainId(99999);
         CafecaAnchor b = new CafecaAnchor(owner, op);
         vm.startPrank(op);
-        // 逐筆重新上傳：headerHash 相同
+        // Info: (20261207 - Luphia) 逐筆重新上傳：headerHash 相同
         assertEq(b.anchor(AUDIT, 1, _root(1), bytes32(0), ""), h1);
         assertEq(b.anchor(AUDIT, 2, _root(2), h1, ""), h2);
         vm.stopPrank();
 
-        // 或以 checkpoint 接續、背景 backfill
+        // Info: (20261207 - Luphia) 或以 checkpoint 接續、背景 backfill
         CafecaAnchor c = new CafecaAnchor(owner, op);
         vm.startPrank(op);
         c.checkpoint(AUDIT, 2, h2, keccak256(abi.encode(h1, h2)), "");

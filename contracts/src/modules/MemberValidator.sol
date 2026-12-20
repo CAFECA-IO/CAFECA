@@ -68,7 +68,7 @@ contract MemberValidator is IValidator {
     /// @dev UserOp.signature 與 ERC-1271 data = abi.encode(MemberSig)
     struct MemberSig {
         address member;
-        bytes signature; // 成員帳戶的 ERC-1271 簽章（validator(20) ‖ …）
+        bytes signature; // Info: (20260929 - Luphia) 成員帳戶的 ERC-1271 簽章（validator(20) ‖ …）
     }
 
     uint8 public constant MEMBER_MIN_LEVEL = 2;
@@ -109,7 +109,7 @@ contract MemberValidator is IValidator {
         emit LimitAdminChanged(limitAdmin_);
     }
 
-    // ───────────────────────── ERC-7579 模組 ─────────────────────────
+    // Info: (20260929 - Luphia) ───────────────────────── ERC-7579 模組 ─────────────────────────
 
     /// @param data abi.encode(address firstAdmin, LimitInit[] defaultLimits)
     function onInstall(bytes calldata data) external {
@@ -131,7 +131,7 @@ contract MemberValidator is IValidator {
         return t == MODULE_TYPE_VALIDATOR;
     }
 
-    // ───────────────────────── 成員管理（msg.sender = 法人帳戶，驗證階段已確認是 ADMIN 簽的） ─────────────────────────
+    // Info: (20260929 - Luphia) ───────────────────────── 成員管理（msg.sender = 法人帳戶，驗證階段已確認是 ADMIN 簽的） ─────────────────────────
 
     function setMember(address member, Role role) external {
         if (!entityState[msg.sender].initialized) revert NotInitialized();
@@ -177,7 +177,7 @@ contract MemberValidator is IValidator {
         emit MemberSet(entity, member, role);
     }
 
-    // ───────────────────────── 額度（只有管理者能調整） ─────────────────────────
+    // Info: (20260929 - Luphia) ───────────────────────── 額度（只有管理者能調整） ─────────────────────────
 
     function setLimitsFor(address entity, address token, uint128 perTx, uint128 daily, uint8 reason) external {
         if (msg.sender != limitAdmin) revert OnlyLimitAdmin();
@@ -204,7 +204,7 @@ contract MemberValidator is IValidator {
         emit LimitsSet(entity, token, perTx, daily);
     }
 
-    // ───────────────────────── 簽章 ─────────────────────────
+    // Info: (20260929 - Luphia) ───────────────────────── 簽章 ─────────────────────────
 
     /// @notice 成員要簽的雜湊：把法人、鏈與本合約綁進去，成員個人的簽章不會被當成法人簽章
     function entityHash(address entity, bytes32 hash) public view returns (bytes32) {
@@ -249,12 +249,12 @@ contract MemberValidator is IValidator {
         return ok ? ERC1271_MAGIC : ERC1271_INVALID;
     }
 
-    // ───────────────────────── 權限判斷 ─────────────────────────
+    // Info: (20260929 - Luphia) ───────────────────────── 權限判斷 ─────────────────────────
 
-    bytes4 private constant TRANSFER = 0xa9059cbb; // transfer(address,uint256)
-    bytes4 private constant APPROVE = 0x095ea7b3; // approve(address,uint256)
-    bytes4 private constant TRANSFER_FROM = 0x23b872dd; // transferFrom(address,address,uint256)
-    bytes4 private constant INCREASE_ALLOWANCE = 0x39509351; // increaseAllowance(address,uint256)
+    bytes4 private constant TRANSFER = 0xa9059cbb; // Info: (20260929 - Luphia) transfer(address,uint256)
+    bytes4 private constant APPROVE = 0x095ea7b3; // Info: (20260929 - Luphia) approve(address,uint256)
+    bytes4 private constant TRANSFER_FROM = 0x23b872dd; // Info: (20260929 - Luphia) transferFrom(address,address,uint256)
+    bytes4 private constant INCREASE_ALLOWANCE = 0x39509351; // Info: (20260929 - Luphia) increaseAllowance(address,uint256)
 
     /// @notice 預覽某個 callData 需要的角色與動用金額（錢包顯示用）
     function previewAssessment(address entity, bytes calldata callData)
@@ -278,7 +278,7 @@ contract MemberValidator is IValidator {
         } catch {
             return (false, Role.NONE, tokens, amounts, 0);
         }
-        // 每筆最多計入兩種：原生幣 value 與代幣金額
+        // Info: (20261014 - Luphia) 每筆最多計入兩種：原生幣 value 與代幣金額
         tokens = new address[](execs.length * 2);
         amounts = new uint256[](execs.length * 2);
         need = Role.OPERATOR;
@@ -288,15 +288,15 @@ contract MemberValidator is IValidator {
             bytes4 sel = e.callData.length >= 4 ? bytes4(e.callData) : bytes4(0);
             if (e.target == entity) return (false, need, tokens, amounts, 0);
             if (e.value > 0) {
-                // 原生幣（BOLT）以 token = address(0) 計入額度；沒有設定原生幣額度就不能轉出
+                // Info: (20261014 - Luphia) 原生幣（BOLT）以 token = address(0) 計入額度；沒有設定原生幣額度就不能轉出
                 if (e.target == address(this) || limits[address(0)][entity].daily == 0) return (false, need, tokens, amounts, 0);
                 n = _addSpend(tokens, amounts, n, address(0), e.value);
-                if (e.callData.length == 0) continue; // 單純轉 BOLT：經辦即可
+                if (e.callData.length == 0) continue; // Info: (20261014 - Luphia) 單純轉 BOLT：經辦即可
             }
             if (e.target == address(this)) {
-                // 只允許 setMember，且必須是 ADMIN
+                // Info: (20260929 - Luphia) 只允許 setMember，且必須是 ADMIN
                 if (sel != this.setMember.selector) return (false, need, tokens, amounts, 0);
-                // 驗證階段先擋下執行時一定會失敗的變更（未實名的成員、移除最後一位 ADMIN），避免白付 gas
+                // Info: (20260929 - Luphia) 驗證階段先擋下執行時一定會失敗的變更（未實名的成員、移除最後一位 ADMIN），避免白付 gas
                 (address m, Role r) = abi.decode(ExecLib.args(e.callData), (address, Role));
                 if (r != Role.NONE && registry.levelOf(m) < MEMBER_MIN_LEVEL) return (false, need, tokens, amounts, 0);
                 if (roleOf[m][entity] == Role.ADMIN && r != Role.ADMIN && entityState[entity].adminCount == 1 && execs.length == 1) {
@@ -313,7 +313,7 @@ contract MemberValidator is IValidator {
                 else (, amt) = abi.decode(a, (address, uint256));
                 n = _addSpend(tokens, amounts, n, e.target, amt);
             } else {
-                // 其他合約呼叫（含受額度管理代幣的其他函式）只有 ADMIN 能做
+                // Info: (20260929 - Luphia) 其他合約呼叫（含受額度管理代幣的其他函式）只有 ADMIN 能做
                 need = Role.ADMIN;
             }
         }

@@ -4,6 +4,7 @@ import { availableFor } from "@/server/handles";
 import { read, update, type Store } from "@/server/store";
 
 /**
+ * Info: (20261207 - Luphia)
  * 使用者代稱（聊天、第三方登入用），僅存在伺服器，不上鏈。
  *
  * - 設定與變更都免費；變更後 30 天內不能再變更（避免頻繁換名造成冒用）
@@ -14,7 +15,7 @@ const norm = (h: unknown) => (typeof h === "string" ? h.trim().replace(/^@+/, ""
 const valid = (h: string) => /^[a-z0-9_]{3,20}$/.test(h);
 export const HANDLE_CHANGE_COOLDOWN_MS = 30 * 86_400_000;
 
-/** 下一次可以變更代稱的時間（毫秒；0＝現在就可以） */
+/** Info: (20261207 - Luphia) 下一次可以變更代稱的時間（毫秒；0＝現在就可以） */
 function nextChangeAt(s: Store, me: string): number {
   const p = s.profiles[me];
   if (!p?.handle) return 0;
@@ -49,6 +50,7 @@ export const POST = handle(async (req: Request) => {
 });
 
 /**
+ * Info: (20261207 - Luphia)
  * GET ?q=<@代稱|地址>：查詢
  * GET ?check=<代稱>：是否可用、下一次可以變更的時間（需登入）
  */

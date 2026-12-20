@@ -5,6 +5,7 @@ import { HttpError } from "./session";
 import { read, type KycCase } from "./store";
 
 /**
+ * Info: (20261020 - Luphia)
  * 複核人員確認或更正 OCR 擷取的欄位（人工核准、核准後更正共用）。
  *
  * - 統一編號只保存 HMAC：複核人員對照浮水印版證件輸入，伺服器驗檢查碼、算 HMAC，原文不落地
@@ -46,7 +47,7 @@ export async function confirmFields(account: string, c: KycCase, input: FieldInp
       sex = typed[1] === "1" ? "M" : "F";
       nationality = "TW";
     } else {
-      // 新式居留證第二碼 8／9 為性別，國籍不從證號推得
+      // Info: (20261020 - Luphia) 新式居留證第二碼 8／9 為性別，國籍不從證號推得
       sex = typed[1] === "8" ? "M" : "F";
       nationality = prev.docType === "resident_permit" ? prev.nationality : undefined;
     }

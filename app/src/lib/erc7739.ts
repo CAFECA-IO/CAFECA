@@ -15,6 +15,7 @@ import {
 import type { WebAuthnSig } from "./userop";
 
 /**
+ * Info: (20261211 - Luphia)
  * ERC-7739 防禦性重雜湊（與 contracts/src/lib/Erc7739Lib.sol 一致）。
  * 第二代 KeyringValidator（keyring2）的帳戶，Passkey 簽的不是應用程式給的 hash，而是綁定帳戶本身的 EIP-712 結構：
  * - PersonalSign：signMessage、伺服器給的挑戰 hash
@@ -41,7 +42,7 @@ export function personalSignHash(account: Address, chainId: number, hash: Hex): 
   return keccak256(concat(["0x1901", accountDomainSeparator(account, chainId), keccak256(encodeAbiParameters([b32, b32], [PERSONAL_SIGN_TYPEHASH, hash]))]));
 }
 
-/** contentsDescription → contentsType、contentsName（不合規時 name 為 null；規則同合約） */
+/** Info: (20261211 - Luphia) contentsDescription → contentsType、contentsName（不合規時 name 為 null；規則同合約） */
 export function parseDescription(desc: string): { type: string; name: string } | null {
   if (!desc) return null;
   let name: string;
@@ -62,7 +63,7 @@ export function parseDescription(desc: string): { type: string; name: string } |
   return { type, name };
 }
 
-/** TypedDataSign 的 hash；格式不合或與應用程式的 hash 對不上時回傳 null */
+/** Info: (20261211 - Luphia) TypedDataSign 的 hash；格式不合或與應用程式的 hash 對不上時回傳 null */
 export function typedSignHash(account: Address, chainId: number, hash: Hex, appDomainSeparator: Hex, contents: Hex, desc: string): Hex | null {
   if (keccak256(concat(["0x1901", appDomainSeparator, contents])).toLowerCase() !== hash.toLowerCase()) return null;
   const d = parseDescription(desc);
@@ -79,7 +80,7 @@ export function typedSignHash(account: Address, chainId: number, hash: Hex, appD
   return keccak256(concat(["0x1901", appDomainSeparator, structHash]));
 }
 
-/** EIP-712 encodeType（主型別在前，其餘依名稱排序） */
+/** Info: (20261211 - Luphia) EIP-712 encodeType（主型別在前，其餘依名稱排序） */
 export function encodeType(types: Record<string, readonly { name: string; type: string }[]>, primaryType: string): string {
   const deps = new Set<string>();
   const walk = (t: string) => {
@@ -95,7 +96,7 @@ export function encodeType(types: Record<string, readonly { name: string; type: 
 
 export type Erc7739Typed = { appDomainSeparator: Hex; contents: Hex; contentsDescription: string; hash: Hex };
 
-/** 由 signTypedData 的參數算出巢狀 EIP-712 需要的欄位（隱含模式：contentsDescription＝contentsType） */
+/** Info: (20261211 - Luphia) 由 signTypedData 的參數算出巢狀 EIP-712 需要的欄位（隱含模式：contentsDescription＝contentsType） */
 export function typedParts<const T extends TypedData | Record<string, unknown>, P extends string>(def: TypedDataDefinition<T, P>): Erc7739Typed {
   const d = def as unknown as { domain?: Record<string, unknown>; types: Record<string, { name: string; type: string }[]>; primaryType: string; message: Record<string, unknown> };
   const types = { EIP712Domain: getTypesForEIP712Domain({ domain: d.domain ?? {} }), ...d.types };
@@ -131,7 +132,7 @@ const SIG7739 = [
 
 const ZERO32 = `0x${"0".repeat(64)}` as Hex;
 
-/** ERC-1271 簽章：keyring2 ‖ abi.encode(Sig7739)。typed 為空時是 PersonalSign */
+/** Info: (20261211 - Luphia) ERC-1271 簽章：keyring2 ‖ abi.encode(Sig7739)。typed 為空時是 PersonalSign */
 export function encode7739(keyring2: Address, keyId: Hex, sig: WebAuthnSig, typed?: Omit<Erc7739Typed, "hash">): Hex {
   return concat([
     keyring2,
@@ -165,7 +166,7 @@ export function decode7739(signature: Hex): { validator: Address; keyId: Hex; si
   }
 }
 
-/** 金鑰實際要簽的 hash；isPermit 時裝置金鑰不能簽（與合約相同） */
+/** Info: (20261211 - Luphia) 金鑰實際要簽的 hash；isPermit 時裝置金鑰不能簽（與合約相同） */
 export function signedHashFor(account: Address, chainId: number, hash: Hex, d: { appDomainSeparator: Hex; contents: Hex; contentsDescription: string }): { hash: Hex; isPermit: boolean } | null {
   if (/^0x0{64}$/i.test(d.appDomainSeparator)) return { hash: personalSignHash(account, chainId, hash), isPermit: false };
   const h = typedSignHash(account, chainId, hash, d.appDomainSeparator, d.contents, d.contentsDescription);

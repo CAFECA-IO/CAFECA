@@ -1,7 +1,7 @@
 import { acceptTerms, termsStatus } from "@/server/terms";
 import { handle, HttpError, requireSession } from "@/server/session";
 
-/** GET → 目前條款版本與我是否已同意；POST { version, signature } → 以 Passkey 同意（ERC-1271） */
+/** Info: (20261004 - Luphia) GET → 目前條款版本與我是否已同意；POST { version, signature } → 以 Passkey 同意（ERC-1271） */
 export const GET = handle(async () => Response.json(await termsStatus(await requireSession())));
 
 export const POST = handle(async (req: Request) => {

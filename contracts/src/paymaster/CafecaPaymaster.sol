@@ -41,7 +41,7 @@ contract CafecaPaymaster is BasePaymaster {
         uint32 dailyOpsCap;
     }
 
-    uint256 private constant DATA_OFFSET = 52; // PAYMASTER_DATA_OFFSET
+    uint256 private constant DATA_OFFSET = 52; // Info: (20260927 - Luphia) PAYMASTER_DATA_OFFSET
     uint256 private constant SIG_OFFSET = DATA_OFFSET + 18;
 
     address public policySigner;
@@ -84,7 +84,7 @@ contract CafecaPaymaster is BasePaymaster {
                 keccak256(op.initCode),
                 keccak256(op.callData),
                 op.accountGasLimits,
-                bytes32(op.paymasterAndData[20:52]), // paymaster gas limits
+                bytes32(op.paymasterAndData[20:52]), // Info: (20260927 - Luphia) paymaster gas limits
                 op.preVerificationGas,
                 op.gasFees,
                 block.chainid,
@@ -114,7 +114,7 @@ contract CafecaPaymaster is BasePaymaster {
     {
         (uint48 validUntil, uint48 validAfter, uint48 day, bytes calldata sig) = parsePaymasterData(op.paymasterAndData);
 
-        // 限定在簽署的那一天
+        // Info: (20260927 - Luphia) 限定在簽署的那一天
         uint48 dayStart = day * 1 days;
         uint48 dayEnd = dayStart + 1 days;
         if (validAfter < dayStart) validAfter = dayStart;
@@ -129,7 +129,7 @@ contract CafecaPaymaster is BasePaymaster {
         address identity = channels.parentOf(op.sender);
         if (identity == address(0)) identity = op.sender;
         (uint8 level, uint48 attExpiry,,) = attestation.attestations(identity);
-        if (level > 0 && attExpiry < validUntil) validUntil = attExpiry; // 等級過期後回到 L0 額度需重簽
+        if (level > 0 && attExpiry < validUntil) validUntil = attExpiry; // Info: (20260927 - Luphia) 等級過期後回到 L0 額度需重簽
         Tier memory t = tiers[level];
 
         Usage memory u = usage[identity];

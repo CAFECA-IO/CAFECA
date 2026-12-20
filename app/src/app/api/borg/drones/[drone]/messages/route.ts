@@ -4,7 +4,7 @@ import { handle, requireSession } from "@/server/session";
 
 type Ctx = { params: Promise<{ drone: string }> };
 
-/** GET ?after=<毫秒>：對話訊息（開啟即標為已讀） */
+/** Info: (20261210 - Luphia) GET ?after=<毫秒>：對話訊息（開啟即標為已讀） */
 export const GET = handle(async (req: Request, { params }: Ctx) => {
   const me = await requireSession();
   await requireBorg();
@@ -15,7 +15,7 @@ export const GET = handle(async (req: Request, { params }: Ctx) => {
   return Response.json(out, { headers: { "cache-control": "no-store" } });
 });
 
-/** POST { text }：傳給 drone（存在 CAFECA，drone 下次來取時收到） */
+/** Info: (20261210 - Luphia) POST { text }：傳給 drone（存在 CAFECA，drone 下次來取時收到） */
 export const POST = handle(async (req: Request, { params }: Ctx) => {
   const me = await requireSession();
   const { drone } = await params;

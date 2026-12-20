@@ -2,6 +2,7 @@ import { connectAgent, myAgentConnections } from "@/server/agents";
 import { handle, requireSession } from "@/server/session";
 
 /**
+ * Info: (20261209 - Luphia)
  * 我連結的 AI Agent
  * GET → 每個 Agent 的權限、到期、最近動作
  * POST { agentId, scopes, shareHandle?, emailImportant?, days?: 30|90|365|null, ref? } → 連結（或更新權限）

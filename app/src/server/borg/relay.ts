@@ -14,6 +14,7 @@ import { verifyWebAuthn, type WebAuthnSig } from "../passkey-auth/webauthn-verif
 import { accountsOfKey } from "../indexer";
 
 /**
+ * Info: (20261210 - Luphia)
  * 主人合約的部署與代送（ADR-15）。
  * - 部署：代送錢包呼叫工廠 deploy（地址事先已算出，冪等）。
  * - 執行：伺服器組好一個允許的呼叫與摘要 → 會員以 Passkey 簽摘要 → 伺服器先模擬、再代送 execute。
@@ -51,7 +52,7 @@ async function isDeployed(owner: string) {
 
 const ownerChallenges = () => ((globalThis as unknown as { cafecaBorgOwnerCh?: Map<string, { challenge: Hex; exp: number }> }).cafecaBorgOwnerCh ??= new Map());
 
-/** 建立主人合約前的 challenge：會員以這台裝置的 Passkey 簽署，證明持有將成為根 Passkey 的金鑰 */
+/** Info: (20261210 - Luphia) 建立主人合約前的 challenge：會員以這台裝置的 Passkey 簽署，證明持有將成為根 Passkey 的金鑰 */
 export async function ownerChallenge(account: string) {
   await requireBorg();
   const challenge = keccak256(encodeAbiParameters([{ type: "string" }, { type: "address" }, { type: "bytes32" }], ["cafeca-borg-owner-enable", getAddress(account), `0x${randomBytes(32).toString("hex")}`]));
@@ -62,6 +63,7 @@ export async function ownerChallenge(account: string) {
 export type EnableProof = { challenge: Hex; passkey: { keyId: Hex; qx: Hex; qy: Hex }; sig: WebAuthnSig };
 
 /**
+ * Info: (20261210 - Luphia)
  * 建立（必要時部署）主人合約。根 Passkey＝會員剛簽署 challenge 的這把金鑰：
  * - 簽章以 WebAuthn 驗證，rpIdHash 取自簽章的 authenticatorData（不信任前端提供的值）；
  * - 這把金鑰必須屬於這個身分：資料庫的裝置金鑰、鏈下金鑰目錄或鏈上 Keyring 任一處有效即可（與登入的判斷相同），
@@ -103,7 +105,7 @@ export async function enableOwner(account: string, proof?: EnableProof, proven?:
   return out;
 }
 
-// ───────────────────────── 執行：組呼叫 → Passkey 簽 → 代送 ─────────────────────────
+// Info: (20261210 - Luphia) ───────────────────────── 執行：組呼叫 → Passkey 簽 → 代送 ─────────────────────────
 
 export type ExecAction =
   | { kind: "fund"; drone: string; amount: string }
@@ -161,7 +163,7 @@ export async function prepareExecute(account: string, action: ExecAction) {
     case "add-passkey": {
       data = encodeFunctionData({ abi: cafecaBorgOwnerAbi, functionName: "addPasskey", args: [action.qx as Hex, action.qy as Hex, action.rpIdHash as Hex] });
       summary = "讓另一台裝置的 Passkey 也能管理主人合約";
-      // 只能加入這個身分自己的裝置金鑰
+      // Info: (20261211 - Luphia) 只能加入這個身分自己的裝置金鑰
       const keyId = rootKeyIdOf(action.qx as Hex, action.qy as Hex).toLowerCase();
       const k = (await read()).identityKeys?.[lower(account)]?.[keyId];
       if (!k || k.revokedAt || k.rpIdHash.toLowerCase() !== lower(action.rpIdHash)) throw new HttpError(403, "只能加入你帳號中的裝置 Passkey");
@@ -194,7 +196,7 @@ export async function prepareExecute(account: string, action: ExecAction) {
 
 export type WebAuthnSigInput = { authenticatorData: Hex; clientDataJSON: string; challengeIndex: string | number; typeIndex: string | number; r: Hex; s: Hex };
 
-/** 主人合約的 Passkey 簽章格式：abi.encode(uint8 1, abi.encode(bytes32 keyId, WebAuthnLib.Sig)) */
+/** Info: (20261210 - Luphia) 主人合約的 Passkey 簽章格式：abi.encode(uint8 1, abi.encode(bytes32 keyId, WebAuthnLib.Sig)) */
 export function encodePasskeySig(keyId: Hex, sig: WebAuthnSigInput): Hex {
   const inner = encodeAbiParameters(
     [
@@ -231,7 +233,7 @@ export async function submitExecute(account: string, id: string, keyId: Hex, sig
   return { tx: hash };
 }
 
-/** 主人合約的 nanite 餘額 */
+/** Info: (20261210 - Luphia) 主人合約的 nanite 餘額 */
 export async function ownerBalance(owner: string) {
   return formatEther(await (await borgPublic()).getBalance({ address: owner as Address }));
 }
@@ -245,6 +247,7 @@ async function provenRootKey(account: string, proof?: EnableProof): Promise<Root
 }
 
 /**
+ * Info: (20261211 - Luphia)
  * 驗證會員以 Passkey 簽了 digest：簽章以 WebAuthn 驗證（rpIdHash 取自 authenticatorData），
  * 這把金鑰屬於這個身分（資料庫、鏈下目錄或鏈上 Keyring 任一處有效；只在鏈上或目錄的補進資料庫）。
  * 回傳這把金鑰（可作為主人合約的根 Passkey）。
@@ -259,7 +262,7 @@ export async function verifyAccountPasskey(account: string, digest: Hex, passkey
   const rpIdHash = ad.slice(0, 66).toLowerCase() as Hex;
   if (!verifyWebAuthn(hexToBytes(proof.challenge), proof.sig, rpIdHash, qx, qy)) throw new HttpError(401, "Passkey 簽章驗證失敗，請再試一次");
 
-  // 這把金鑰是否屬於這個身分（與登入相同的三個來源）
+  // Info: (20261210 - Luphia) 這把金鑰是否屬於這個身分（與登入相同的三個來源）
   const s = await read();
   const id = lower(account);
   const dbKey = s.identityKeys?.[id]?.[keyId.toLowerCase()];
@@ -278,6 +281,7 @@ export async function verifyAccountPasskey(account: string, digest: Hex, passkey
 }
 
 /**
+ * Info: (20261211 - Luphia)
  * 可以管理主人合約的裝置：這個身分的裝置 Passkey（不含實體卡），標示哪些已在主人合約上。
  * 已加入的裝置可以在自己的 Passkey 確認後把其他裝置加入或移除（至少保留一把）。
  */

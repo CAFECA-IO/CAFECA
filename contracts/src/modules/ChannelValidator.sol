@@ -55,7 +55,7 @@ contract ChannelValidator is IValidator, IExecutor, IChannelControl {
 
     uint48 public constant WINDOW = 24 hours;
     uint48 public constant INTENT_TTL = 24 hours;
-    uint256 public constant CAPTURE_TOLERANCE_BPS = 12_000; // capture ≤ 授權金額 × 120%
+    uint256 public constant CAPTURE_TOLERANCE_BPS = 12_000; // Info: (20260927 - Luphia) capture ≤ 授權金額 × 120%
 
     mapping(address channel => Config) public configOf;
     mapping(address channel => ChannelPolicy) public policyOf;
@@ -93,7 +93,7 @@ contract ChannelValidator is IValidator, IExecutor, IChannelControl {
     error CaptureTooLarge();
     error IntentInvalid();
 
-    // ───────────────────────── 模組 ─────────────────────────
+    // Info: (20260927 - Luphia) ───────────────────────── 模組 ─────────────────────────
 
     /// @param data validator：abi.encode(parent, operator, uint8 channelType, ChannelPolicy)；executor：空
     function onInstall(bytes calldata data) external {
@@ -114,7 +114,7 @@ contract ChannelValidator is IValidator, IExecutor, IChannelControl {
         return t == MODULE_TYPE_VALIDATOR || t == MODULE_TYPE_EXECUTOR;
     }
 
-    // ───────────────────────── 驗證（操作者） ─────────────────────────
+    // Info: (20260927 - Luphia) ───────────────────────── 驗證（操作者） ─────────────────────────
 
     /// @dev signature = 操作者對 userOpHash 的 EIP-191 ECDSA 簽章（金鑰在 TEE 或發卡方 HSM）
     function validateUserOp(PackedUserOperation calldata userOp, bytes32 userOpHash) external returns (uint256) {
@@ -145,9 +145,9 @@ contract ChannelValidator is IValidator, IExecutor, IChannelControl {
                     ? (sel == this.authorize.selector || sel == this.capture.selector || sel == this.release.selector)
                     : sel == this.requestIntent.selector;
                 if (!okSel) return VALIDATION_FAILED;
-                continue; // 金額檢查在執行期
+                continue; // Info: (20260927 - Luphia) 金額檢查在執行期
             }
-            // 直接轉帳：僅限 AGENT／MERCHANT，且只能是政策代幣
+            // Info: (20260927 - Luphia) 直接轉帳：僅限 AGENT／MERCHANT，且只能是政策代幣
             if (cfg.channelType == ChannelType.CARD) return VALIDATION_FAILED;
             if (e.target != p.token || sel != IERC20.transfer.selector) return VALIDATION_FAILED;
             (address to, uint256 amt) = abi.decode(ExecLib.args(e.callData), (address, uint256));
@@ -170,7 +170,7 @@ contract ChannelValidator is IValidator, IExecutor, IChannelControl {
         return (err == ECDSA.RecoverError.NoError && signer == cfg.operator) ? ERC1271_MAGIC : ERC1271_INVALID;
     }
 
-    // ───────────────────────── 通道自身呼叫（msg.sender = channel） ─────────────────────────
+    // Info: (20260927 - Luphia) ───────────────────────── 通道自身呼叫（msg.sender = channel） ─────────────────────────
 
     /// @notice AI 超額請求；由主人以卡片確認後 approveIntent 執行
     function requestIntent(address to, uint256 amount, bytes32 reasonHash) external returns (uint256 id) {
@@ -222,7 +222,7 @@ contract ChannelValidator is IValidator, IExecutor, IChannelControl {
         emit Released(channel, authId);
     }
 
-    // ───────────────────────── 主人控制（msg.sender = parent） ─────────────────────────
+    // Info: (20260927 - Luphia) ───────────────────────── 主人控制（msg.sender = parent） ─────────────────────────
 
     function approveIntent(address channel, uint256 intentId, address token, address to, uint256 amount) external {
         _onlyParent(channel);
@@ -286,7 +286,7 @@ contract ChannelValidator is IValidator, IExecutor, IChannelControl {
         emit Revoked(channel, amt);
     }
 
-    // ───────────────────────── 查詢與內部 ─────────────────────────
+    // Info: (20260927 - Luphia) ───────────────────────── 查詢與內部 ─────────────────────────
 
     function available(address channel) external view returns (uint256) {
         return _available(channel, policyOf[channel].token);

@@ -3,6 +3,7 @@ import { allowIdentityCreation, clientIp } from "@/server/ratelimit";
 import { handle, HttpError, requireSession } from "@/server/session";
 
 /**
+ * Info: (20261214 - Luphia)
  * POST /api/identity/deploy：部署目前登入身分的錢包合約（已部署時不做事）。
  * 第三方網站以錢包合約的 isValidSignature 驗證登入，錢包還沒部署時一定驗不過，
  * 所以錢包在簽署第三方登入前呼叫。由營運錢包付手續費；工廠不需要使用者簽章。

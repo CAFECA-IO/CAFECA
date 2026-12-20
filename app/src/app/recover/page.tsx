@@ -53,10 +53,11 @@ function Recover() {
   useEffect(() => {
     try {
       const raw = localStorage.getItem(PK);
+      // Deprecated: (20261220 - Luphia) remove eslint-disable
       // eslint-disable-next-line react-hooks/set-state-in-effect
       if (raw) setLocal(JSON.parse(raw));
     } catch {
-      /* ignore */
+      /* Info: (20260927 - Luphia) ignore */
     }
   }, []);
 
@@ -93,7 +94,7 @@ function Recover() {
     if (!address) return;
     setBusy("key");
     try {
-      // userHandle 存身分地址：日後在這台裝置可直接以 Passkey 登入
+      // Info: (20260927 - Luphia) userHandle 存身分地址：日後在這台裝置可直接以 Passkey 登入
       setPk(await registerPasskey(`CAFECA ${short(address)}`, "恢復的新裝置", hexToBytes(address)));
     } catch (e) {
       toast(errMsg(e), "danger");
@@ -102,7 +103,7 @@ function Recover() {
     }
   };
 
-  /** 還有 CAFECA 實體卡：由卡片簽署，直接把此裝置加回身分 */
+  /** Info: (20260927 - Luphia) 還有 CAFECA 實體卡：由卡片簽署，直接把此裝置加回身分 */
   const recoverWithCard = async () => {
     if (!address || !pk) return;
     setBusy("card");
@@ -120,7 +121,7 @@ function Recover() {
     }
   };
 
-  /** 查詢恢復案件；後台驗證約 10–60 秒，需要人工複核時會停在 review */
+  /** Info: (20260929 - Luphia) 查詢恢復案件；後台驗證約 10–60 秒，需要人工複核時會停在 review */
   const pollRecovery = async (rec: PendingLocal, rounds = 90): Promise<RecoveryView> => {
     let v: RecoveryView = { caseId: rec.caseId!, status: "pending", reasons: [], result: null };
     for (let i = 0; i < rounds; i++) {
@@ -139,7 +140,7 @@ function Recover() {
     return v;
   };
 
-  /** 裝置與卡片都遺失：重新拍證件、錄臉部影像，後台確認是同一人後由平台備援金鑰發起恢復（48 小時；已綁卡 7 天） */
+  /** Info: (20260929 - Luphia) 裝置與卡片都遺失：重新拍證件、錄臉部影像，後台確認是同一人後由平台備援金鑰發起恢復（48 小時；已綁卡 7 天） */
   const recoverWithGuardian = async () => {
     if (!address || !pk || !ev) return;
     setBusy("kyc");
@@ -169,7 +170,7 @@ function Recover() {
       const res = await submitOp({ sender: rec.address, validator: rv, callData, signer: async () => "0x" });
       saveWallet({ address: rec.address, passkeys: [rec.passkey], createdAt: Date.now() });
       localStorage.removeItem(PK);
-      // 恢復後更新實名證明（以恢復時的重新驗證重新簽發，或暫停待重驗），依賴方會收到事件
+      // Info: (20260929 - Luphia) 恢復後更新實名證明（以恢復時的重新驗證重新簽發，或暫停待重驗），依賴方會收到事件
       fetch("/api/identity/sync", { method: "POST" }).catch(() => undefined);
       toast(<span>恢復完成 <TxLink hash={res.txHash} /></span>, "ok");
       router.replace("/id");

@@ -8,6 +8,7 @@ import { read, update } from "./store";
 import { anchorStatus, enqueueAnchor, processOutbox } from "./anchor/outbox";
 
 /**
+ * Info: (20261207 - Luphia)
  * 新流程（計畫 A-2）：部署了 CafecaAnchor 時，稽核紀錄改為排入上鏈佇列（seqType "audit"），
  * root＝第 count 筆的 hash、meta＝abi.encode(count)。鏈不可用時只會延後上鏈，不會失敗。
  * 沒有 CafecaAnchor 時沿用舊的 AuditAnchor 直接上鏈。
@@ -28,6 +29,7 @@ async function enqueueAuditAnchor(who: string, count: number, head: string) {
 }
 
 /**
+ * Info: (20260930 - Luphia)
  * 稽核紀錄每日上鏈（規格 §16.6 P3-A6）：把 (筆數, 最新 hash) 寫進 AuditAnchor。
  * hash 鏈本身只能證明「沒有被改一筆」；有了鏈上錨點，連整份重寫（重新計算所有 hash）也驗得出來：
  * 第 count 筆的 hash 必須等於當天上鏈的 head。
@@ -55,7 +57,7 @@ export async function anchorAudit(who: string) {
   return a;
 }
 
-/** 以鏈上的 Anchored 事件核對目前的稽核紀錄（最近 30 次） */
+/** Info: (20260930 - Luphia) 以鏈上的 Anchored 事件核對目前的稽核紀錄（最近 30 次） */
 export async function verifyAnchors() {
   if (DEPLOYMENT.cafecaAnchor) return verifyQueuedAnchors();
   const addr = DEPLOYMENT.auditAnchor;
@@ -84,6 +86,7 @@ export async function verifyAnchors() {
 
 
 /**
+ * Info: (20261207 - Luphia)
  * CafecaAnchor 流程的核對：以鏈下保存的 header 紀錄比對目前的稽核紀錄（不需要連線區塊鏈），
  * 並回報上鏈佇列狀態。鏈不可用時 status.health 為 delayed／warn／critical，但 ok 仍只代表「紀錄未被改寫」。
  */

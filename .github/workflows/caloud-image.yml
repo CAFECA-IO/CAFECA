@@ -1,4 +1,4 @@
-# 供 deploy/caloud/compose.yml 使用的預建映像。從 GitHub 匯入的 Caloud 專案另由 .caloud/compose.yml 建置。
+# Info: (20261220 - Luphia) 供 deploy/caloud/compose.yml 使用的預建映像。從 GitHub 匯入的 Caloud 專案另由 .caloud/compose.yml 建置。
 name: caloud-image
 
 on:

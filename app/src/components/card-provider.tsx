@@ -33,7 +33,7 @@ function amountText(token: string, amount: bigint) {
   return `${amount.toString()} @${short(token)}`;
 }
 
-/** 卡片螢幕上的一行：把 TxSummary 轉成人看得懂的文字 */
+/** Info: (20260927 - Luphia) 卡片螢幕上的一行：把 TxSummary 轉成人看得懂的文字 */
 export function summaryLine(s: TxSummary): { title: string; detail: string; warn?: boolean } {
   const label = OP_KIND_LABEL[s.kind] ?? `操作 ${s.kind}`;
   switch (s.kind) {
@@ -105,7 +105,7 @@ export function CardProvider({ children }: { children: ReactNode }) {
     if (!p) return;
     setPhase("signing");
     try {
-      // 卡片自行由螢幕顯示的內容計算 ctxd
+      // Info: (20260927 - Luphia) 卡片自行由螢幕顯示的內容計算 ctxd
       const ctxd = ctxdOf(p.summaries);
       const res = await cardSign(p.challenge, ctxd);
       pendingRef.current = null;

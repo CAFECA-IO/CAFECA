@@ -6,6 +6,7 @@ import { publicKeyToAddress } from "viem/accounts";
 import type { DigestSigner, Mac, P256Signer } from "./keys";
 
 /**
+ * Info: (20261004 - Luphia)
  * PKCS#11 HSM 實作（規格 §16.6 P3-A1，KEY_BACKEND=pkcs11）
  *
  * 金鑰在 HSM 內產生、不可匯出（CKA_EXTRACTABLE=false、CKA_SENSITIVE=true），伺服器只拿得到簽章結果。
@@ -19,7 +20,7 @@ import type { DigestSigner, Mac, P256Signer } from "./keys";
  * 建立金鑰：npm run hsm -- init（見 scripts/hsm.mts）。
  */
 
-// PKCS#11 常數（避免在型別層依賴 pkcs11js）
+// Info: (20261004 - Luphia) PKCS#11 常數（避免在型別層依賴 pkcs11js）
 const CKO_PUBLIC_KEY = 2, CKO_PRIVATE_KEY = 3, CKO_SECRET_KEY = 4;
 const CKK_EC = 3, CKK_GENERIC_SECRET = 0x10;
 const CKA_CLASS = 0, CKA_TOKEN = 1, CKA_PRIVATE = 2, CKA_LABEL = 3, CKA_KEY_TYPE = 0x100, CKA_SENSITIVE = 0x103, CKA_DECRYPT = 0x105, CKA_UNWRAP = 0x107, CKA_SIGN_RECOVER = 0x109, CKA_DERIVE = 0x10c, CKA_SIGN = 0x108, CKA_VERIFY = 0x10a, CKA_EXTRACTABLE = 0x162, CKA_VALUE_LEN = 0x161, CKA_EC_PARAMS = 0x180, CKA_EC_POINT = 0x181;
@@ -75,7 +76,7 @@ async function find(cls: number, label: string): Promise<Buffer> {
   return h;
 }
 
-/** CKA_EC_POINT = DER OCTET STRING(04‖x‖y) */
+/** Info: (20261004 - Luphia) CKA_EC_POINT = DER OCTET STRING(04‖x‖y) */
 async function ecPoint(label: string): Promise<Uint8Array> {
   const { p, s } = await session();
   const v = p.C_GetAttributeValue(s, await find(CKO_PUBLIC_KEY, label), [{ type: CKA_EC_POINT }])[0].value;
@@ -102,7 +103,7 @@ export function pkcs11DigestSigner(labelEnv: string): DigestSigner {
   return pkcs11DigestSignerByLabel(need(labelEnv));
 }
 
-/** 以 HSM 內的金鑰標籤直接建立簽章者（標籤由管理後台產生的金鑰使用） */
+/** Info: (20261210 - Luphia) 以 HSM 內的金鑰標籤直接建立簽章者（標籤由管理後台產生的金鑰使用） */
 export function pkcs11DigestSignerByLabel(label: string): DigestSigner {
   let addr: Address | null = null;
   const address = async () => (addr ??= publicKeyToAddress(toHex(await ecPoint(label))));
@@ -143,7 +144,7 @@ export function pkcs11Mac(labelEnv: string): Mac | null {
   return pkcs11MacByLabel(label);
 }
 
-/** 以 HSM 內的 HMAC 金鑰標籤直接建立 */
+/** Info: (20261210 - Luphia) 以 HSM 內的 HMAC 金鑰標籤直接建立 */
 export function pkcs11MacByLabel(label: string): Mac {
   return {
     backend: "pkcs11",
@@ -155,7 +156,7 @@ export function pkcs11MacByLabel(label: string): Mac {
   };
 }
 
-/** 在 HSM 內產生金鑰（不可匯出）；已存在同名金鑰時不動 */
+/** Info: (20261004 - Luphia) 在 HSM 內產生金鑰（不可匯出）；已存在同名金鑰時不動 */
 export async function pkcs11Generate(kind: "secp256k1" | "p256" | "hmac", label: string): Promise<"created" | "exists"> {
   const { p, s } = await session();
   const exists = await find(kind === "hmac" ? CKO_SECRET_KEY : CKO_PRIVATE_KEY, label).then(() => true, () => false);
@@ -194,7 +195,7 @@ export async function pkcs11Generate(kind: "secp256k1" | "p256" | "hmac", label:
       { type: CKA_SENSITIVE, value: true },
       { type: CKA_EXTRACTABLE, value: false },
       { type: CKA_SIGN, value: true },
-      // 只允許簽章：不能解密、解包、復原簽章或衍生金鑰
+      // Info: (20261004 - Luphia) 只允許簽章：不能解密、解包、復原簽章或衍生金鑰
       { type: CKA_DECRYPT, value: false },
       { type: CKA_UNWRAP, value: false },
       { type: CKA_SIGN_RECOVER, value: false },
@@ -205,14 +206,14 @@ export async function pkcs11Generate(kind: "secp256k1" | "p256" | "hmac", label:
   return "created";
 }
 
-/** 金鑰是否可以匯出（應為 false）：抽查用 */
+/** Info: (20261004 - Luphia) 金鑰是否可以匯出（應為 false）：抽查用 */
 export async function pkcs11Extractable(kind: "ec" | "hmac", label: string): Promise<boolean> {
   const { p, s } = await session();
   const h = await find(kind === "hmac" ? CKO_SECRET_KEY : CKO_PRIVATE_KEY, label);
   return p.C_GetAttributeValue(s, h, [{ type: CKA_EXTRACTABLE }])[0].value[0] === 1;
 }
 
-/** 測試用 */
+/** Info: (20261004 - Luphia) 測試用 */
 export function pkcs11Reset() {
   ctx = null;
 }

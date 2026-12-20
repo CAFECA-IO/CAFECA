@@ -10,6 +10,7 @@ import { termsVersion } from "./terms";
 import { read, update } from "./store";
 
 /**
+ * Info: (20261208 - Luphia)
  * 聊天、視訊通話與檔案分享改用 DropHere 的 CAFECA Room（服務房間）。
  * 規格：https://github.com/CAFECA-IO/SwarmStorage/blob/main/CAFECA.md
  *
@@ -28,7 +29,7 @@ const S3_REGION = "us-east-1";
 const LOGIN_COOKIE = "drophere_login";
 const SESSION_COOKIE = "drophere_session";
 
-/** 未連結 DropHere 時的錯誤訊息（前端以此判斷要顯示連結畫面） */
+/** Info: (20261208 - Luphia) 未連結 DropHere 時的錯誤訊息（前端以此判斷要顯示連結畫面） */
 export const NOT_LINKED = "DROPHERE_NOT_LINKED";
 
 export class DropHereError extends HttpError {
@@ -78,7 +79,7 @@ function translate(code: string | undefined, message: string): string {
   return message;
 }
 
-// ───────────────────────── 金鑰保存（AES-256-GCM） ─────────────────────────
+// Info: (20261208 - Luphia) ───────────────────────── 金鑰保存（AES-256-GCM） ─────────────────────────
 
 const sealKey = () => createHash("sha256").update(`${env.sessionSecret()}:drophere-access-key`).digest();
 
@@ -115,7 +116,7 @@ async function requireCreds(me: Address): Promise<Creds> {
   return c;
 }
 
-/** 金鑰被撤銷時清掉，讓使用者重新連結 */
+/** Info: (20261208 - Luphia) 金鑰被撤銷時清掉，讓使用者重新連結 */
 async function withCreds<T>(me: Address, fn: (c: Creds) => Promise<T>): Promise<T> {
   const c = await requireCreds(me);
   try {
@@ -131,7 +132,7 @@ async function withCreds<T>(me: Address, fn: (c: Creds) => Promise<T>): Promise<
   }
 }
 
-// ───────────────────────── 連結（Sign in with CAFECA → 存取金鑰） ─────────────────────────
+// Info: (20261208 - Luphia) ───────────────────────── 連結（Sign in with CAFECA → 存取金鑰） ─────────────────────────
 
 type Pending = { attemptId: string; nonce: string; expiresAt: number };
 const g = globalThis as unknown as { dropHereLinks?: Map<string, Pending> };
@@ -146,7 +147,7 @@ const cookieOf = (res: Response, name: string): string | null => {
   return null;
 };
 
-/** 第一步：向 DropHere 取得 nonce，回傳給錢包組出要簽署的 SignIn 訊息 */
+/** Info: (20261208 - Luphia) 第一步：向 DropHere 取得 nonce，回傳給錢包組出要簽署的 SignIn 訊息 */
 export async function startLink(me: Address) {
   const { payload, res } = await dh<{ nonce: string; issuedAt: number; expiresAt: number }>("/api/v1/auth/cafeca/nonce", { method: "POST", origin: true });
   const attemptId = cookieOf(res, LOGIN_COOKIE);
@@ -155,7 +156,7 @@ export async function startLink(me: Address) {
   return { domain: ORIGIN(), uri: `${ORIGIN()}/`, nonce: payload.nonce, issuedAt: payload.issuedAt, expiresAt: payload.expiresAt };
 }
 
-/** 第二步：把錢包簽好的結果送到 DropHere 登入，建立存取金鑰並保存 */
+/** Info: (20261208 - Luphia) 第二步：把錢包簽好的結果送到 DropHere 登入，建立存取金鑰並保存 */
 export async function finishLink(me: Address, response: SignInResponse) {
   const key = getAddress(me);
   const p = pending.get(key);
@@ -186,13 +187,13 @@ export async function finishLink(me: Address, response: SignInResponse) {
     s.dropHere ??= {};
     s.dropHere[key] = { keyId: created.accessKeyId, secret: seal(created.secretAccessKey), linkedAt: Date.now() };
   });
-  // 舊金鑰以自己撤銷（盡力而為；每個帳戶最多 10 把）
+  // Info: (20261208 - Luphia) 舊金鑰以自己撤銷（盡力而為；每個帳戶最多 10 把）
   if (old && old.keyId !== created.accessKeyId) {
     await dh("/api/v1/me/access-keys/current", { method: "DELETE", bearer: old.token }).catch(() => undefined);
   }
-  // DropHere 的 session 只用來建立金鑰，不保留
+  // Info: (20261208 - Luphia) DropHere 的 session 只用來建立金鑰，不保留
   await dh("/api/v1/auth/session", { method: "DELETE", origin: true, cookie }).catch(() => undefined);
-  // 授權恢復：補刪之前因為沒有房主授權而延後的聊天室
+  // Info: (20261211 - Luphia) 授權恢復：補刪之前因為沒有房主授權而延後的聊天室
   await retryPendingDeletes(key).catch((e) => console.error("[chat] 補刪聊天室失敗", e));
 }
 
@@ -200,23 +201,23 @@ export async function isLinked(me: Address) {
   return !!(await read()).dropHere?.[getAddress(me)];
 }
 
-// ───────────────────────── 房間 ─────────────────────────
+// Info: (20261208 - Luphia) ───────────────────────── 房間 ─────────────────────────
 
 const lc = (a: string) => a.toLowerCase();
 
-/** 兩人的房號：sha256("cafeca-chat:" + 排序後的地址) 前 8 bytes */
+/** Info: (20261208 - Luphia) 兩人的房號：sha256("cafeca-chat:" + 排序後的地址) 前 8 bytes */
 export function roomIdFor(a: Address, b: Address): string {
   const pair = [lc(a), lc(b)].sort().join(",");
   return createHash("sha256").update(`cafeca-chat:${pair}`).digest("hex").slice(0, 16);
 }
 
-/** DropHere 的成員雜湊與房內固定代號（訊息的 authorId、通話的 identity） */
+/** Info: (20261208 - Luphia) DropHere 的成員雜湊與房內固定代號（訊息的 authorId、通話的 identity） */
 const memberHash = (a: string) => createHash("sha256").update(`cafeca:${lc(a)}`).digest("hex");
 export const authorIdFor = (roomId: string, a: string) => createHash("sha256").update(`${roomId}:${memberHash(a)}`).digest("hex").slice(0, 16);
 
 export const isRoomId = (id: string) => /^[0-9a-f]{16}$/.test(id);
 
-/** 確認是這個房間的成員，回傳對方地址 */
+/** Info: (20261208 - Luphia) 確認是這個房間的成員，回傳對方地址 */
 export async function membership(me: Address, roomId: string): Promise<{ peer: Address; members: Address[] }> {
   if (!isRoomId(roomId)) throw new HttpError(404, "找不到這個聊天室");
   const r = (await read()).dropHereRooms?.[roomId];
@@ -226,7 +227,7 @@ export async function membership(me: Address, roomId: string): Promise<{ peer: A
   return { peer: members.find((m) => m !== key) ?? key, members };
 }
 
-/** 開啟（或第一次建立）與對方的聊天室 */
+/** Info: (20261208 - Luphia) 開啟（或第一次建立）與對方的聊天室 */
 export async function ensureRoom(me: Address, peer: Address): Promise<string> {
   const a = getAddress(me);
   const b = getAddress(peer);
@@ -234,7 +235,7 @@ export async function ensureRoom(me: Address, peer: Address): Promise<string> {
   const id = roomIdFor(a, b);
   const existing = (await read()).dropHereRooms?.[id];
   if (existing) {
-    // 之前要求刪除、但還沒刪掉的聊天室：重新開啟時取消刪除並恢復顯示
+    // Info: (20261211 - Luphia) 之前要求刪除、但還沒刪掉的聊天室：重新開啟時取消刪除並恢復顯示
     if (existing.hiddenFor?.length || existing.pendingDelete) {
       await update((s) => {
         const r = s.dropHereRooms?.[id];
@@ -250,7 +251,7 @@ export async function ensureRoom(me: Address, peer: Address): Promise<string> {
     try {
       await dh("/api/v1/me/service-rooms", { method: "POST", bearer: c.token, body: { id, name: "CAFECA chat" } });
     } catch (e) {
-      // 已經是自己的房間（例如本機紀錄遺失）時繼續授權
+      // Info: (20261208 - Luphia) 已經是自己的房間（例如本機紀錄遺失）時繼續授權
       if (!(e instanceof DropHereError && e.code === "CONFLICT" && /own/i.test(e.message))) throw e;
     }
     await dh(`/api/v1/me/service-rooms/${id}`, { method: "PATCH", bearer: c.token, body: { addWriters: [lc(b)] } });
@@ -282,7 +283,7 @@ export async function listRooms(me: Address) {
     .sort((x, y) => y.lastAt - x.lastAt);
 }
 
-// ───────────────────────── 聊天與通話 ─────────────────────────
+// Info: (20261208 - Luphia) ───────────────────────── 聊天與通話 ─────────────────────────
 
 export async function joinChat(me: Address, roomId: string) {
   const { peer, members } = await membership(me, roomId);
@@ -309,6 +310,7 @@ export async function joinChat(me: Address, roomId: string) {
 }
 
 /**
+ * Info: (20261209 - Luphia)
  * 拒接來電（DropHere `POST /api/v1/room/:id/call/decline`）：所有裝置停止響鈴，撥出方收到 call-declined。
  * 帶上響鈴時的 callId，避免誤拒同一間房後來的另一通（409 時回傳目前的通話狀態）。
  */
@@ -319,12 +321,12 @@ export async function declineCall(me: Address, roomId: string, callId: string | 
     try {
       return (await dh<Record<string, unknown>>(`/api/v1/room/${roomId}/call/decline`, { bearer: c.token, body: { ...(callId ? { callId } : {}), reason } })).payload;
     } catch (e) {
-      // 這一通已結束、已加入或已換成另一通：不必再拒接，回傳目前狀態即可
+      // Info: (20261209 - Luphia) 這一通已結束、已加入或已換成另一通：不必再拒接，回傳目前狀態即可
       if (e instanceof DropHereError && e.status === 409) return { stale: true } as Record<string, unknown>;
       throw e;
     }
   });
-  // 在聊天室留下通話紀錄（作者＝拒接的人）；重複拒接（DropHere 回 200 但先前已拒接）不再寫
+  // Info: (20261209 - Luphia) 在聊天室留下通話紀錄（作者＝拒接的人）；重複拒接（DropHere 回 200 但先前已拒接）不再寫
   const already = (result as { call?: { declined?: boolean }; decline?: { at?: number } }).decline?.at;
   if (!result.stale && (!already || Date.now() - already < 10_000)) {
     await postAsUser(me, roomId, reason === "busy" ? CALL_RECORD.busy : CALL_RECORD.declined).catch(() => undefined);
@@ -332,10 +334,10 @@ export async function declineCall(me: Address, roomId: string, callId: string | 
   return result;
 }
 
-/** 通話紀錄訊息（DropHere 網站也看得懂；CAFECA 依作者顯示成「你拒接了來電」或「對方拒絕了通話」） */
+/** Info: (20261209 - Luphia) 通話紀錄訊息（DropHere 網站也看得懂；CAFECA 依作者顯示成「你拒接了來電」或「對方拒絕了通話」） */
 export const CALL_RECORD = { missed: "📞 未接來電", declined: "📞 拒接來電", busy: "📞 忙線中" } as const;
 
-/** 以使用者自己的身分在房間送一則訊息（伺服器端：用存取金鑰加入聊天取得 token） */
+/** Info: (20261209 - Luphia) 以使用者自己的身分在房間送一則訊息（伺服器端：用存取金鑰加入聊天取得 token） */
 async function postAsUser(me: Address, roomId: string, text: string) {
   await withCreds(me, async (c) => {
     const { payload } = await dh<{ token: string }>(`/api/v1/room/${roomId}/chat/join`, { method: "POST", bearer: c.token });
@@ -344,13 +346,13 @@ async function postAsUser(me: Address, roomId: string, text: string) {
   await touchRoom(roomId);
 }
 
-/** 以聊天 token 呼叫 DropHere 的房間 API（送訊息、往前讀取、通話憑證） */
+/** Info: (20261208 - Luphia) 以聊天 token 呼叫 DropHere 的房間 API（送訊息、往前讀取、通話憑證） */
 export async function roomApi<T>(roomId: string, path: string, chatToken: string, body?: unknown, method?: string) {
   if (!/^[A-Za-z0-9._~+/=-]{10,2048}$/.test(chatToken)) throw new HttpError(401, "聊天連線已過期，請重新進入聊天室");
   return (await dh<T>(`/api/v1/room/${roomId}${path}`, { bearer: chatToken, body, method })).payload;
 }
 
-// ───────────────────────── 檔案（S3 預先簽章網址） ─────────────────────────
+// Info: (20261208 - Luphia) ───────────────────────── 檔案（S3 預先簽章網址） ─────────────────────────
 
 function uriEncode(value: string, keepSlash = false): string {
   let out = "";
@@ -365,7 +367,7 @@ function uriEncode(value: string, keepSlash = false): string {
 const hmac = (key: Buffer | string, data: string) => createHmac("sha256", key).update(data, "utf-8").digest();
 const sha256Hex = (data: string) => createHash("sha256").update(data).digest("hex");
 
-/** AWS Signature V4 預先簽章網址（與 DropHere 的 S3 介面相同的作法：只簽 host、UNSIGNED-PAYLOAD） */
+/** Info: (20261208 - Luphia) AWS Signature V4 預先簽章網址（與 DropHere 的 S3 介面相同的作法：只簽 host、UNSIGNED-PAYLOAD） */
 function presign(c: Creds, method: "GET" | "PUT", objectPath: string, expiresIn: number, extraQuery: [string, string][] = []): string {
   const amzDate = new Date().toISOString().replace(/[-:]/g, "").replace(/\.\d{3}/, "");
   const date = amzDate.slice(0, 8);
@@ -399,7 +401,7 @@ export type RoomFile = { key: string; name: string; size: number; lastModified: 
 const xmlUnescape = (s: string) =>
   s.replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&#(\d+);/g, (_, n) => String.fromCharCode(Number(n))).replace(/&amp;/g, "&");
 
-/** 檔名：files/<毫秒時間>-<上傳者地址前 8 碼>/<原始檔名> */
+/** Info: (20261208 - Luphia) 檔名：files/<毫秒時間>-<上傳者地址前 8 碼>/<原始檔名> */
 export const fileNameOf = (key: string) => key.split("/").slice(2).join("/") || key;
 
 function uploaderOf(key: string, members: Address[]): Address | null {
@@ -444,7 +446,7 @@ const cleanName = (name: string) =>
     .trim()
     .slice(0, 150) || "file";
 
-/** 上傳：回傳預先簽章的 PUT 網址，瀏覽器直接上傳到 DropHere */
+/** Info: (20261208 - Luphia) 上傳：回傳預先簽章的 PUT 網址，瀏覽器直接上傳到 DropHere */
 export async function uploadUrl(me: Address, roomId: string, name: string, size: number) {
   await membership(me, roomId);
   if (!Number.isFinite(size) || size <= 0) throw new HttpError(400, "沒有檔案內容");
@@ -456,7 +458,7 @@ export async function uploadUrl(me: Address, roomId: string, name: string, size:
 
 const validKey = (key: string) => key.startsWith(FILE_PREFIX) && !key.split("/").some((p) => p === ".." || p === ".") && key.length < 1024;
 
-/** 閱覽或下載：預先簽章的 GET 網址（1 小時） */
+/** Info: (20261208 - Luphia) 閱覽或下載：預先簽章的 GET 網址（1 小時） */
 export async function fileUrl(me: Address, roomId: string, key: string, download: boolean) {
   await membership(me, roomId);
   if (!validKey(key)) throw new HttpError(400, "檔案路徑錯誤");
@@ -465,7 +467,7 @@ export async function fileUrl(me: Address, roomId: string, key: string, download
   return withCreds(me, async (c) => presign(c, "GET", `/${roomId}/${key}`, 3600, [["response-content-disposition", disposition]]));
 }
 
-// ───────────────────────── 收件匣（帳戶層級：未讀數、來電、即時推送） ─────────────────────────
+// Info: (20261208 - Luphia) ───────────────────────── 收件匣（帳戶層級：未讀數、來電、即時推送） ─────────────────────────
 
 type DhCall = {
   active: boolean;
@@ -485,6 +487,7 @@ type DhRoomSummary = {
 };
 
 /**
+ * Info: (20261208 - Luphia)
  * 我的聊天室摘要：DropHere 帳戶層級的摘要，只保留 CAFECA 的聊天室（同一個帳戶在 DropHere 網站上的其他房間不列出），
  * 並附上對方的地址與代稱。瀏覽器以 streamUrl（一小時有效的 streamToken）直接連 DropHere 的事件串流。
  */
@@ -522,14 +525,14 @@ export async function inboxSummary(me: Address) {
   };
 }
 
-/** 記錄讀到哪一則（只會往後移動；同帳戶的其他裝置會收到 read 事件） */
+/** Info: (20261208 - Luphia) 記錄讀到哪一則（只會往後移動；同帳戶的其他裝置會收到 read 事件） */
 export async function markRead(me: Address, roomId: string, seq: number) {
   await membership(me, roomId);
   if (!Number.isInteger(seq) || seq < 0) throw new HttpError(400, "參數錯誤");
   return withCreds(me, async (c) => (await dh<{ lastRead: number; unread: number; latestSeq: number }>(`/api/v1/room/${roomId}/chat/read`, { bearer: c.token, body: { seq } })).payload);
 }
 
-// ───────────────────────── 帳號刪除 ─────────────────────────
+// Info: (20261208 - Luphia) ───────────────────────── 帳號刪除 ─────────────────────────
 
 export type DropHereDeletion =
   | { via: "key"; result: Record<string, unknown> | null }
@@ -537,6 +540,7 @@ export type DropHereDeletion =
   | { via: "none"; reason: string };
 
 /**
+ * Info: (20261208 - Luphia)
  * 刪除帳號時同步刪除 DropHere 帳戶（CAFECA.md「刪除帳戶與撤銷金鑰」）：
  * 1. 有金鑰：以這個帳戶的金鑰呼叫 DELETE /api/v1/me；200 或 401（金鑰早已失效）才算完成
  * 2. 沒有金鑰：以 DROPHERE_WEBHOOK_SECRET 簽章送出 account-deleted 通知
@@ -552,7 +556,7 @@ export async function deleteDropHereAccount(account: Address): Promise<DropHereD
       return { via: "key", result: payload };
     } catch (e) {
       if (e instanceof DropHereError && e.status === 401) {
-        // 金鑰已失效（例如在 DropHere 網站撤銷）：改用平台通知確保帳戶也刪除
+        // Info: (20261208 - Luphia) 金鑰已失效（例如在 DropHere 網站撤銷）：改用平台通知確保帳戶也刪除
       } else {
         throw new HttpError(502, `DropHere 帳戶刪除失敗，請稍後重試（${(e as Error).message}）`);
       }
@@ -579,16 +583,16 @@ export async function deleteDropHereAccount(account: Address): Promise<DropHereD
   return { via: "webhook", result: j.payload ?? null };
 }
 
-// ───────────────────────── 刪除聊天室（服務條款 2027-01 第五條第 5 項） ─────────────────────────
+// Info: (20261211 - Luphia) ───────────────────────── 刪除聊天室（服務條款 2027-01 第五條第 5 項） ─────────────────────────
 
-/** 任一方刪除聊天室（含對方的內容）要等 2027-01 版服務條款生效；之前只能刪對方沒有傳過訊息或檔案的聊天室 */
+/** Info: (20261211 - Luphia) 任一方刪除聊天室（含對方的內容）要等 2027-01 版服務條款生效；之前只能刪對方沒有傳過訊息或檔案的聊天室 */
 const canDeletePeerContent = () => termsVersion() >= "2027-01";
 const DELETE_ALL_FROM = "2027 年 1 月 1 日";
 const INACTIVE_DAYS = 90;
 
 type ChatPage = { messages?: { seq: number; authorId?: string | null }[]; hasMore?: boolean };
 
-/** 對方有沒有在這間聊天室留下訊息或檔案（最多往前讀 20 頁；讀不完時視為有） */
+/** Info: (20261211 - Luphia) 對方有沒有在這間聊天室留下訊息或檔案（最多往前讀 20 頁；讀不完時視為有） */
 async function peerHasContent(me: Address, roomId: string, peer: Address, latestSeq: number, uploads: RoomFile[]): Promise<boolean> {
   if (uploads.some((f) => f.uploader === peer)) return true;
   if (!latestSeq) return false;
@@ -615,7 +619,7 @@ export type RoomDeletionPreview = {
   lastActivity: number;
 };
 
-/** 刪除前的檢查：檔案數、是否通話中、對方有沒有內容、現在能不能刪 */
+/** Info: (20261211 - Luphia) 刪除前的檢查：檔案數、是否通話中、對方有沒有內容、現在能不能刪 */
 export async function roomDeletionPreview(me: Address, roomId: string): Promise<RoomDeletionPreview> {
   const { peer } = await membership(me, roomId);
   const rec = (await read()).dropHereRooms![roomId];
@@ -642,14 +646,14 @@ export async function roomDeletionPreview(me: Address, roomId: string): Promise<
   };
 }
 
-/** 以房主的 DropHere 授權刪除房間（含訊息與檔案）；房主授權無法使用時回傳 false */
+/** Info: (20261211 - Luphia) 以房主的 DropHere 授權刪除房間（含訊息與檔案）；房主授權無法使用時回傳 false */
 async function dropRoom(roomId: string, owner: Address): Promise<boolean> {
   try {
     await withCreds(owner, (c) => dh(`/api/v1/me/service-rooms/${roomId}`, { method: "DELETE", bearer: c.token }));
     return true;
   } catch (e) {
-    if (e instanceof DropHereError && e.status === 404) return true; // DropHere 上已經不存在
-    if (e instanceof HttpError && e.status === 412) return false; // 房主沒有連結或授權已失效
+    if (e instanceof DropHereError && e.status === 404) return true; // Info: (20261211 - Luphia) DropHere 上已經不存在
+    if (e instanceof HttpError && e.status === 412) return false; // Info: (20261211 - Luphia) 房主沒有連結或授權已失效
     throw e;
   }
 }
@@ -657,6 +661,7 @@ async function dropRoom(roomId: string, owner: Address): Promise<boolean> {
 const nameOf = (s: Awaited<ReturnType<typeof read>>, a: Address) => (s.profiles[a]?.handle ? `@${s.profiles[a].handle}` : `${a.slice(0, 6)}…${a.slice(-4)}`);
 
 /**
+ * Info: (20261211 - Luphia)
  * 刪除聊天室：聊天室的任一方都可以刪除，刪除後雙方的訊息與檔案都消失，並以系統通知告訴另一方。
  * DropHere 只有房主能刪房間，所以由 CAFECA 以房主的授權刪除；
  * 房主的授權暫時無法使用時，先從要求者的清單隱藏，等房主重新連結時補刪。
@@ -673,7 +678,7 @@ export async function deleteRoom(me: Address, roomId: string) {
   await update((st) => {
     const r = st.dropHereRooms?.[roomId];
     if (!r) return;
-    // 刪除聊天室後雙方仍是聯絡人（之後再開始聊天會建立新的空聊天室）
+    // Info: (20261211 - Luphia) 刪除聊天室後雙方仍是聯絡人（之後再開始聊天會建立新的空聊天室）
     st.chatContacts ??= {};
     const pk = [key, peer].map((x) => x.toLowerCase()).sort().join("|");
     st.chatContacts[pk] ??= { a: key.toLowerCase(), b: peer.toLowerCase(), createdAt: Date.now(), source: "room" };
@@ -693,7 +698,7 @@ export async function deleteRoom(me: Address, roomId: string) {
   return { deleted, pending: !deleted, files: p.files };
 }
 
-/** 房主重新連結 DropHere 時：補刪之前延後的聊天室 */
+/** Info: (20261211 - Luphia) 房主重新連結 DropHere 時：補刪之前延後的聊天室 */
 async function retryPendingDeletes(owner: Address) {
   const s = await read();
   for (const [id, r] of Object.entries(s.dropHereRooms ?? {})) {

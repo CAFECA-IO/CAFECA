@@ -12,6 +12,7 @@ import { kycOf, ownerSalt, predictOwner } from "./owner";
 import { enableOwner, verifyAccountPasskey } from "./relay";
 
 /**
+ * Info: (20261211 - Luphia)
  * 配對：新的 drone 經 CAFECA（發行者）加入主人（Borg 配對規格第 2 版，2026-12-11 定案）。
  * - drone 端以 cafeca_pair_open／wait／cancel 呼叫（/api/borg/drone，drone 金鑰簽章；不要求已是會員）
  * - 方式 A：drone 給主人合約地址 → CAFECA 以系統通知請主人同意；方式 B：drone 顯示 QR → 會員在 /borg/pair 送出 code 後同意
@@ -47,12 +48,12 @@ const HOUR = 3_600_000;
 const origin = () => process.env.PUBLIC_ORIGIN?.split(",")[0]?.trim() || "https://cafeca.io";
 const short = (a: string) => `${a.slice(0, 6)}…${a.slice(-4)}`;
 
-/** 同意摘要（§5.2）：keccak256("cafeca-borg-pair-approve" ‖ uint256(chainId) ‖ keccak256(utf8(pair)) ‖ drone ‖ owner) */
+/** Info: (20261211 - Luphia) 同意摘要（§5.2）：keccak256("cafeca-borg-pair-approve" ‖ uint256(chainId) ‖ keccak256(utf8(pair)) ‖ drone ‖ owner) */
 export function approveDigest(chainId: number, pair: string, drone: Address, owner: Address): Hex {
   return keccak256(concat([stringToHex("cafeca-borg-pair-approve"), numberToHex(chainId, { size: 32 }), keccak256(stringToHex(pair)), drone, owner]));
 }
 
-/** RFC 4648 base32（小寫、不補 =）→ 位元組；26 個字元 = 16 個位元組 */
+/** Info: (20261211 - Luphia) RFC 4648 base32（小寫、不補 =）→ 位元組；26 個字元 = 16 個位元組 */
 export function base32Decode(s: string): Uint8Array | null {
   const A = "abcdefghijklmnopqrstuvwxyz234567";
   if (!/^[a-z2-7]+$/.test(s)) return null;
@@ -67,17 +68,17 @@ export function base32Decode(s: string): Uint8Array | null {
       bits -= 8;
     }
   }
-  if (bits > 0 && (value & ((1 << bits) - 1)) !== 0) return null; // 尾端多餘的位元必須是 0
+  if (bits > 0 && (value & ((1 << bits) - 1)) !== 0) return null; // Info: (20261211 - Luphia) 尾端多餘的位元必須是 0
   return new Uint8Array(out);
 }
 
-/** label：去掉控制字元與網址，最多 64 字 */
+/** Info: (20261211 - Luphia) label：去掉控制字元與網址，最多 64 字 */
 export function cleanLabel(v: unknown): string {
   if (typeof v !== "string") return "";
   return [...v.replace(/[\u0000-\u001f\u007f-\u009f]/g, " ").replace(/\b(?:https?:\/\/|www\.)\S+/gi, "").replace(/\s+/g, " ").trim()].slice(0, 64).join("");
 }
 
-// ───────────────────────── 限速（記憶體）與清理 ─────────────────────────
+// Info: (20261211 - Luphia) ───────────────────────── 限速（記憶體）與清理 ─────────────────────────
 
 const g = globalThis as unknown as { cafecaPairHits?: Map<string, number[]> };
 const hits = () => (g.cafecaPairHits ??= new Map());
@@ -93,7 +94,7 @@ function hit(key: string, limit: number) {
   return true;
 }
 
-/** 到期：pending 過期 → expired（去掉 label 與 code）；結束 30 天後刪除紀錄。回傳這次到期的配對（稽核用） */
+/** Info: (20261211 - Luphia) 到期：pending 過期 → expired（去掉 label 與 code）；結束 30 天後刪除紀錄。回傳這次到期的配對（稽核用） */
 function tidy(s: Store, now = Date.now()) {
   const expired: BorgPair[] = [];
   for (const [id, p] of Object.entries(s.borgPairs ?? {})) {
@@ -117,7 +118,7 @@ async function auditExpired(list: BorgPair[]) {
 
 const isLive = (p: BorgPair, now = Date.now()) => p.status === "pending" && p.expiresAt > now;
 
-// ───────────────────────── drone 端（JSON-RPC） ─────────────────────────
+// Info: (20261211 - Luphia) ───────────────────────── drone 端（JSON-RPC） ─────────────────────────
 
 export async function pairOpen(droneAddr: Address, params: Record<string, unknown>, ip: string) {
   const cfg = await requireBorg();
@@ -143,7 +144,7 @@ export async function pairOpen(droneAddr: Address, params: Record<string, unknow
     s.borgPairs ??= {};
     const all = Object.values(s.borgPairs);
     const now = Date.now();
-    // 冪等：同一隻 drone 對同一位主人已有待處理的配對
+    // Info: (20261211 - Luphia) 冪等：同一隻 drone 對同一位主人已有待處理的配對
     if (owner) {
       const same = all.find((p) => isLive(p, now) && p.mode === "A" && p.drone === drone && p.owner === lower(owner!));
       if (same) return { pair: same, created: false, expired };
@@ -241,7 +242,7 @@ export async function pairCancel(drone: Address, params: Record<string, unknown>
   return { ok: true };
 }
 
-// ───────────────────────── 會員端 ─────────────────────────
+// Info: (20261211 - Luphia) ───────────────────────── 會員端 ─────────────────────────
 
 function view(s: Store, p: BorgPair, account: string) {
   const o = s.borgOwners?.[lower(account)];
@@ -255,13 +256,13 @@ function view(s: Store, p: BorgPair, account: string) {
     expiresAt: p.expiresAt,
     status: p.status,
     owner: o?.owner ?? null,
-    /** 已有主人合約時直接簽這個摘要；沒有時先以 action=digest 取得（主人合約地址由這把 Passkey 決定） */
+    /** Info: (20261211 - Luphia) 已有主人合約時直接簽這個摘要；沒有時先以 action=digest 取得（主人合約地址由這把 Passkey 決定） */
     digest: o ? approveDigest(p.chainId, p.id, getAddress(p.drone), getAddress(o.owner)) : null,
     l2: kycOf(s, account).l2,
   };
 }
 
-/** 「設定 → 區塊鏈智能代理」的加入請求（方式 A，拒絕冷卻期內的不列） */
+/** Info: (20261211 - Luphia) 「設定 → 區塊鏈智能代理」的加入請求（方式 A，拒絕冷卻期內的不列） */
 export async function myPairRequests(account: string) {
   const s = await read();
   const now = Date.now();
@@ -271,7 +272,7 @@ export async function myPairRequests(account: string) {
     .map((p) => view(s, p, account));
 }
 
-/** 配對頁讀取或送出 code（方式 B）：比對 keccak256(code) 後綁定這位會員 */
+/** Info: (20261211 - Luphia) 配對頁讀取或送出 code（方式 B）：比對 keccak256(code) 後綁定這位會員 */
 export async function openPair(account: string, pairId: string, code?: string) {
   const r = await update((s) => {
     const expired = tidy(s);
@@ -303,7 +304,7 @@ export async function openPair(account: string, pairId: string, code?: string) {
   return r.view!;
 }
 
-/** 還沒有主人合約時：這把 Passkey 會成為根 Passkey，主人合約地址由它決定，回傳要簽的同意摘要 */
+/** Info: (20261211 - Luphia) 還沒有主人合約時：這把 Passkey 會成為根 Passkey，主人合約地址由它決定，回傳要簽的同意摘要 */
 export async function pairDigestFor(account: string, pairId: string, passkey: { qx?: string; qy?: string; rpIdHash?: string }) {
   const cfg = await requireBorg();
   const v = await openPair(account, pairId);
@@ -315,6 +316,7 @@ export async function pairDigestFor(account: string, pairId: string, passkey: { 
 }
 
 /**
+ * Info: (20261211 - Luphia)
  * 同意：會員以 Passkey 簽同意摘要。沒有主人合約時，簽署的 Passkey 成為根 Passkey 並建立主人合約（一次確認）。
  * 之後簽主人身分憑證、把 drone 加為會員的 drone，drone 的 pair_wait 會收到結果。
  */
@@ -326,7 +328,7 @@ export async function approvePair(account: string, pairId: string, proof: { pass
   if (owner) {
     await verifyAccountPasskey(account, approveDigest(v.chainId, pairId, v.drone, getAddress(owner)), proof.passkey, proof.sig);
   } else {
-    // 主人合約地址由簽署的 Passkey 決定：以簽章裡的 rpIdHash 算出地址與摘要，驗證後以這把 Passkey 建立主人合約
+    // Info: (20261211 - Luphia) 主人合約地址由簽署的 Passkey 決定：以簽章裡的 rpIdHash 算出地址與摘要，驗證後以這把 Passkey 建立主人合約
     const ad = proof.sig?.authenticatorData ?? "";
     if (!proof.passkey || !/^0x[0-9a-fA-F]{74,}$/.test(ad)) throw new HttpError(400, "請以這台裝置的 Passkey 確認");
     const predicted = predictOwner(cfg.ownerFactory, cfg.protocol, await ownerSalt(account), proof.passkey.qx, proof.passkey.qy, lower(ad.slice(0, 66)) as Hex);
@@ -363,7 +365,7 @@ export async function declinePair(account: string, pairId: string) {
   return { ok: true };
 }
 
-/** 帳號刪除：配對請求與冷卻紀錄一併刪除 */
+/** Info: (20261211 - Luphia) 帳號刪除：配對請求與冷卻紀錄一併刪除 */
 export function removePairs(s: Store, account: string) {
   let n = 0;
   for (const [id, p] of Object.entries(s.borgPairs ?? {}))

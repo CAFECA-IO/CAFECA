@@ -6,7 +6,7 @@ import { env } from "./env";
 import { HttpError } from "./session";
 import { update, type KycCase } from "./store";
 
-/** KYC 紀錄的本人識別：身分證字號只保存 HMAC（由後台 OCR 擷取後計算） */
+/** Info: (20260927 - Luphia) KYC 紀錄的本人識別：身分證字號只保存 HMAC（由後台 OCR 擷取後計算） */
 export function kycIdHash(idNumber: string) {
   return createHmac("sha256", env.kycRecordSecret()).update(idNumber.trim().toUpperCase()).digest("hex");
 }
@@ -14,7 +14,7 @@ export function kycIdHash(idNumber: string) {
 export const LIVENESS_ACTIONS = ["up", "down", "left", "right", "blink", "speak"] as const;
 export type LivenessAction = (typeof LIVENESS_ACTIONS)[number];
 
-/** 一次性活體挑戰：6 個動作隨機排序（上下左右轉頭、眨眼、念 4 位數字），10 分鐘內有效 */
+/** Info: (20260927 - Luphia) 一次性活體挑戰：6 個動作隨機排序（上下左右轉頭、眨眼、念 4 位數字），10 分鐘內有效 */
 export async function newLivenessChallenge() {
   const id = randomBytes(12).toString("hex");
   const code = String(randomInt(0, 10000)).padStart(4, "0");
@@ -43,6 +43,7 @@ async function fileOf(form: FormData, key: string, kind: "image" | "video", min:
 }
 
 /**
+ * Info: (20260927 - Luphia)
  * 收下一份 KYC 證據並建立案件：
  * - 證件正反面：裝置端已疊浮水印的 JPEG（伺服器不會、也無從取得原圖）
  * - 臉部影像＋動作序列：必須與這次挑戰的 6 個動作順序一致、時間合理

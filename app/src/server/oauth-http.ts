@@ -3,7 +3,7 @@ import { OAuthError } from "./agents";
 
 const NO_STORE = { "cache-control": "no-store", pragma: "no-cache" };
 
-/** 權杖端點的表單（也接受 JSON） */
+/** Info: (20261209 - Luphia) 權杖端點的表單（也接受 JSON） */
 export async function readForm(req: Request) {
   const type = req.headers.get("content-type") ?? "";
   if (type.includes("application/json")) {

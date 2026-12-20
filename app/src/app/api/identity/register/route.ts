@@ -12,6 +12,7 @@ import { takeVerifiedKey } from "@/server/passkey-auth/verified-key";
 import { writeAudit } from "@/server/audit";
 
 /**
+ * Info: (20261207 - Luphia)
  * 登記身分（資料庫為準，不需要區塊鏈；docs/identity-continuity-plan.md 第 1 階段）
  *   GET  → 挑戰
  *   POST { kind: "v2" | "legacy", passkey: { credentialId, qx, qy, rpIdHash, label? }, assertion? }
@@ -36,7 +37,7 @@ export const POST = handle(async (req: Request) => {
   };
   const pk = b.passkey;
   if (!pk || !isHex(pk.qx) || !isHex(pk.qy) || !isHex(pk.rpIdHash) || pk.qx.length !== 66 || pk.qy.length !== 66) throw new HttpError(400, "金鑰格式錯誤");
-  // 新身分：有 ERC-7739 世代的工廠（factory3）時用 v3；這把金鑰在第一代工廠已經有身分（資料庫或鏈上）時沿用 v2
+  // Info: (20261211 - Luphia) 新身分：有 ERC-7739 世代的工廠（factory3）時用 v3；這把金鑰在第一代工廠已經有身分（資料庫或鏈上）時沿用 v2
   let kind: "v2" | "legacy" | "v3" = b.kind === "legacy" ? "legacy" : DEPLOYMENT.factory3 ? "v3" : "v2";
   if (kind === "v3") {
     const v2 = identityIdFor("v2", pk.qx, pk.qy);

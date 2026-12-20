@@ -2,6 +2,7 @@ import { handle, requireSession } from "@/server/session";
 import { mySystemNotices, readSystemNotices } from "@/server/system-notices";
 
 /**
+ * Info: (20261210 - Luphia)
  * 系統通知（小鈴鐺）
  * GET ?limit= → { unread, notices }
  * POST { ids: string[] | "all" } → 標為已讀

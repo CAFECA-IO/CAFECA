@@ -24,13 +24,14 @@ import { ContactsPanel, InvitesPanel, type Overview } from "./contacts";
 import { useConfirm } from "@/components/admin-ui";
 
 /**
+ * Info: (20261208 - Luphia)
  * 聊天：串接 DropHere 的 CAFECA Room（兩人一間）。
  * 文字與位置訊息、視訊通話、檔案分享（閱覽與下載）；進入聊天室時隱藏下方選單。
  */
 
 type RoomItem = { id: string; peer: Address; handle: string | null; peerLinked: boolean; lastAt: number };
 type DeletionPreview = { files: number; callActive: boolean; peerContent: boolean; allowed: boolean; reason: string | null; inactive: boolean; lastActivity: number };
-/** 久未使用：最後一則訊息（或建立時間）超過 90 天 */
+/** Info: (20261211 - Luphia) 久未使用：最後一則訊息（或建立時間）超過 90 天 */
 const INACTIVE_MS = 90 * 86_400_000;
 type Person = { address: Address; handle: string | null };
 type Joined = {
@@ -53,9 +54,9 @@ type Msg = {
 type RoomFile = { key: string; name: string; size: number; lastModified: number; uploader: Address | null };
 
 const NOT_LINKED = "DROPHERE_NOT_LINKED";
-/** 檔案分享訊息：「📎 <房間內的檔案路徑>」（DropHere 網站上也看得懂） */
+/** Info: (20261208 - Luphia) 檔案分享訊息：「📎 <房間內的檔案路徑>」（DropHere 網站上也看得懂） */
 const FILE_MSG = /^📎 (files\/\d+-[0-9a-f]{8}\/.+)$/;
-/** 通話紀錄：作者是拒接的人（拒接、忙線）或撥出的人（未接） */
+/** Info: (20261209 - Luphia) 通話紀錄：作者是拒接的人（拒接、忙線）或撥出的人（未接） */
 const CALL_MSG = /^📞 (未接來電|已取消通話|拒接來電|忙線中|通話時長 [\d:]+)$/;
 function callRecordText(kind: string, mine: boolean) {
   if (kind === "未接來電") return mine ? "對方未接聽" : "未接來電";
@@ -64,11 +65,11 @@ function callRecordText(kind: string, mine: boolean) {
   if (kind === "忙線中") return mine ? "你以忙線中拒接" : "對方忙線中";
   return kind;
 }
-/** 對方看來是漏接的紀錄（紅字） */
+/** Info: (20261209 - Luphia) 對方看來是漏接的紀錄（紅字） */
 const isMissedFor = (kind: string, mine: boolean) => !mine && (kind === "未接來電" || kind === "已取消通話");
 const fileNameOf = (key: string) => key.split("/").slice(2).join("/") || key;
 
-/** 顯示名稱：對方已設定代稱時顯示 @代稱，否則顯示縮短的地址 */
+/** Info: (20261208 - Luphia) 顯示名稱：對方已設定代稱時顯示 @代稱，否則顯示縮短的地址 */
 const displayName = (p: { address: string; handle: string | null } | null | undefined, fallback = "對方") =>
   p ? (p.handle ? `@${p.handle}` : short(p.address)) : fallback;
 
@@ -106,16 +107,17 @@ function ChatBody({ room, setRoom }: { room: RoomItem | null; setRoom: (r: RoomI
   const [rooms, setRooms] = useState<RoomItem[] | null>(null);
   const [newPeer, setNewPeer] = useState("");
   const [note, setNote] = useState("");
-  /** 邀請與聯絡人（服務條款 2027-01 第五條第 4 項） */
+  /** Info: (20261211 - Luphia) 邀請與聯絡人（服務條款 2027-01 第五條第 4 項） */
   const [overview, setOverview] = useState<Overview | null>(null);
-  /** 從「可以通話的對象」按通話：開啟聊天室後自動撥出 */
+  /** Info: (20261211 - Luphia) 從「可以通話的對象」按通話：開啟聊天室後自動撥出 */
   const [startCall, setStartCall] = useState<{ roomId: string; at: number } | null>(null);
   const [busy, setBusy] = useState(false);
   const inbox = useInbox();
-  /** 從來電畫面接聽：開啟該聊天室並加入通話 */
+  /** Info: (20261208 - Luphia) 從來電畫面接聽：開啟該聊天室並加入通話 */
   const [pendingCall, setPendingCall] = useState<{ roomId: string; at: number } | null>(null);
   const [notifyPerm, setNotifyPerm] = useState<NotificationPermission | "unsupported">("unsupported");
   useEffect(() => {
+    // Deprecated: (20261220 - Luphia) remove eslint-disable
     // eslint-disable-next-line react-hooks/set-state-in-effect
     setNotifyPerm(typeof Notification === "undefined" ? "unsupported" : Notification.permission);
   }, []);
@@ -129,12 +131,12 @@ function ChatBody({ room, setRoom }: { room: RoomItem | null; setRoom: (r: RoomI
     }
   }, [toast]);
 
-  // 刪除聊天室：先檢查（通話中、對方的內容），再以確認對話框說明影響；雙方的訊息與檔案都會刪除
+  // Info: (20261211 - Luphia) 刪除聊天室：先檢查（通話中、對方的內容），再以確認對話框說明影響；雙方的訊息與檔案都會刪除
   const confirm = useConfirm();
-  /** 向左滑開的聊天室（同一時間只開一列） */
+  /** Info: (20261211 - Luphia) 向左滑開的聊天室（同一時間只開一列） */
   const [swiped, setSwiped] = useState<string | null>(null);
   const [cleanup, setCleanup] = useState(false);
-  /** 判斷「久未使用」的基準時間（開啟頁面時） */
+  /** Info: (20261211 - Luphia) 判斷「久未使用」的基準時間（開啟頁面時） */
   const [now] = useState(() => Date.now());
   const removeRoom = useCallback(
     async (r: RoomItem): Promise<boolean> => {
@@ -169,13 +171,15 @@ function ChatBody({ room, setRoom }: { room: RoomItem | null; setRoom: (r: RoomI
     api<{ linked: boolean }>("/api/drophere/link")
       .then((r) => setLinked(r.linked))
       .catch(() => setLinked(false));
-    // 由 id 深連結開啟：預填聊天對象
+    // Info: (20261208 - Luphia) 由 id 深連結開啟：預填聊天對象
     const w = new URLSearchParams(window.location.search).get("with");
+    // Deprecated: (20261220 - Luphia) remove eslint-disable
     // eslint-disable-next-line react-hooks/set-state-in-effect
     if (w) setNewPeer(w);
   }, []);
 
   useEffect(() => {
+    // Deprecated: (20261220 - Luphia) remove eslint-disable
     // eslint-disable-next-line react-hooks/set-state-in-effect
     if (linked) loadRooms();
   }, [linked, loadRooms]);
@@ -192,16 +196,17 @@ function ChatBody({ room, setRoom }: { room: RoomItem | null; setRoom: (r: RoomI
     return () => clearInterval(t);
   }, [linked, loadOverview]);
 
-  // 對方剛建立的聊天室（收件匣先收到）：重新讀取清單
+  // Info: (20261208 - Luphia) 對方剛建立的聊天室（收件匣先收到）：重新讀取清單
   const known = useMemo(() => new Set((rooms ?? []).map((r) => r.id)), [rooms]);
   const hasNew = !!rooms && inbox.rooms.some((r) => !known.has(r.id));
   useEffect(() => {
+    // Deprecated: (20261220 - Luphia) remove eslint-disable
     // eslint-disable-next-line react-hooks/set-state-in-effect
     if (hasNew) loadRooms();
   }, [hasNew, loadRooms]);
 
-  // 進入聊天室時加一筆瀏覽紀錄（網址帶 ?room=），返回鍵回到清單；從其他頁（通知等）返回時依網址重新開啟聊天室
-  /** 這個聊天室是不是由清單開啟（有自己的瀏覽紀錄可以返回） */
+  // Info: (20261210 - Luphia) 進入聊天室時加一筆瀏覽紀錄（網址帶 ?room=），返回鍵回到清單；從其他頁（通知等）返回時依網址重新開啟聊天室
+  /** Info: (20261210 - Luphia) 這個聊天室是不是由清單開啟（有自己的瀏覽紀錄可以返回） */
   const pushed = useRef(false);
   const open = useCallback(
     (r: RoomItem) => {
@@ -219,7 +224,7 @@ function ChatBody({ room, setRoom }: { room: RoomItem | null; setRoom: (r: RoomI
     window.addEventListener("popstate", onPop);
     return () => window.removeEventListener("popstate", onPop);
   }, [setRoom]);
-  // 網址帶 ?room=（重新整理、從通知頁返回）：開啟那間聊天室
+  // Info: (20261210 - Luphia) 網址帶 ?room=（重新整理、從通知頁返回）：開啟那間聊天室
   const wanted = useRef<string | null>(null);
   useEffect(() => {
     wanted.current = new URLSearchParams(window.location.search).get("room");
@@ -236,7 +241,7 @@ function ChatBody({ room, setRoom }: { room: RoomItem | null; setRoom: (r: RoomI
     pushed.current = false;
     setRoom(r);
   }, [rooms, inbox.rooms, room, setRoom]);
-  // 接聽來電：開啟那間聊天室（已開著時直接加入通話）
+  // Info: (20261208 - Luphia) 接聽來電：開啟那間聊天室（已開著時直接加入通話）
   const { answer, clearAnswer } = inbox;
   useEffect(() => {
     if (!answer) return;
@@ -246,6 +251,7 @@ function ChatBody({ room, setRoom }: { room: RoomItem | null; setRoom: (r: RoomI
     })();
     if (!r) return;
     clearAnswer();
+    // Deprecated: (20261220 - Luphia) remove eslint-disable
     // eslint-disable-next-line react-hooks/set-state-in-effect
     setPendingCall(answer);
     if (room?.id !== r.id) open(r);
@@ -275,7 +281,7 @@ function ChatBody({ room, setRoom }: { room: RoomItem | null; setRoom: (r: RoomI
     }
   };
 
-  /** 開啟與聯絡人的聊天室（第一次開啟時建立）；call：開啟後自動撥出 */
+  /** Info: (20261211 - Luphia) 開啟與聯絡人的聊天室（第一次開啟時建立）；call：開啟後自動撥出 */
   const openPeer = async (p: { address: Address; handle: string | null }, call = false) => {
     try {
       const { id } = await api<{ id: string }>("/api/rooms", { peer: p.address });
@@ -288,7 +294,7 @@ function ChatBody({ room, setRoom }: { room: RoomItem | null; setRoom: (r: RoomI
     }
   };
 
-  /** 送出邀請：已經是聯絡人就直接開啟聊天室；對方也邀請過我時直接成為聯絡人 */
+  /** Info: (20261211 - Luphia) 送出邀請：已經是聯絡人就直接開啟聊天室；對方也邀請過我時直接成為聯絡人 */
   const start = async () => {
     setBusy(true);
     try {
@@ -466,6 +472,7 @@ function ChatBody({ room, setRoom }: { room: RoomItem | null; setRoom: (r: RoomI
 type AgentRow = { key: string; href: string; name: string; mono?: boolean; sub: string; last: string; at: number; unread: number };
 
 /**
+ * Info: (20261210 - Luphia)
  * 智能代理（與一般用戶分開列出）：
  * - 公司登記的智能代理傳來的通知，每個智能代理一個對話
  * - 自己的區塊鏈智能代理（ADR-15；功能關閉或沒有時不列）
@@ -560,7 +567,7 @@ const ICON = {
   more: "M5 12h.01M12 12h.01M19 12h.01",
 };
 
-/** 整理：列出久未使用的聊天室，多選後一次刪除（逐間檢查能不能刪、各有幾個檔案） */
+/** Info: (20261211 - Luphia) 整理：列出久未使用的聊天室，多選後一次刪除（逐間檢查能不能刪、各有幾個檔案） */
 function CleanupSheet({ rooms, lastActivity, onClose, onDone }: { rooms: RoomItem[]; lastActivity: (r: RoomItem) => number; onClose: () => void; onDone: () => void }) {
   const toast = useToast();
   const confirm = useConfirm();
@@ -675,7 +682,7 @@ function CleanupSheet({ rooms, lastActivity, onClose, onDone }: { rooms: RoomIte
   );
 }
 
-// ───────────────────────── 聊天室 ─────────────────────────
+// Info: (20261208 - Luphia) ───────────────────────── 聊天室 ─────────────────────────
 
 function RoomView({
   room,
@@ -687,7 +694,7 @@ function RoomView({
   onUnlinked,
 }: {
   room: RoomItem;
-  /** 從「可以通話的對象」按通話：進入後自動撥出（只用一次） */
+  /** Info: (20261211 - Luphia) 從「可以通話的對象」按通話：進入後自動撥出（只用一次） */
   autoCall: number | null;
   onAutoCalled: () => void;
   autoAnswer: number | null;
@@ -699,13 +706,13 @@ function RoomView({
   const inbox = useInbox();
   const [joined, setJoined] = useState<Joined | null>(null);
   const [msgs, setMsgs] = useState<Msg[]>([]);
-  /** 已收到聊天記錄（事件串流的 ready）；之前一律顯示載入動畫，不能顯示「沒有訊息」 */
+  /** Info: (20261208 - Luphia) 已收到聊天記錄（事件串流的 ready）；之前一律顯示載入動畫，不能顯示「沒有訊息」 */
   const [loaded, setLoaded] = useState(false);
   const [hasMore, setHasMore] = useState(false);
   const [tab, setTab] = useState<"chat" | "files">("chat");
   const [files, setFiles] = useState<RoomFile[] | null>(null);
   const [callCount, setCallCount] = useState(0);
-  /** 通話：outgoing＝我撥出（等待接聽）；incoming＝我接聽來電 */
+  /** Info: (20261208 - Luphia) 通話：outgoing＝我撥出（等待接聽）；incoming＝我接聽來電 */
   const [call, setCall] = useState<"outgoing" | "incoming" | null>(null);
   const [viewing, setViewing] = useState<{ key: string; name: string } | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -730,7 +737,7 @@ function RoomView({
     }
   }, [room.id, fail]);
 
-  // 加入聊天並接收事件串流；token 過期或連線被關閉時重新加入
+  // Info: (20261208 - Luphia) 加入聊天並接收事件串流；token 過期或連線被關閉時重新加入
   useEffect(() => {
     let es: EventSource | null = null;
     let timer: ReturnType<typeof setTimeout> | null = null;
@@ -779,7 +786,7 @@ function RoomView({
           }
         };
         es.onerror = () => {
-          // 非 200（token 過期等）時 EventSource 會停止重連：重新 join
+          // Info: (20261208 - Luphia) 非 200（token 過期等）時 EventSource 會停止重連：重新 join
           if (es?.readyState === EventSource.CLOSED && !closed) {
             es = null;
             timer = setTimeout(connect, 3000);
@@ -800,11 +807,12 @@ function RoomView({
   }, [room.id, fail, loadFiles]);
 
   useEffect(() => {
+    // Deprecated: (20261220 - Luphia) remove eslint-disable
     // eslint-disable-next-line react-hooks/set-state-in-effect
     loadFiles();
   }, [loadFiles]);
 
-  // 捲動：第一次載入直接到底；在底部附近時跟著新訊息捲動；自己送出後一律捲到最底部
+  // Info: (20261210 - Luphia) 捲動：第一次載入直接到底；在底部附近時跟著新訊息捲動；自己送出後一律捲到最底部
   const forceUntil = useRef(0);
   const firstScroll = useRef(true);
   useEffect(() => {
@@ -820,30 +828,32 @@ function RoomView({
     firstScroll.current = false;
   }, [msgs.length, tab, composerH]);
 
-  // 收件匣：這間房開著（通話中時不再顯示來電）
+  // Info: (20261208 - Luphia) 收件匣：這間房開著（通話中時不再顯示來電）
   const { setActive, markRead } = inbox;
   useEffect(() => {
     setActive(room.id, !!call);
     return () => setActive(null, false);
   }, [room.id, call, setActive]);
 
-  // 從來電畫面接聽：只用一次（之前沒清掉，之後再進這間房會自動加入空的通話，房內的來電畫面也因此被當成通話中而不顯示）
+  // Info: (20261210 - Luphia) 從來電畫面接聽：只用一次（之前沒清掉，之後再進這間房會自動加入空的通話，房內的來電畫面也因此被當成通話中而不顯示）
   useEffect(() => {
     if (!autoAnswer) return;
+    // Deprecated: (20261220 - Luphia) remove eslint-disable
     // eslint-disable-next-line react-hooks/set-state-in-effect
     setCall("incoming");
     onAutoAnswered();
   }, [autoAnswer, onAutoAnswered]);
 
-  // 從聯絡人清單按通話：等聊天連線就緒（可以通話）後撥出
+  // Info: (20261211 - Luphia) 從聯絡人清單按通話：等聊天連線就緒（可以通話）後撥出
   useEffect(() => {
     if (!autoCall || !joined) return;
     onAutoCalled();
+    // Deprecated: (20261220 - Luphia) remove eslint-disable
     // eslint-disable-next-line react-hooks/set-state-in-effect
     if (joined.call.enabled !== false) setCall("outgoing");
   }, [autoCall, joined, onAutoCalled]);
 
-  // 檔案：加一筆瀏覽紀錄，返回（按鈕或手勢）回到聊天
+  // Info: (20261210 - Luphia) 檔案：加一筆瀏覽紀錄，返回（按鈕或手勢）回到聊天
   const openFiles = () => {
     window.history.pushState({ chatRoom: room.id, files: true }, "", window.location.href);
     setTab("files");
@@ -858,7 +868,7 @@ function RoomView({
     return () => window.removeEventListener("popstate", onPop);
   }, []);
 
-  // 已讀：聊天分頁在前景時，讀到最新一則
+  // Info: (20261208 - Luphia) 已讀：聊天分頁在前景時，讀到最新一則
   const latest = msgs.length ? msgs[msgs.length - 1].seq : 0;
   useEffect(() => {
     if (!latest || tab !== "chat") return;
@@ -884,7 +894,7 @@ function RoomView({
 
   const post = useCallback(
     async (body: Record<string, unknown>) => {
-      // 自己送出：接下來幾秒內新訊息（含串流送回的這則）都捲到最底部
+      // Info: (20261210 - Luphia) 自己送出：接下來幾秒內新訊息（含串流送回的這則）都捲到最底部
       stick.current = true;
       forceUntil.current = Date.now() + 5000;
       scrollToEnd();
@@ -914,7 +924,7 @@ function RoomView({
 
   return (
     <div className="flex min-h-[calc(100dvh-1rem)] flex-col">
-      {/* 置頂列（取代 App 標題列）：返回、對方、檔案、通知、通話 */}
+      {/* Info: (20261210 - Luphia) 置頂列（取代 App 標題列）：返回、對方、檔案、通知、通話 */}
       <div className="sticky top-0 z-40 -mx-4 mb-3 flex items-center gap-2 bg-bg/80 px-4 pb-2.5 pt-[calc(env(safe-area-inset-top)+0.75rem)] backdrop-blur-md">
         <button onClick={tab === "files" ? closeFiles : onBack} className="-ml-1.5 grid size-9 shrink-0 place-items-center rounded-lg text-brand hover:bg-surface-2" aria-label="返回聊天清單" title="返回">
           <Icon d="M15 5l-7 7 7 7" className="size-5" />
@@ -1019,7 +1029,7 @@ function RoomView({
 
       {!notice && (
         <>
-          {/* 輸入列固定在畫面底部，這裡保留同樣高度，最後一則訊息不會被擋住 */}
+          {/* Info: (20261208 - Luphia) 輸入列固定在畫面底部，這裡保留同樣高度，最後一則訊息不會被擋住 */}
           <div aria-hidden className="shrink-0" style={{ height: composerH }} />
           <Composer roomId={room.id} ready={!!joined} post={post} onUploaded={loadFiles} onError={fail} onHeight={setComposerH} />
         </>
@@ -1032,11 +1042,11 @@ function RoomView({
           peer={callPeer}
           serverCall={inbox.rooms.find((r) => r.id === room.id)?.call ?? null}
           onLeave={(keepalive) => {
-            // DropHere call/leave：立即移出通話，對方未接起前掛斷時對方所有裝置馬上停止響鈴
+            // Info: (20261209 - Luphia) DropHere call/leave：立即移出通話，對方未接起前掛斷時對方所有裝置馬上停止響鈴
             fetch(`/api/rooms/${room.id}/call/leave`, { method: "POST", headers: { "x-chat-token": tokenRef.current }, keepalive: !!keepalive }).catch(() => undefined);
           }}
           onFinished={({ outcome, seconds }) => {
-            // 聊天室的通話紀錄由撥出方寫入（拒接由拒接的人在伺服器端寫入）
+            // Info: (20261209 - Luphia) 聊天室的通話紀錄由撥出方寫入（拒接由拒接的人在伺服器端寫入）
             if (call !== "outgoing") return;
             const text = outcome === "cancelled" ? "📞 已取消通話" : outcome === "unanswered" ? "📞 未接來電" : outcome === "completed" ? `📞 通話時長 ${fmtDuration(seconds)}` : null;
             if (text) post({ text }).catch(() => undefined);
@@ -1060,7 +1070,7 @@ function merge(cur: Msg[], add: Msg[]): Msg[] {
   return [...map.values()].sort((a, b) => a.seq - b.seq);
 }
 
-// ───────────────────────── 輸入列 ─────────────────────────
+// Info: (20261208 - Luphia) ───────────────────────── 輸入列 ─────────────────────────
 
 type Loc = { lat: number; lng: number; accuracy: number };
 
@@ -1077,7 +1087,7 @@ function Composer({
   post: (body: Record<string, unknown>) => Promise<void>;
   onUploaded: () => void;
   onError: (e: unknown) => void;
-  /** 輸入列高度改變時回報（輸入多行文字、開啟選單） */
+  /** Info: (20261208 - Luphia) 輸入列高度改變時回報（輸入多行文字、開啟選單） */
   onHeight: (h: number) => void;
 }) {
   const toast = useToast();
@@ -1086,7 +1096,7 @@ function Composer({
   const area = useRef<HTMLTextAreaElement>(null);
   const keyboard = useKeyboardInset();
 
-  // 回報高度給聊天室保留空間（含螢幕鍵盤遮住的高度，捲到底時最後一則才不會被擋住）
+  // Info: (20261210 - Luphia) 回報高度給聊天室保留空間（含螢幕鍵盤遮住的高度，捲到底時最後一則才不會被擋住）
   useEffect(() => {
     const el = bar.current;
     if (!el) return;
@@ -1097,7 +1107,7 @@ function Composer({
     return () => ro.disconnect();
   }, [onHeight, keyboard]);
 
-  // 輸入框隨內容自動長高（上限由 CSS max-height 決定，超過時在框內捲動）
+  // Info: (20261208 - Luphia) 輸入框隨內容自動長高（上限由 CSS max-height 決定，超過時在框內捲動）
   useEffect(() => {
     const el = area.current;
     if (!el) return;
@@ -1107,7 +1117,7 @@ function Composer({
 
   const onKey = (e: ReactKeyboardEvent<HTMLTextAreaElement>) => {
     if (e.key !== "Enter" || e.shiftKey || e.nativeEvent.isComposing) return;
-    // 觸控裝置的 Enter 是換行，以紙飛機按鈕送出；有實體鍵盤時 Enter 送出、Shift+Enter 換行
+    // Info: (20261208 - Luphia) 觸控裝置的 Enter 是換行，以紙飛機按鈕送出；有實體鍵盤時 Enter 送出、Shift+Enter 換行
     if (window.matchMedia("(pointer: coarse)").matches) return;
     e.preventDefault();
     send();
@@ -1137,7 +1147,7 @@ function Composer({
     }
   };
 
-  /** 檔案：取得預先簽章網址後由瀏覽器直接上傳到 DropHere，完成後在聊天送出檔案訊息 */
+  /** Info: (20261208 - Luphia) 檔案：取得預先簽章網址後由瀏覽器直接上傳到 DropHere，完成後在聊天送出檔案訊息 */
   const sendFile = async (file: File | undefined) => {
     if (!file) return;
     setMenu(false);
@@ -1166,7 +1176,7 @@ function Composer({
     }
   };
 
-  /** 分享位置：先取得並顯示給使用者確認，按送出才會傳出去 */
+  /** Info: (20260929 - Luphia) 分享位置：先取得並顯示給使用者確認，按送出才會傳出去 */
   const pickLocation = () => {
     setMenu(false);
     if (!navigator.geolocation) return toast("這個瀏覽器不支援定位", "danger");
@@ -1279,7 +1289,7 @@ function Composer({
   );
 }
 
-/** 螢幕鍵盤遮住的高度（iOS Safari 的 fixed 元素不會隨鍵盤上移，以 visualViewport 計算） */
+/** Info: (20261208 - Luphia) 螢幕鍵盤遮住的高度（iOS Safari 的 fixed 元素不會隨鍵盤上移，以 visualViewport 計算） */
 function useKeyboardInset() {
   const [inset, setInset] = useState(0);
   useEffect(() => {
@@ -1297,7 +1307,7 @@ function useKeyboardInset() {
   return inset;
 }
 
-// ───────────────────────── 檔案 ─────────────────────────
+// Info: (20261208 - Luphia) ───────────────────────── 檔案 ─────────────────────────
 
 function FileIcon({ name, className }: { name: string; className?: string }) {
   const k = kindOf(name);
@@ -1369,7 +1379,7 @@ async function download(roomId: string, key: string) {
   a.remove();
 }
 
-/** 檔案閱覽：圖片、影片、音訊、PDF、純文字可直接在 App 內閱覽，其他格式提供下載 */
+/** Info: (20261208 - Luphia) 檔案閱覽：圖片、影片、音訊、PDF、純文字可直接在 App 內閱覽，其他格式提供下載 */
 function FileViewer({ roomId, file, onClose, onError }: { roomId: string; file: { key: string; name: string }; onClose: () => void; onError: (e: unknown) => void }) {
   const kind = kindOf(file.name);
   const [url, setUrl] = useState<string | null>(null);
@@ -1410,6 +1420,7 @@ function FileViewer({ roomId, file, onClose, onError }: { roomId: string; file: 
     if (broken) return <p className="text-sm text-white/70">無法載入這個檔案</p>;
     if (!url) return <Spinner className="size-6 text-white" />;
     if (kind === "image")
+      // Deprecated: (20261220 - Luphia) remove eslint-disable
       // eslint-disable-next-line @next/next/no-img-element
       return <img src={url} alt={file.name} className="max-h-full max-w-full object-contain" onError={() => setBroken(true)} />;
     if (kind === "video") return <video src={url} controls playsInline autoPlay className="max-h-full max-w-full" />;

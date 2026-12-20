@@ -13,7 +13,7 @@ import { HandlePanel } from "@/components/handle-panel";
 import { useWallet } from "@/components/wallet-provider";
 import { Badge, Button, short } from "@/components/ui";
 
-/** 設定：個人資料與各項身分設定的入口 */
+/** Info: (20261207 - Luphia) 設定：個人資料與各項身分設定的入口 */
 export default function SettingsPage() {
   return (
     <AppShell title="設定">
@@ -94,7 +94,7 @@ function Item({ href, title, desc, right }: { href: string; title: string; desc?
   );
 }
 
-/** 安全性升級（ERC-7739）：有需要處理的步驟時才顯示，點了到「安全」頁的升級區塊 */
+/** Info: (20261211 - Luphia) 安全性升級（ERC-7739）：有需要處理的步驟時才顯示，點了到「安全」頁的升級區塊 */
 function UpgradeItem() {
   const [st, setSt] = useState<UpgradeStatus | null>(null);
   useEffect(() => {

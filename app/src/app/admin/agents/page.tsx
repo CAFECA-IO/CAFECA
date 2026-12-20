@@ -27,7 +27,7 @@ const STATUS: Record<Agent["status"], { label: string; tone: "ok" | "warn" | "da
   revoked: { label: "已刪除", tone: "neutral" },
 };
 
-/** AI Agent 管理（admin）：檢舉複核、暫停與恢復。所有操作寫入稽核紀錄 */
+/** Info: (20261209 - Luphia) AI Agent 管理（admin）：檢舉複核、暫停與恢復。所有操作寫入稽核紀錄 */
 export default function AdminAgentsPage() {
   const [list, setList] = useState<Agent[] | null>(null);
   const [needLogin, setNeedLogin] = useState(false);
@@ -45,6 +45,7 @@ export default function AdminAgentsPage() {
     }
   }, [toast]);
   useEffect(() => {
+    // Deprecated: (20261220 - Luphia) remove eslint-disable
     // eslint-disable-next-line react-hooks/set-state-in-effect
     load();
   }, [load]);

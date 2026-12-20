@@ -7,7 +7,7 @@ import { indexedHead, queryEvents, syncIndex } from "./indexer";
 import { attestIdentity, changeIdentityStatus, claimsRootOf, identityState } from "./identity";
 import { read, update } from "./store";
 
-/** 恢復請求時重新驗證的案件，在這段時間內執行恢復才算數（時間鎖 48 小時／有卡 7 天，再留緩衝） */
+/** Info: (20260929 - Luphia) 恢復請求時重新驗證的案件，在這段時間內執行恢復才算數（時間鎖 48 小時／有卡 7 天，再留緩衝） */
 const REVERIFY_WINDOW_MS = 14 * 24 * 3600 * 1000;
 
 let running: Promise<SyncResult> | null = null;
@@ -16,6 +16,7 @@ let lastRun = 0;
 export type SyncResult = { from: number; to: number; processed: { account: Address; action: "reattest" | "suspend" | "skip"; tx?: string }[] };
 
 /**
+ * Info: (20260929 - Luphia)
  * 身分恢復之後的證明處理（規格 §16.2）：
  * - 恢復請求時已重新即時拍證件＋6 動作活體，且後台確認是同一人 → 以該案件重新簽發 v2 證明（nonce 遞增）
  * - 找不到有效的重新驗證 → 暫停（REASON_RECOVERED），使用者到 /kyc 重新驗證後自動解除
@@ -36,11 +37,11 @@ async function run(): Promise<SyncResult> {
   if (!DEPLOYMENT.identityRegistry) return { from: 0, to: 0, processed: [] };
   await assertSameChain();
   const s = await read();
-  // 進度屬於其他部署（鏈重置後同 chainId、同地址）時從 startBlock 重新掃描；已處理的事件會因鏈上狀態而跳過
+  // Info: (20261214 - Luphia) 進度屬於其他部署（鏈重置後同 chainId、同地址）時從 startBlock 重新掃描；已處理的事件會因鏈上狀態而跳過
   let sync = s.identitySync?.deployment === deploymentTag() ? s.identitySync : undefined;
-  // 伺服器事件索引（P0-d）：只處理索引已同步到的區塊
+  // Info: (20260929 - Luphia) 伺服器事件索引（P0-d）：只處理索引已同步到的區塊
   const head = await syncIndex({ force: true }).catch(() => indexedHead() ?? (sync?.lastBlock ?? DEPLOYMENT.startBlock - 1));
-  // 進度超過索引高度（鏈被重置、舊部署沒有 genesisHash）也作廢
+  // Info: (20261214 - Luphia) 進度超過索引高度（鏈被重置、舊部署沒有 genesisHash）也作廢
   if (sync && sync.lastBlock > head) sync = undefined;
   const from = (sync?.lastBlock ?? DEPLOYMENT.startBlock - 1) + 1;
   const processed: SyncResult["processed"] = [];
@@ -58,7 +59,7 @@ async function run(): Promise<SyncResult> {
     await update((st) => {
       st.identitySync = {
         deployment: deploymentTag(),
-        lastBlock: block - 1, // 同一區塊內的其他事件下次還會被掃到；已處理的會因狀態而跳過
+        lastBlock: block - 1, // Info: (20260929 - Luphia) 同一區塊內的其他事件下次還會被掃到；已處理的會因狀態而跳過
         log: [...(st.identitySync?.log ?? []), { account, block, ...r, at: Date.now() }].slice(-200),
       };
     });
@@ -73,7 +74,7 @@ async function run(): Promise<SyncResult> {
 async function handleRecovery(account: Address, block: number): Promise<{ action: "reattest" | "suspend" | "skip"; tx?: string }> {
   const st = await identityState(account);
   if (!st || st.status === IdentityStatus.NONE || st.status === IdentityStatus.REVOKED) return { action: "skip" };
-  // 同一次恢復已處理過：證明是在恢復之後才簽發的
+  // Info: (20260929 - Luphia) 同一次恢復已處理過：證明是在恢復之後才簽發的
   const blk = await publicClient.getBlock({ blockNumber: BigInt(block) });
   if (st.issuedAt >= Number(blk.timestamp) || st.status === IdentityStatus.SUSPENDED) return { action: "skip" };
 

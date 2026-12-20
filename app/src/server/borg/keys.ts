@@ -10,6 +10,7 @@ import { HttpError } from "../session";
 import { read, update, type BorgKeyRef, type BorgSettings } from "../store";
 
 /**
+ * Info: (20261210 - Luphia)
  * Borg 的三把金鑰（ADR-15）：
  * - secret：主人合約 salt 的推導金鑰（HMAC）。決定所有會員的主人合約地址，一旦有會員使用就不可更換。
  * - issuer：主人身分憑證的發行者（secp256k1）。更換後要請 Borg 平台以 setIssuer 認可新地址。
@@ -46,7 +47,7 @@ const localSigner = (pk: Hex): DigestSigner => {
   return { backend: "sealed", address: async () => a.address, signDigest: (h) => a.sign({ hash: h }) };
 };
 
-/** 金鑰從哪裡來（後台顯示用；不含值） */
+/** Info: (20261210 - Luphia) 金鑰從哪裡來（後台顯示用；不含值） */
 export async function keySource(k: BorgKey): Promise<{ source: "env" | "hsm-env" | "admin-hsm" | "admin-sealed" | "none"; label?: string; createdAt?: number; createdBy?: string }> {
   if (k === "secret" && (process.env.BORG_SECRET || process.env.PKCS11_BORG_MAC_LABEL)) return { source: process.env.BORG_SECRET ? "env" : "hsm-env" };
   if (k === "issuer" && (process.env.BORG_ISSUER_KEY || process.env.PKCS11_BORG_ISSUER_LABEL)) return { source: process.env.BORG_ISSUER_KEY ? "env" : "hsm-env" };
@@ -84,7 +85,7 @@ async function signerFor(k: "issuer" | "relayer"): Promise<DigestSigner | null> 
 
 export const issuerSigner = () => signerFor("issuer");
 
-/** 代送錢包的 viem 帳戶（HSM 金鑰也能簽交易） */
+/** Info: (20261210 - Luphia) 代送錢包的 viem 帳戶（HSM 金鑰也能簽交易） */
 export async function relayerAccount() {
   const s = await signerFor("relayer");
   if (!s) return null;
@@ -101,7 +102,7 @@ export async function relayerAccount() {
   });
 }
 
-/** 產生金鑰（後台「產生」按鈕）：HSM 可用時在 HSM 內產生，否則封存在資料庫；回傳公開的地址（secret 沒有地址） */
+/** Info: (20261210 - Luphia) 產生金鑰（後台「產生」按鈕）：HSM 可用時在 HSM 內產生，否則封存在資料庫；回傳公開的地址（secret 沒有地址） */
 export async function generateKey(k: BorgKey, by: string): Promise<{ address?: Address; source: "hsm" | "sealed" }> {
   const useHsm = backendName() === "pkcs11";
   if (!useHsm && productionMode()) throw new HttpError(503, "正式模式需要 HSM（KEY_BACKEND=pkcs11）才能產生金鑰");

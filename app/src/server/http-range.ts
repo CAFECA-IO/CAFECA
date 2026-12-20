@@ -1,6 +1,6 @@
 import { promises as fs } from "fs";
 
-/** 支援 Range（Safari 只播放回應 206 的影片；拖曳進度也需要） */
+/** Info: (20261211 - Luphia) 支援 Range（Safari 只播放回應 206 的影片；拖曳進度也需要） */
 export async function serveFile(req: Request, file: string, type: string) {
   const size = (await fs.stat(file)).size;
   const headers: Record<string, string> = {

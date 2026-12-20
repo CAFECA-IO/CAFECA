@@ -1,7 +1,7 @@
 import { changeConnection } from "@/server/agents";
 import { handle, HttpError, requireSession } from "@/server/session";
 
-/** POST { action: "revoke" | "block" | "unblock" | "report" | "email", reason?, emailImportant? }：撤銷、封鎖、檢舉或改 Email 通知 */
+/** Info: (20261209 - Luphia) POST { action: "revoke" | "block" | "unblock" | "report" | "email", reason?, emailImportant? }：撤銷、封鎖、檢舉或改 Email 通知 */
 export const POST = handle(async (req: Request, { params }: { params: Promise<{ id: string }> }) => {
   const me = await requireSession();
   const { id } = await params;

@@ -2,6 +2,7 @@ import { readFileSync } from "fs";
 import { MODEL_FILES, modelPath, ort, sample, session, type Rgb } from "./runtime";
 
 /**
+ * Info: (20260929 - Luphia)
  * PP-OCRv5（繁簡中文，Apache-2.0）文字偵測＋辨識，onnxruntime-node 本機推論。
  * 前處理與 PaddleOCR 相同：BGR、偵測用 ImageNet mean/std、辨識高 48 並正規化到 [-1, 1]。
  */
@@ -9,7 +10,7 @@ export type OcrLine = { text: string; score: number; box: [number, number, numbe
 
 let dict: string[] | null = null;
 function charset() {
-  // 索引 0 為 CTC blank，最後一個為空白字元
+  // Info: (20260929 - Luphia) 索引 0 為 CTC blank，最後一個為空白字元
   dict ??= ["", ...readFileSync(/*turbopackIgnore: true*/ modelPath(MODEL_FILES.ocrDict), "utf8").split("\n"), " "];
   return dict;
 }
@@ -26,14 +27,14 @@ async function detect(img: Rgb): Promise<[number, number, number, number][]> {
   for (let y = 0; y < H; y++) {
     for (let x = 0; x < W; x++) {
       for (let c = 0; c < 3; c++) {
-        const v = sample(img, (x + 0.5) * sx - 0.5, (y + 0.5) * sy - 0.5, 2 - c) / 255; // BGR
+        const v = sample(img, (x + 0.5) * sx - 0.5, (y + 0.5) * sy - 0.5, 2 - c) / 255; // Info: (20260929 - Luphia) BGR
         input[c * W * H + y * W + x] = (v - mean[c]) / std[c];
       }
     }
   }
   const out = await s.run({ x: new ort.Tensor("float32", input, [1, 3, H, W]) });
   const prob = out[s.outputNames[0]].data as Float32Array;
-  // 二值化＋連通區塊 → 外接矩形（證件已對齊方框，不需要旋轉框）
+  // Info: (20260929 - Luphia) 二值化＋連通區塊 → 外接矩形（證件已對齊方框，不需要旋轉框）
   const seen = new Uint8Array(W * H);
   const boxes: [number, number, number, number][] = [];
   const stack: number[] = [];
@@ -59,7 +60,7 @@ async function detect(img: Rgb): Promise<[number, number, number, number][]> {
       }
     }
     if (n < 12 || sum / n < 0.6) continue;
-    // unclip（ratio 1.5）：往外擴 area·ratio/perimeter
+    // Info: (20260929 - Luphia) unclip（ratio 1.5）：往外擴 area·ratio/perimeter
     const w = x1 - x0 + 1, h = y1 - y0 + 1;
     const dist = (w * h * 1.5) / (2 * (w + h));
     boxes.push([
@@ -105,7 +106,7 @@ async function recognize(img: Rgb, box: [number, number, number, number]): Promi
   return { text: text.trim(), score: cnt ? conf / cnt : 0 };
 }
 
-/** 整張影像的文字行（由上而下、由左而右） */
+/** Info: (20260929 - Luphia) 整張影像的文字行（由上而下、由左而右） */
 export async function readText(img: Rgb): Promise<OcrLine[]> {
   const boxes = await detect(img);
   const lines: OcrLine[] = [];

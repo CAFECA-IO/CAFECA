@@ -8,6 +8,7 @@ import { activeAdapter } from "./evm-adapter";
 import { headerHashOf, ZERO32 } from "./header";
 
 /**
+ * Info: (20261207 - Luphia)
  * 上鏈排隊（計畫 A-2～A-5）：
  * - 先在鏈下決定 seqId 與 header 鏈並保存，再交給 worker 依序送出；
  * - 鏈不可用時工作留在佇列、以指數退避重試，服務本身不受影響（只顯示「上鏈延遲」）；
@@ -34,7 +35,7 @@ function lastHeader(s: { anchorOutbox?: AnchorJob[]; anchorRecords?: AnchorRecor
   return { seqId: 0, headerHash: ZERO32 };
 }
 
-/** 排入一筆上鏈工作；回傳鏈下算好的 header（可立即寫進收據） */
+/** Info: (20261207 - Luphia) 排入一筆上鏈工作；回傳鏈下算好的 header（可立即寫進收據） */
 export async function enqueueAnchor(seqType: string, root: Hex, meta: Hex = "0x"): Promise<AnchorJob> {
   const chainId = activeAdapter().chainId;
   return update((s) => {
@@ -96,7 +97,7 @@ async function complete(j: AnchorJob, txHash: string, block: number, chainId: nu
 
 let running: Promise<unknown> | null = null;
 
-/** 處理佇列：每個序列一次只送最前面一筆，確保順序 */
+/** Info: (20261207 - Luphia) 處理佇列：每個序列一次只送最前面一筆，確保順序 */
 export function processOutbox(): Promise<unknown> {
   if (running) return running;
   running = (async () => {
@@ -118,7 +119,7 @@ export function processOutbox(): Promise<unknown> {
           }
           if (r.status === "pending" && Date.now() - j.pendingTx.sentAt < PENDING_RESEND_MS) continue;
           if (r.status === "reverted") {
-            // 可能已由先前的交易上鏈：以鏈上進度確認
+            // Info: (20261207 - Luphia) 可能已由先前的交易上鏈：以鏈上進度確認
             const h = await adapter.head(j.seqType);
             if (h.seqId >= j.seqId) {
               await complete(j, j.pendingTx.hash, r.block ?? 0, adapter.chainId);
@@ -128,7 +129,7 @@ export function processOutbox(): Promise<unknown> {
             continue;
           }
         }
-        // 退避期間內不重試；但部署已更新（例如鏈重置後重新部署）時立即重試
+        // Info: (20261214 - Luphia) 退避期間內不重試；但部署已更新（例如鏈重置後重新部署）時立即重試
         if (Date.now() < j.nextAttemptAt && (!j.failedDeployment || j.failedDeployment === deploymentTag())) continue;
         const health = await adapter.health();
         if (!health.ok) {
@@ -137,7 +138,7 @@ export function processOutbox(): Promise<unknown> {
         }
         const h = await adapter.head(j.seqType);
         if (h.seqId >= j.seqId) {
-          // 鏈上已經有這筆（例如前一次送出後程式重啟）：核對 header 後視為完成
+          // Info: (20261207 - Luphia) 鏈上已經有這筆（例如前一次送出後程式重啟）：核對 header 後視為完成
           if (h.seqId === j.seqId && h.headerHash.toLowerCase() !== j.headerHash.toLowerCase()) {
             await fail(j, `鏈上第 ${j.seqId} 筆 header 與鏈下不符，需人工確認`);
             continue;
@@ -146,7 +147,7 @@ export function processOutbox(): Promise<unknown> {
           continue;
         }
         if (h.seqId === 0 && j.seqId > 1 && process.env.ANCHOR_AUTO_CHECKPOINT !== "off") {
-          // 新合約（換鏈或鏈重置後重新部署）：先以 checkpoint 接續本機已驗證的歷史，下一輪再送這筆
+          // Info: (20261214 - Luphia) 新合約（換鏈或鏈重置後重新部署）：先以 checkpoint 接續本機已驗證的歷史，下一輪再送這筆
           const [r] = await runCheckpoints("worker", j.seqType);
           if (r?.txHash) continue;
           await fail(j, r?.error ?? r?.problem ?? `新合約尚未接續第 ${j.seqId - 1} 筆之前的歷史，需人工確認`);
@@ -173,7 +174,7 @@ export function processOutbox(): Promise<unknown> {
 
 export type AnchorHealth = "ok" | "delayed" | "warn" | "critical" | "not-configured";
 
-/** 上鏈狀態：鏈不可用只會讓狀態變成「延遲」，不影響帳號與服務（計畫 A-3、A-4） */
+/** Info: (20261207 - Luphia) 上鏈狀態：鏈不可用只會讓狀態變成「延遲」，不影響帳號與服務（計畫 A-3、A-4） */
 export async function anchorStatus() {
   const adapter = activeAdapter();
   const s = await read();

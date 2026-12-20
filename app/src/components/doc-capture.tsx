@@ -9,6 +9,7 @@ export type DocShot = { blob: Blob; url: string; features: DocFeatures };
 const STABLE_MS = 800;
 
 /**
+ * Info: (20260927 - Luphia)
  * 身分證即時拍攝：只能用相機，不能選相簿。
  * 引導框內偵測到證件四邊、清晰、無反光時框線轉綠，穩定約 0.8 秒自動拍攝；拍攝後立即疊浮水印。
  */
@@ -101,6 +102,7 @@ export function DocCapture({
   if (shot && !live) {
     return (
       <div className="space-y-2">
+        {/* Deprecated: (20261220 - Luphia) remove eslint-disable */}
         {/* eslint-disable-next-line @next/next/no-img-element */}
         <img src={shot.url} alt={`${label}（已加浮水印）`} className="w-full rounded-2xl border border-line" data-testid={`doc-${side}`} />
         <div className="flex items-center justify-between text-xs text-ink-3">

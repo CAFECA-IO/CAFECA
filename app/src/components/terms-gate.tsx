@@ -12,7 +12,7 @@ import { sign1271 } from "@/lib/keyring";
 type Upcoming = { version: string; effectiveAt: number; summary: string[] } | null;
 type Status = { version: string; hash: string; draft: boolean; accepted: boolean; message: string; upcoming?: Upcoming };
 
-/** 條款版本同意：未同意目前版本前，只能看條款與登出 */
+/** Info: (20261004 - Luphia) 條款版本同意：未同意目前版本前，只能看條款與登出 */
 export function TermsGate({ w, children }: { w: LocalWallet; children: ReactNode }) {
   const [st, setSt] = useState<Status | null>(null);
   const [read, setRead] = useState(false);
@@ -22,10 +22,11 @@ export function TermsGate({ w, children }: { w: LocalWallet; children: ReactNode
     try {
       setSt(await api<Status>("/api/terms"));
     } catch {
-      setSt({ version: "", hash: "", draft: false, accepted: true, message: "" }); // 讀不到時不擋（伺服器端送件仍會檢查）
+      setSt({ version: "", hash: "", draft: false, accepted: true, message: "" }); // Info: (20261004 - Luphia) 讀不到時不擋（伺服器端送件仍會檢查）
     }
   }, []);
   useEffect(() => {
+    // Deprecated: (20261220 - Luphia) remove eslint-disable
     // eslint-disable-next-line react-hooks/set-state-in-effect
     load();
   }, [load]);
@@ -74,12 +75,13 @@ export function TermsGate({ w, children }: { w: LocalWallet; children: ReactNode
   );
 }
 
-/** 新版條款的生效前公告（可關閉；每個版本只要關一次） */
+/** Info: (20261211 - Luphia) 新版條款的生效前公告（可關閉；每個版本只要關一次） */
 function UpcomingNotice({ u }: { u: NonNullable<Upcoming> }) {
   const key = `cafeca.terms.dismissed.${u.version}`;
   const [hidden, setHidden] = useState(true);
   useEffect(() => {
     try {
+      // Deprecated: (20261220 - Luphia) remove eslint-disable
       // eslint-disable-next-line react-hooks/set-state-in-effect
       setHidden(localStorage.getItem(key) === "1");
     } catch {
@@ -105,7 +107,7 @@ function UpcomingNotice({ u }: { u: NonNullable<Upcoming> }) {
           try {
             localStorage.setItem(key, "1");
           } catch {
-            /* 無法記住時只關閉這一次 */
+            /* Info: (20261211 - Luphia) 無法記住時只關閉這一次 */
           }
           setHidden(true);
         }}
@@ -117,7 +119,7 @@ function UpcomingNotice({ u }: { u: NonNullable<Upcoming> }) {
   );
 }
 
-/** 「安全」頁：我同意過的條款版本 */
+/** Info: (20261004 - Luphia) 「安全」頁：我同意過的條款版本 */
 export function TermsSummary() {
   const [st, setSt] = useState<(Status & { acceptedAt: number | null; history: { version: string; at: number }[] }) | null>(null);
   useEffect(() => {

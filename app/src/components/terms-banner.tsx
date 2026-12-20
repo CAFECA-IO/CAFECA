@@ -2,7 +2,7 @@ import Link from "next/link";
 
 const fmt = (t: number) => new Date(t).toLocaleDateString("zh-TW", { timeZone: "Asia/Taipei", year: "numeric", month: "long", day: "numeric" });
 
-/** 條款頁上方：新版將於某日生效（看目前版時）／這是尚未生效的新版（看新版時） */
+/** Info: (20261211 - Luphia) 條款頁上方：新版將於某日生效（看目前版時）／這是尚未生效的新版（看新版時） */
 export function TermsVersionBanner({ kind, upcoming, viewing }: { kind: "terms" | "privacy"; upcoming: { version: string; effectiveAt: number; summary: string[] }; viewing: "current" | "upcoming" }) {
   const base = kind === "terms" ? "/terms" : "/privacy";
   return (

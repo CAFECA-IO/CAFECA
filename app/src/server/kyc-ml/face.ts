@@ -1,15 +1,16 @@
 import { MODEL_FILES, ort, session, warp, type Rgb } from "./runtime";
 
 /**
+ * Info: (20260929 - Luphia)
  * 人臉偵測（YuNet）與人臉特徵（SFace），OpenCV Zoo，Apache-2.0，可商用。
  * SFace 同一人判定門檻：餘弦相似度 ≥ 0.363（OpenCV 建議值）。
  */
 export const SFACE_SAME = 0.363;
 
 export type Face = {
-  box: [number, number, number, number]; // x, y, w, h（原圖座標）
+  box: [number, number, number, number]; // Info: (20260929 - Luphia) x, y, w, h（原圖座標）
   score: number;
-  /** 5 點：畫面左眼、畫面右眼、鼻尖、畫面左嘴角、畫面右嘴角 */
+  /** Info: (20260929 - Luphia) 5 點：畫面左眼、畫面右眼、鼻尖、畫面左嘴角、畫面右嘴角 */
   kps: [number, number][];
 };
 
@@ -21,7 +22,7 @@ export async function detectFaces(img: Rgb, minScore = 0.6): Promise<Face[]> {
   const input = new Float32Array(3 * SIZE * SIZE);
   const w = Math.round(img.width * scale);
   const h = Math.round(img.height * scale);
-  // letterbox 到 640×640（右、下補 0），BGR、0–255、NCHW
+  // Info: (20260929 - Luphia) letterbox 到 640×640（右、下補 0），BGR、0–255、NCHW
   for (let y = 0; y < h; y++) {
     const sy = Math.min(img.height - 1, Math.floor(y / scale));
     for (let x = 0; x < w; x++) {
@@ -78,7 +79,7 @@ export function largest(faces: Face[]): Face | null {
   return faces.reduce<Face | null>((m, f) => (!m || f.box[2] * f.box[3] > m.box[2] * m.box[3] ? f : m), null);
 }
 
-/** ArcFace／SFace 的 112×112 對齊樣板 */
+/** Info: (20260929 - Luphia) ArcFace／SFace 的 112×112 對齊樣板 */
 const TEMPLATE: [number, number][] = [
   [38.2946, 51.6963],
   [73.5318, 51.5014],
@@ -87,7 +88,7 @@ const TEMPLATE: [number, number][] = [
   [70.7299, 92.2041],
 ];
 
-/** 最小平方相似轉換（樣板 → 原圖）：x = a·u − b·v + tx，y = b·u + a·v + ty */
+/** Info: (20260929 - Luphia) 最小平方相似轉換（樣板 → 原圖）：x = a·u − b·v + tx，y = b·u + a·v + ty */
 function similarity(from: [number, number][], to: [number, number][]) {
   let su = 0, sv = 0, sx = 0, sy = 0, suu = 0, sux = 0, svy = 0, suy = 0, svx = 0;
   const n = from.length;
@@ -111,7 +112,7 @@ export function alignFace(img: Rgb, face: Face): Rgb {
   return warp(img, 112, 112, similarity(TEMPLATE, face.kps));
 }
 
-/** 128 維特徵（L2 正規化） */
+/** Info: (20260929 - Luphia) 128 維特徵（L2 正規化） */
 export async function embedFace(img: Rgb, face: Face): Promise<Float32Array> {
   const s = await session(MODEL_FILES.sface);
   const al = alignFace(img, face);

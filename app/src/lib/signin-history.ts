@@ -1,6 +1,7 @@
 import type { Address } from "viem";
 
 /**
+ * Info: (20260927 - Luphia)
  * 第三方登入紀錄（只存在這台裝置）：用來標示「第一次連線」以及在安全性頁列出曾登入過的網站。
  * 不是授權清單——每次登入都要重新簽署，刪除紀錄只是讓下次再次顯示「第一次連線」提醒。
  */
@@ -23,7 +24,7 @@ function save(account: Address, list: SignInRecord[]) {
     localStorage.setItem(KEY(account), JSON.stringify(list.slice(0, 100)));
     window.dispatchEvent(new Event(EVT));
   } catch {
-    /* 私密模式等情況：略過 */
+    /* Info: (20260927 - Luphia) 私密模式等情況：略過 */
   }
 }
 

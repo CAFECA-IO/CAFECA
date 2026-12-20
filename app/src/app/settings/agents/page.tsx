@@ -28,7 +28,7 @@ type Conn = {
 const day = (t: number) => new Date(t).toLocaleDateString("zh-TW");
 const time = (t: number) => new Date(t).toLocaleString("zh-TW", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" });
 
-/** 設定 → AI Agent：每個 Agent 的權限與最近動作，可隨時撤銷、封鎖或檢舉 */
+/** Info: (20261209 - Luphia) 設定 → AI Agent：每個 Agent 的權限與最近動作，可隨時撤銷、封鎖或檢舉 */
 export default function AgentSettingsPage() {
   return (
     <AppShell title="智能代理">
@@ -48,6 +48,7 @@ function Body() {
     setList(r.connections);
   }, []);
   useEffect(() => {
+    // Deprecated: (20261220 - Luphia) remove eslint-disable
     // eslint-disable-next-line react-hooks/set-state-in-effect
     load();
   }, [load]);

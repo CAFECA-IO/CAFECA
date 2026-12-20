@@ -33,7 +33,7 @@ type KycView = {
 const ACTION_LABEL: Record<string, string> = { up: "抬頭", down: "低頭", left: "左轉", right: "右轉", blink: "眨眼", speak: "念數字" };
 const fmtTime = (t?: number | null) => (t ? new Date(t).toLocaleString("zh-TW", { hour12: false }) : "");
 
-/** 已送出的案件：送出內容與審核進度（審核中不能重新送出） */
+/** Info: (20260929 - Luphia) 已送出的案件：送出內容與審核進度（審核中不能重新送出） */
 function Submitted({ v }: { v: KycView }) {
   const inAuto = v.status === "pending" || v.status === "processing";
   const approved = v.status === "approved";
@@ -75,6 +75,7 @@ function Submitted({ v }: { v: KycView }) {
         <div className="mb-1.5 text-xs font-medium text-ink-3">送出的證件（已加浮水印，只有你與審核人員看得到）</div>
         <div className="grid grid-cols-2 gap-2">
           {(["front", "back"] as const).map((k) => (
+            // Deprecated: (20261220 - Luphia) remove eslint-disable
             // eslint-disable-next-line @next/next/no-img-element
             <img key={k} src={file(k)} alt={k === "front" ? "證件正面" : "證件背面"} className="aspect-[1.58] w-full rounded-lg border border-line object-cover" data-testid={`kyc-sub-${k}`} />
           ))}
@@ -111,7 +112,7 @@ function KycBody() {
   const [done, setDone] = useState<{ kycTx: Hex; guardianTx?: Hex } | null>(null);
   const onEvidence = useCallback((e: KycEvidence | null) => setEv(e), []);
 
-  /** 由此裝置的金鑰送出 setGuardian：備援金鑰一經安裝，裝置與卡片都無法移除 */
+  /** Info: (20260927 - Luphia) 由此裝置的金鑰送出 setGuardian：備援金鑰一經安裝，裝置與卡片都無法移除 */
   const installGuardian = async (g: Guardian) => {
     const call = execCall(recoveryFor(await keyringOf(w.address)), encodeFunctionData({ abi: recoveryValidatorAbi, functionName: "setGuardian", args: [g.address, g.authoritySig] }));
     const res = await runOp(w, call, confirmOnCard);
@@ -122,7 +123,7 @@ function KycBody() {
   const [reverify, setReverify] = useState(false);
   const [loaded, setLoaded] = useState(false);
 
-  // 重新整理頁面時，顯示最近一次送出的案件狀態
+  // Info: (20260929 - Luphia) 重新整理頁面時，顯示最近一次送出的案件狀態
   useEffect(() => {
     api<KycView>("/api/kyc")
       .then((v) => {
@@ -133,7 +134,7 @@ function KycBody() {
       .finally(() => setLoaded(true));
   }, []);
 
-  // 審核中：持續更新狀態（人工複核完成後自動切換）
+  // Info: (20260929 - Luphia) 審核中：持續更新狀態（人工複核完成後自動切換）
   const pendingId = pending && pending.status !== "rejected" ? pending.caseId : null;
   useEffect(() => {
     if (!pendingId || busy === "submit") return;
@@ -149,7 +150,7 @@ function KycBody() {
     return () => clearInterval(t);
   }, [pendingId, busy, refresh]);
 
-  /** 後台驗證約需 10–60 秒：輪詢到有結果（通過時等鏈上寫入完成）為止 */
+  /** Info: (20260929 - Luphia) 後台驗證約需 10–60 秒：輪詢到有結果（通過時等鏈上寫入完成）為止 */
   const waitResult = async (caseId: string): Promise<KycView & { guardian: Guardian | null }> => {
     for (let i = 0; i < 150; i++) {
       const v = await api<KycView & { guardian: Guardian | null }>(`/api/kyc?case=${caseId}`);

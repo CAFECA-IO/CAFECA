@@ -74,11 +74,11 @@ contract CafecaBorgOwnerTest is Test {
         proto.setOwner(myDrone, address(owner));
         proto.setOwner(otherDrone, address(0xBEEF));
         vm.deal(address(this), 100 ether);
-        (bool ok,) = address(owner).call{value: 10 ether}(""); // Borg 平台撥款轉入
+        (bool ok,) = address(owner).call{value: 10 ether}(""); // Info: (20261210 - Luphia) Borg 平台撥款轉入
         assertTrue(ok);
     }
 
-    // ───────────────────────── 工廠 ─────────────────────────
+    // Info: (20261210 - Luphia) ───────────────────────── 工廠 ─────────────────────────
 
     function test_DeployIsIdempotent() public {
         (bytes32 qx, bytes32 qy) = _pub(PK);
@@ -86,7 +86,7 @@ contract CafecaBorgOwnerTest is Test {
         assertEq(owner.passkeyCount(), 1);
     }
 
-    // ───────────────────────── ERC-1271 ─────────────────────────
+    // Info: (20261210 - Luphia) ───────────────────────── ERC-1271 ─────────────────────────
 
     function test_PasskeySignsRpc() public view {
         bytes32 h = keccak256("borg_createTask");
@@ -116,7 +116,7 @@ contract CafecaBorgOwnerTest is Test {
         owner.execute(address(proto), 1 ether, data, dl, _sessionSig(d));
     }
 
-    // ───────────────────────── 封閉流向 ─────────────────────────
+    // Info: (20261210 - Luphia) ───────────────────────── 封閉流向 ─────────────────────────
 
     function test_FundOwnDrone() public {
         _exec(address(proto), 3 ether, abi.encodeCall(IBorgProtocol.fund, (myDrone)));
@@ -142,20 +142,20 @@ contract CafecaBorgOwnerTest is Test {
     }
 
     function test_NoWithdrawalToAnyAddress() public {
-        // 直接轉帳給外部地址
+        // Info: (20261210 - Luphia) 直接轉帳給外部地址
         _expectExecRevert(address(0xCAFE), 1 ether, hex"00000000", abi.encodeWithSelector(CafecaBorgOwner.NotAllowed.selector));
-        // 協定的其他函式：改派主人、登記
+        // Info: (20261210 - Luphia) 協定的其他函式：改派主人、登記
         _expectExecRevert(
             address(proto), 0,
             abi.encodeCall(MockBorgProtocol.reassignOwner, (myDrone, address(0xCAFE), bytes32(0), bytes(""))),
             abi.encodeWithSelector(CafecaBorgOwner.NotAllowed.selector)
         );
-        // 不帶金額的主人操作不能附帶 nanite
+        // Info: (20261210 - Luphia) 不帶金額的主人操作不能附帶 nanite
         _expectExecRevert(
             address(proto), 1 ether, abi.encodeCall(IBorgProtocol.setLimits, (myDrone, 1, 1)),
             abi.encodeWithSelector(CafecaBorgOwner.NotAllowed.selector)
         );
-        // 管理自己不能附帶 nanite
+        // Info: (20261210 - Luphia) 管理自己不能附帶 nanite
         _expectExecRevert(
             address(owner), 1 ether, abi.encodeCall(CafecaBorgOwner.setSessionKey, (address(1), uint64(1))),
             abi.encodeWithSelector(CafecaBorgOwner.NotAllowed.selector)
@@ -180,7 +180,7 @@ contract CafecaBorgOwnerTest is Test {
         assertFalse(owner.allowed(address(0xCAFE), 1, hex"00000000"));
     }
 
-    // ───────────────────────── 重放、期限、Passkey 管理 ─────────────────────────
+    // Info: (20261210 - Luphia) ───────────────────────── 重放、期限、Passkey 管理 ─────────────────────────
 
     function test_ReplayAndDeadline() public {
         bytes memory data = abi.encodeCall(IBorgProtocol.fund, (myDrone));
@@ -217,7 +217,7 @@ contract CafecaBorgOwnerTest is Test {
         owner.setSessionKey(address(this), type(uint64).max);
     }
 
-    // ───────────────────────── helpers ─────────────────────────
+    // Info: (20261210 - Luphia) ───────────────────────── helpers ─────────────────────────
 
     function _exec(address target, uint256 value, bytes memory data) internal {
         _execWith(PK, target, value, data);

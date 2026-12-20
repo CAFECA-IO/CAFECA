@@ -1,4 +1,4 @@
-/** 管理後台的功能分組（側邊選單與總覽共用）；roles 為可以使用的角色之一 */
+/** Info: (20261208 - Luphia) 管理後台的功能分組（側邊選單與總覽共用）；roles 為可以使用的角色之一 */
 export type AdminPage = { href: string; title: string; desc: string; roles: string[]; icon: string };
 export type AdminGroup = { label: string; pages: AdminPage[] };
 
@@ -44,5 +44,5 @@ export const ADMIN_GROUPS: AdminGroup[] = [
 export const pagesFor = (roles: string[]) =>
   ADMIN_GROUPS.map((g) => ({ ...g, pages: g.pages.filter((p) => p.roles.some((r) => roles.includes(r))) })).filter((g) => g.pages.length);
 
-/** 登入或登出後通知管理後台外框重新讀取人員 */
+/** Info: (20261208 - Luphia) 登入或登出後通知管理後台外框重新讀取人員 */
 export const ADMIN_SESSION_EVENT = "cafeca-admin-session";

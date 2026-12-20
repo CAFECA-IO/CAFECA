@@ -6,6 +6,7 @@ import * as pkijs from "pkijs";
 import { GRCA2, GRCA3, MOEACA2, MOEACA3 } from "./moeaca-anchors";
 
 /**
+ * Info: (20260929 - Luphia)
  * 工商憑證（MOEACA）簽章驗證（規格 §16.4、P1.5）
  *
  * 工商憑證 IC 卡的簽章憑證（以台積電公開的憑證核對過，2026-09）：
@@ -45,6 +46,7 @@ function pemList(text: string): string[] {
 
 let anchors: Anchors | null = null;
 /**
+ * Info: (20260929 - Luphia)
  * 信任錨：內建 GRCA／GRCA G3 根與 MOEACA 第二、三代中繼。
  * MOEACA_TEST_ANCHORS=<PEM 檔>（第一張為根，其餘為中繼）只供自動化測試使用測試 PKI，正式環境不得設定。
  */
@@ -94,7 +96,7 @@ function rdn(c: pkijs.Certificate, oid: string): string | null {
   return t ? String(t.value.valueBlock.value) : null;
 }
 
-/** Subject Directory Attributes → { oid: [值...] } */
+/** Info: (20260929 - Luphia) Subject Directory Attributes → { oid: [值...] } */
 function subjectDirectoryAttributes(c: pkijs.Certificate): Record<string, string[]> {
   const e = ext(c, OID_SDA);
   if (!e) return {};
@@ -137,7 +139,7 @@ function crlUrls(c: pkijs.Certificate): string[] {
   return urls;
 }
 
-// ───────────────────────── 憑證鏈 ─────────────────────────
+// Info: (20260929 - Luphia) ───────────────────────── 憑證鏈 ─────────────────────────
 
 function chainOf(leaf: X509Certificate): { issuer: X509Certificate; root: X509Certificate } {
   const t = trust();
@@ -150,7 +152,7 @@ function chainOf(leaf: X509Certificate): { issuer: X509Certificate; root: X509Ce
   throw new MoeacaError("憑證不是由工商憑證管理中心（MOEACA）簽發，或憑證鏈無法驗證");
 }
 
-// ───────────────────────── CRL ─────────────────────────
+// Info: (20260929 - Luphia) ───────────────────────── CRL ─────────────────────────
 
 const crlCache = new Map<string, { crl: pkijs.CertificateRevocationList; nextUpdate: number; fetchedAt: number }>();
 
@@ -191,9 +193,9 @@ async function checkRevocation(leaf: pkijs.Certificate, issuer: X509Certificate)
   throw new MoeacaError(`無法確認憑證狀態：${lastErr?.message ?? "CRL 無法取得"}`);
 }
 
-// ───────────────────────── 對外 ─────────────────────────
+// Info: (20260929 - Luphia) ───────────────────────── 對外 ─────────────────────────
 
-/** 檢查一張工商憑證（鏈、效期、用途、政策、CRL），回傳統編與卡別 */
+/** Info: (20260929 - Luphia) 檢查一張工商憑證（鏈、效期、用途、政策、CRL），回傳統編與卡別 */
 export async function inspectMoeacaCert(der: Uint8Array, now = new Date()): Promise<MoeacaCert> {
   const x = new X509Certificate(Buffer.from(der));
   const c = parsePki(der);
@@ -225,6 +227,7 @@ export async function inspectMoeacaCert(der: Uint8Array, now = new Date()): Prom
 }
 
 /**
+ * Info: (20260929 - Luphia)
  * 驗證 HiPKI 回傳的 PKCS#7（CMS SignedData）簽章：
  * 簽署內容必須與 expected 完全相同（附加內容，或以 expected 作為分離內容驗證），簽章者必須是有效的工商憑證。
  */

@@ -17,13 +17,13 @@ type Res = {
     lastCount?: number;
     anchors: Anchor[];
     ok: boolean;
-    /** CafecaAnchor 上鏈佇列：鏈不可用時只顯示延遲，不影響服務 */
+    /** Info: (20261207 - Luphia) CafecaAnchor 上鏈佇列：鏈不可用時只顯示延遲，不影響服務 */
     status?: { chain: { id: number; name: string }; health: "ok" | "delayed" | "warn" | "critical" | "not-configured"; pending: number; oldestPendingAgeMs: number; lastError: string | null };
   };
   entries: Entry[];
 };
 
-/** 稽核紀錄：hash-chained，每次開啟都重新驗證整條鏈 */
+/** Info: (20260929 - Luphia) 稽核紀錄：hash-chained，每次開啟都重新驗證整條鏈 */
 export default function AuditPage() {
   const [data, setData] = useState<Res | null>(null);
   const [needLogin, setNeedLogin] = useState(false);
@@ -41,6 +41,7 @@ export default function AuditPage() {
     }
   }, [q, toast]);
   useEffect(() => {
+    // Deprecated: (20261220 - Luphia) remove eslint-disable
     // eslint-disable-next-line react-hooks/set-state-in-effect
     load();
   }, [load]);

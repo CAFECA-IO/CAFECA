@@ -1,4 +1,5 @@
 /**
+ * Info: (20260929 - Luphia)
  * 工商憑證檢查工具（P1.5 PoC）：以實體卡片匯出的簽章憑證（或 MOEACA 網站下載的 .cer）確認欄位與驗證流程
  *
  *   npm run moeaca:inspect -- <憑證.cer|.pem>

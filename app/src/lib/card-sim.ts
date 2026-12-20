@@ -5,6 +5,7 @@ import { b64urlEncode, keyIdOf, normalizeS, rpId, sha256 } from "./webauthn";
 import type { WebAuthnSig } from "./userop";
 
 /**
+ * Info: (20260927 - Luphia)
  * CAFECA 卡片模擬器（測試網替代實體卡）
  *
  * - 私鑰為 WebCrypto 產生的「不可匯出」P-256 金鑰，存在 IndexedDB，JS 無法讀出私鑰本體
@@ -14,7 +15,7 @@ import type { WebAuthnSig } from "./userop";
 
 const DB = "cafeca-card";
 const STORE = "keys";
-const CTXD_PREFIX = "0xa164637478645820" as Hex; // CBOR {"ctxd": bstr(32)}
+const CTXD_PREFIX = "0xa164637478645820" as Hex; // Info: (20260927 - Luphia) CBOR {"ctxd": bstr(32)}
 
 export type CardInfo = { qx: Hex; qy: Hex; keyId: Hex; rpIdHash: Hex; cardNo: string; holder: string };
 
@@ -60,6 +61,7 @@ export async function destroyCard(): Promise<void> {
 }
 
 /**
+ * Info: (20260927 - Luphia)
  * 卡片簽章（使用者已在「螢幕」確認之後呼叫）
  * @param challenge userOpHash
  * @param ctxd 卡片自行由顯示內容算出的 sha256(abi.encode(TxSummary[]))
@@ -70,7 +72,7 @@ export async function cardSign(challenge: Hex, ctxd: Hex): Promise<{ keyId: Hex;
   const counter = stored.counter + 1;
   await idb("readwrite", (s) => s.put({ ...stored, counter }, "card"));
 
-  const flags = "0x85" as Hex; // UP | UV | ED，BE = 0（裝置綁定）
+  const flags = "0x85" as Hex; // Info: (20260927 - Luphia) UP | UV | ED，BE = 0（裝置綁定）
   const count = ("0x" + counter.toString(16).padStart(8, "0")) as Hex;
   const authData = concat([stored.info.rpIdHash, flags, count, CTXD_PREFIX, ctxd]);
 
@@ -82,7 +84,7 @@ export async function cardSign(challenge: Hex, ctxd: Hex): Promise<{ keyId: Hex;
   });
   const cdHash = await sha256(new TextEncoder().encode(clientDataJSON));
   const message = concat([authData, bytesToHex(cdHash)]);
-  // WebCrypto 會先 sha256(message)，正好等於 WebAuthn 的簽章雜湊
+  // Info: (20260927 - Luphia) WebCrypto 會先 sha256(message)，正好等於 WebAuthn 的簽章雜湊
   const raw = new Uint8Array(
     await crypto.subtle.sign({ name: "ECDSA", hash: "SHA-256" }, stored.pair.privateKey, hexToBytes(message) as BufferSource),
   );

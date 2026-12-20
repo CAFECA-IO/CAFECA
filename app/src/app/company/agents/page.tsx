@@ -24,7 +24,7 @@ type Agent = PublicAgent & {
 const SCOPES = ["notify", "chat", "info", "sign"] as const;
 const OPEN = ["notify"];
 
-/** 公司帳戶 → AI Agent：登記 Agent、取得 MCP 憑證、停用或刪除 */
+/** Info: (20261209 - Luphia) 公司帳戶 → AI Agent：登記 Agent、取得 MCP 憑證、停用或刪除 */
 export default function CompanyAgentsPage() {
   return (
     <AppShell title="公司的智能代理">
@@ -53,6 +53,7 @@ function Body() {
     }
   }, [entity]);
   useEffect(() => {
+    // Deprecated: (20261220 - Luphia) remove eslint-disable
     // eslint-disable-next-line react-hooks/set-state-in-effect
     load();
   }, [load]);

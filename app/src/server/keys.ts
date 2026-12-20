@@ -7,6 +7,7 @@ import { privateKeyToAccount, publicKeyToAddress } from "viem/accounts";
 import { pkcs11DigestSigner, pkcs11Mac, pkcs11P256 } from "./keys-pkcs11";
 
 /**
+ * Info: (20261004 - Luphia)
  * 伺服器金鑰介面（規格 §16.6 P3-A1）：簽章一律透過這裡，之後改用 KMS／HSM 只需要新增一個實作。
  *
  *   kycSigner()        secp256k1：Attested／Suspended／Revoked、KycCredential（EIP-712）
@@ -20,13 +21,13 @@ import { pkcs11DigestSigner, pkcs11Mac, pkcs11P256 } from "./keys-pkcs11";
 export interface DigestSigner {
   readonly backend: string;
   address(): Promise<Address>;
-  /** 對 32-byte digest 簽章，回傳 r‖s‖v（low-s） */
+  /** Info: (20260930 - Luphia) 對 32-byte digest 簽章，回傳 r‖s‖v（low-s） */
   signDigest(digest: Hex): Promise<Hex>;
 }
 export interface P256Signer {
   readonly backend: string;
   publicXY(): Promise<{ x: Uint8Array; y: Uint8Array }>;
-  /** 對 SHA-256(data) 簽章，回傳 64 bytes r‖s（JWS ES256 格式） */
+  /** Info: (20260930 - Luphia) 對 SHA-256(data) 簽章，回傳 64 bytes r‖s（JWS ES256 格式） */
   signSha256(data: Uint8Array): Promise<Uint8Array>;
 }
 export interface Mac {
@@ -38,13 +39,13 @@ type Backend = {
   kycSigner(slot: "current" | "next"): DigestSigner;
   disclosureSigner(): P256Signer | null;
   pairwiseMac(slot: "current" | "next"): Mac | null;
-  /** Borg 主人身分憑證的發行者金鑰（secp256k1，ADR-15） */
+  /** Info: (20261210 - Luphia) Borg 主人身分憑證的發行者金鑰（secp256k1，ADR-15） */
   borgIssuer(): DigestSigner | null;
-  /** Borg 主人合約 salt 與工作階段金鑰的推導金鑰 */
+  /** Info: (20261210 - Luphia) Borg 主人合約 salt 與工作階段金鑰的推導金鑰 */
   borgMac(): Mac | null;
 };
 
-// ───────────────────────── local：金鑰在 .env.local ─────────────────────────
+// Info: (20260930 - Luphia) ───────────────────────── local：金鑰在 .env.local ─────────────────────────
 
 function localDigestSigner(envName: string): DigestSigner {
   const pk = process.env[envName] as Hex | undefined;
@@ -79,7 +80,7 @@ const local: Backend = {
   borgMac: () => localMac("BORG_SECRET"),
 };
 
-/** PKCS#11 HSM（KEY_BACKEND=pkcs11，見 keys-pkcs11.ts） */
+/** Info: (20261004 - Luphia) PKCS#11 HSM（KEY_BACKEND=pkcs11，見 keys-pkcs11.ts） */
 const pkcs11: Backend = {
   kycSigner: (slot) => pkcs11DigestSigner(slot === "next" ? "PKCS11_NEXT_KYC_SIGNER_LABEL" : "PKCS11_KYC_SIGNER_LABEL"),
   disclosureSigner: () => pkcs11P256("PKCS11_DISCLOSURE_LABEL"),
@@ -88,10 +89,10 @@ const pkcs11: Backend = {
   borgMac: () => pkcs11Mac("PKCS11_BORG_MAC_LABEL"),
 };
 
-/** 新增 KMS／HSM 實作時在這裡註冊（例如 "aws-kms": awsKmsBackend） */
+/** Info: (20260930 - Luphia) 新增 KMS／HSM 實作時在這裡註冊（例如 "aws-kms": awsKmsBackend） */
 const BACKENDS: Record<string, Backend> = { local, pkcs11 };
 
-/** current 用 KEY_BACKEND；next（切換時的下一把）可用 KEY_BACKEND_NEXT 指定不同實作，例如從 local 換到 pkcs11 */
+/** Info: (20261004 - Luphia) current 用 KEY_BACKEND；next（切換時的下一把）可用 KEY_BACKEND_NEXT 指定不同實作，例如從 local 換到 pkcs11 */
 function backend(slot: "current" | "next" = "current"): Backend {
   const name = (slot === "next" ? process.env.KEY_BACKEND_NEXT : undefined) ?? process.env.KEY_BACKEND ?? "local";
   const b = BACKENDS[name];
@@ -106,12 +107,13 @@ export const borgIssuer = () => backend().borgIssuer();
 export const borgMac = () => backend().borgMac();
 export const backendName = (slot: "current" | "next" = "current") => (slot === "next" ? process.env.KEY_BACKEND_NEXT : undefined) ?? process.env.KEY_BACKEND ?? "local";
 
-/** EIP-712 簽章（KycCredential）：先算 digest，再交給簽章者 */
+/** Info: (20260930 - Luphia) EIP-712 簽章（KycCredential）：先算 digest，再交給簽章者 */
 export async function signTypedDataWith(s: DigestSigner, td: TypedDataDefinition): Promise<Hex> {
   return s.signDigest(hashTypedData(td));
 }
 
 /**
+ * Info: (20260930 - Luphia)
  * KMS 常見的 DER 簽章 → 65 bytes r‖s‖v：s 正規化為 low-s，v 以還原位址比對決定。
  * OpenZeppelin ECDSA 會拒絕 high-s，KMS 不保證 low-s，所以一定要經過這一步。
  */
@@ -124,7 +126,7 @@ export async function secp256k1FromDer(der: Uint8Array, digest: Hex, expected: A
   throw new Error("KMS 簽章無法還原成預期的簽章者位址");
 }
 
-/** 由 KMS 回傳的公鑰（SPKI 結尾的 65 bytes 未壓縮點）推算以太坊位址 */
+/** Info: (20260930 - Luphia) 由 KMS 回傳的公鑰（SPKI 結尾的 65 bytes 未壓縮點）推算以太坊位址 */
 export function addressFromPublicKey(uncompressed: Uint8Array): Address {
   const pt = secp256k1.ProjectivePoint.fromHex(uncompressed.slice(-65));
   return publicKeyToAddress(toHex(pt.toRawBytes(false)));

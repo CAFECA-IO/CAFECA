@@ -1,8 +1,14 @@
-// 由 https://grca.nat.gov.tw/repository/Certs/ 與 https://moeaca.nat.gov.tw/repository/Certs/ 下載的公開憑證（2026-09-30）
-// 更新時請核對 SHA-256 指紋與政府憑證總管理中心公告一致
+/**
+ * Info: (20260929 - Luphia)
+ * 由 https://grca.nat.gov.tw/repository/Certs/ 與 https://moeaca.nat.gov.tw/repository/Certs/ 下載的公開憑證（2026-09-30）
+ * 更新時請核對 SHA-256 指紋與政府憑證總管理中心公告一致
+ */
 
-/** 政府憑證總管理中心 GRCA（第二代根，2012–2037）
- *  SHA-256 70:B9:22:BF:DA:0E:3F:4A:34:2E:4E:E2:2D:57:9A:E5:98:D0:71:CC:5E:C9:C3:0F:12:36:80:34:03:88:AE:A5 */
+/**
+ * Info: (20260929 - Luphia)
+ * 政府憑證總管理中心 GRCA（第二代根，2012–2037）
+ *  SHA-256 70:B9:22:BF:DA:0E:3F:4A:34:2E:4E:E2:2D:57:9A:E5:98:D0:71:CC:5E:C9:C3:0F:12:36:80:34:03:88:AE:A5
+ */
 export const GRCA2 = `-----BEGIN CERTIFICATE-----
 MIIFSzCCAzOgAwIBAgIRALZLiAfiI+7IXBKtpg4GofIwDQYJKoZIhvcNAQELBQAw
 PzELMAkGA1UEBhMCVFcxMDAuBgNVBAoMJ0dvdmVybm1lbnQgUm9vdCBDZXJ0aWZp
@@ -35,8 +41,11 @@ DjQG/MAWifw3VOTWzz0TBPKR2ck2Lj7FWtClTILD/y58Jnb38/1FoqVuVa4uzM8s
 iTTa9g3nkagQ6hed8vbs
 -----END CERTIFICATE-----`;
 
-/** 政府憑證總管理中心 GRCA G3（2022–2049）
- *  SHA-256 57:DF:6F:20:E0:4C:58:8E:85:F3:5B:E8:83:2F:5D:4E:78:95:83:36:AE:3B:18:FB:7C:9B:AE:0D:FE:AD:40:44 */
+/**
+ * Info: (20260929 - Luphia)
+ * 政府憑證總管理中心 GRCA G3（2022–2049）
+ *  SHA-256 57:DF:6F:20:E0:4C:58:8E:85:F3:5B:E8:83:2F:5D:4E:78:95:83:36:AE:3B:18:FB:7C:9B:AE:0D:FE:AD:40:44
+ */
 export const GRCA3 = `-----BEGIN CERTIFICATE-----
 MIIFfTCCA2WgAwIBAgIRAM0d5xOprb9o/ikW2ENUFccwDQYJKoZIhvcNAQELBQAw
 WDELMAkGA1UEBhMCVFcxEjAQBgNVBAoMCeihjOaUv+mZojE1MDMGA1UEAwwsR292
@@ -70,8 +79,11 @@ Ub4e25tS7a23RXyLXzFH8qkDk3xT/eOUQOJZxTXat5/m6NcvFMExBESXSC8YqPth
 raCtEIUcihRGg37vo20rSy0=
 -----END CERTIFICATE-----`;
 
-/** 工商憑證管理中心 第二代（GRCA 簽發，2013–2033）
- *  SHA-256 0C:F0:8B:01:E5:54:EB:76:31:D4:91:6E:9E:8C:53:98:AF:99:42:42:A2:6C:A3:88:63:86:22:A0:E5:9F:F3:79 */
+/**
+ * Info: (20260929 - Luphia)
+ * 工商憑證管理中心 第二代（GRCA 簽發，2013–2033）
+ *  SHA-256 0C:F0:8B:01:E5:54:EB:76:31:D4:91:6E:9E:8C:53:98:AF:99:42:42:A2:6C:A3:88:63:86:22:A0:E5:9F:F3:79
+ */
 export const MOEACA2 = `-----BEGIN CERTIFICATE-----
 MIIFJjCCAw6gAwIBAgIRAIcpzVz5C/q2EtJsL59ntt0wDQYJKoZIhvcNAQELBQAw
 PzELMAkGA1UEBhMCVFcxMDAuBgNVBAoMJ0dvdmVybm1lbnQgUm9vdCBDZXJ0aWZp
@@ -103,8 +115,11 @@ Eh5ZglQNT/ugEOqxuxwMI3wr9jDTQ06pqxofK07R63MYsRHXSmZMt79OgpsTrnK/
 A/oqjVOZMDAzK9FzjPuHDExcth4V+B2P+sg=
 -----END CERTIFICATE-----`;
 
-/** 工商憑證管理中心 第三代（GRCA G3 簽發，2022–2042）
- *  SHA-256 B1:44:FA:2C:70:41:B0:93:A6:77:5F:55:7F:17:07:49:97:50:FF:7A:ED:B0:51:0D:D5:73:DD:46:A9:8A:0D:6C */
+/**
+ * Info: (20260929 - Luphia)
+ * 工商憑證管理中心 第三代（GRCA G3 簽發，2022–2042）
+ *  SHA-256 B1:44:FA:2C:70:41:B0:93:A6:77:5F:55:7F:17:07:49:97:50:FF:7A:ED:B0:51:0D:D5:73:DD:46:A9:8A:0D:6C
+ */
 export const MOEACA3 = `-----BEGIN CERTIFICATE-----
 MIIGZDCCBEygAwIBAgIQdKpG5Eq4iNOosKDJe2230TANBgkqhkiG9w0BAQsFADBY
 MQswCQYDVQQGEwJUVzESMBAGA1UECgwJ6KGM5pS/6ZmiMTUwMwYDVQQDDCxHb3Zl

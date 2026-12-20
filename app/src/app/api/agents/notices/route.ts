@@ -2,6 +2,7 @@ import { agentThreads, myNotices, readNotices } from "@/server/agents";
 import { handle, requireSession } from "@/server/session";
 
 /**
+ * Info: (20261210 - Luphia)
  * 智能代理的通知（在聊天裡顯示，不進小鈴鐺）
  * GET ?threads=1 → { unread, threads }：聊天頁的智能代理清單
  * GET ?agent=&limit= → { unread, notices }：單一智能代理的對話

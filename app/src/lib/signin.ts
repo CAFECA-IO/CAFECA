@@ -2,6 +2,7 @@ import { hashTypedData, isAddress, keccak256, recoverTypedDataAddress, toHex, ty
 import { CREDENTIAL_CLAIMS, CREDENTIAL_TTL, ZERO32, kycCredentialTypedData, type KycCredential } from "./kyc-credential";
 
 /**
+ * Info: (20260927 - Luphia)
  * Sign in with CAFECA（規格 §15）— 協定定義，錢包、瀏覽器 SDK 與伺服器驗證共用。
  *
  * 第三方網站不需要向 CAFECA 註冊：
@@ -11,12 +12,13 @@ import { CREDENTIAL_CLAIMS, CREDENTIAL_TTL, ZERO32, kycCredentialTypedData, type
  */
 
 export const SIGNIN_VERSION = 1;
-export const MAX_TTL = 10 * 60; // 秒
-/** 簽章通道最長有效期（§15.8） */
+export const MAX_TTL = 10 * 60; // Info: (20260927 - Luphia) 秒
+/** Info: (20260927 - Luphia) 簽章通道最長有效期（§15.8） */
 export const MAX_CHANNEL_TTL = 30 * 24 * 3600;
 export const MAGIC_1271 = "0x1626ba7e";
 
 /**
+ * Info: (20260929 - Luphia)
  * 網站可要求的身分資料（account 一律提供）
  * - kyc_level、handle：網站自己向鏈上／CAFECA 查詢
  * - legal_name、doc_type、nationality、pairwise_id：以 KYC Credential 提供（§16.3），使用者逐項同意
@@ -26,25 +28,25 @@ export type Claim = (typeof CLAIMS)[number];
 
 export type SignInMode = "popup" | "redirect" | "post";
 
-/** 網站產生的登入請求（透過 /dl/auth?v=1&req=<base64url(JSON)> 交給錢包） */
+/** Info: (20260927 - Luphia) 網站產生的登入請求（透過 /dl/auth?v=1&req=<base64url(JSON)> 交給錢包） */
 export type SignInRequest = {
   v: 1;
-  domain: string; // 網站 origin，例：https://shop.example
-  uri: string; // 發起登入的頁面
-  nonce: string; // 網站後端產生的一次性值
-  issuedAt: number; // Unix 秒
+  domain: string; // Info: (20260927 - Luphia) 網站 origin，例：https://shop.example
+  uri: string; // Info: (20260927 - Luphia) 發起登入的頁面
+  nonce: string; // Info: (20260927 - Luphia) 網站後端產生的一次性值
+  issuedAt: number; // Info: (20260927 - Luphia) Unix 秒
   expiresAt: number;
   statement?: string;
   claims?: Claim[];
   mode: SignInMode;
-  redirectUri?: string; // mode=redirect：必須與 domain 同源
-  responseUri?: string; // mode=post（跨裝置 QR）：必須與 domain 同源
-  state?: string; // 網站自訂，原樣帶回
-  /** 要求開啟簽章通道（§15.8）：pub＝網站瀏覽器產生的 P-256 ECDH 公鑰（65 bytes, base64url），ttl 秒 */
+  redirectUri?: string; // Info: (20260927 - Luphia) mode=redirect：必須與 domain 同源
+  responseUri?: string; // Info: (20260927 - Luphia) mode=post（跨裝置 QR）：必須與 domain 同源
+  state?: string; // Info: (20260927 - Luphia) 網站自訂，原樣帶回
+  /** Info: (20260927 - Luphia) 要求開啟簽章通道（§15.8）：pub＝網站瀏覽器產生的 P-256 ECDH 公鑰（65 bytes, base64url），ttl 秒 */
   channel?: { pub: string; ttl?: number };
 };
 
-/** 使用者簽署的訊息（EIP-712 SignIn） */
+/** Info: (20260927 - Luphia) 使用者簽署的訊息（EIP-712 SignIn） */
 export type SignInMessage = {
   domain: string;
   uri: string;
@@ -52,8 +54,8 @@ export type SignInMessage = {
   issuedAt: number;
   expiresAt: number;
   statement: string;
-  claims: string; // 使用者同意提供的 claims，以逗號分隔並排序
-  /** 簽章通道：<id>.<網站公鑰>.<錢包公鑰>.<到期 Unix 秒>；未開啟為空字串 */
+  claims: string; // Info: (20260927 - Luphia) 使用者同意提供的 claims，以逗號分隔並排序
+  /** Info: (20260927 - Luphia) 簽章通道：<id>.<網站公鑰>.<錢包公鑰>.<到期 Unix 秒>；未開啟為空字串 */
   channel: string;
 };
 
@@ -63,12 +65,12 @@ export type SignInResponse = {
   account: Address;
   chainId: number;
   message: SignInMessage;
-  signature: Hex; // ERC-1271 簽章（前 20 bytes 為 validator 位址）
+  signature: Hex; // Info: (20260927 - Luphia) ERC-1271 簽章（前 20 bytes 為 validator 位址）
   claims: { handle?: string | null };
   state?: string;
-  /** 使用者同意開啟簽章通道時才有 */
+  /** Info: (20260927 - Luphia) 使用者同意開啟簽章通道時才有 */
   channel?: { id: string; walletPub: string; expiresAt: number };
-  /** 使用者同意提供 legal_name／doc_type／nationality／pairwise_id 時才有（§16.3） */
+  /** Info: (20260929 - Luphia) 使用者同意提供 legal_name／doc_type／nationality／pairwise_id 時才有（§16.3） */
   credential?: KycCredential;
 };
 
@@ -87,7 +89,7 @@ export const SIGNIN_TYPES = {
   ],
 } as const;
 
-/** EIP-712：domain 綁定鏈與使用者自己的身分合約，簽章無法挪到其他帳戶或鏈上使用 */
+/** Info: (20260927 - Luphia) EIP-712：domain 綁定鏈與使用者自己的身分合約，簽章無法挪到其他帳戶或鏈上使用 */
 export function signInTypedData(account: Address, chainId: number, m: SignInMessage) {
   return {
     domain: { name: "CAFECA Sign-In", version: "1", chainId, verifyingContract: account },
@@ -109,7 +111,7 @@ export function claimsDigest(claims: readonly string[]): Hex {
   return keccak256(toHex(claimsString(claims)));
 }
 
-// ───────────────────────── 編碼 ─────────────────────────
+// Info: (20260927 - Luphia) ───────────────────────── 編碼 ─────────────────────────
 
 function b64urlEncode(s: string) {
   const bytes = new TextEncoder().encode(s);
@@ -135,7 +137,7 @@ export function decodePayload<T>(s: string): T {
   return JSON.parse(b64urlDecode(s)) as T;
 }
 
-// ───────────────────────── 驗證請求（錢包端） ─────────────────────────
+// Info: (20260927 - Luphia) ───────────────────────── 驗證請求（錢包端） ─────────────────────────
 
 function originOf(u: string): string | null {
   try {
@@ -147,7 +149,7 @@ function originOf(u: string): string | null {
   }
 }
 
-/** 解析並檢查登入請求；任何不合規的欄位都拒絕（錢包不會為不合規的請求簽名） */
+/** Info: (20260927 - Luphia) 解析並檢查登入請求；任何不合規的欄位都拒絕（錢包不會為不合規的請求簽名） */
 export function parseRequest(encoded: string, now = Math.floor(Date.now() / 1000)): SignInRequest {
   let r: SignInRequest;
   try {
@@ -178,54 +180,54 @@ export function parseRequest(encoded: string, now = Math.floor(Date.now() / 1000
   return r;
 }
 
-// ───────────────────────── 驗證回應（網站端） ─────────────────────────
+// Info: (20260927 - Luphia) ───────────────────────── 驗證回應（網站端） ─────────────────────────
 
 export type VerifyOptions = {
-  /** 你的網站 origin，必須與訊息中的 domain 完全相同 */
+  /** Info: (20260927 - Luphia) 你的網站 origin，必須與訊息中的 domain 完全相同 */
   domain: string;
-  /** 你的後端發出、尚未使用過的 nonce */
+  /** Info: (20260927 - Luphia) 你的後端發出、尚未使用過的 nonce */
   nonce: string;
-  /** 呼叫合約：isValidSignature、levelOf、isPending */
+  /** Info: (20260927 - Luphia) 呼叫合約：isValidSignature、levelOf、isPending */
   readContract: (p: { address: Address; abi: readonly unknown[]; functionName: string; args: readonly unknown[] }) => Promise<unknown>;
   chainId: number;
   attestation?: Address;
-  /** IdentityRegistry v2（有提供時 kyc_level 以 v2 為準，並回傳主體類型、狀態、簽章者等級） */
+  /** Info: (20260929 - Luphia) IdentityRegistry v2（有提供時 kyc_level 以 v2 為準，並回傳主體類型、狀態、簽章者等級） */
   identityRegistry?: Address;
   recovery?: Address;
-  /** 向 CAFECA 查詢帳戶目前的代稱（代稱存在 CAFECA 伺服器、不上鏈）；未提供時只採用回應裡自稱的代稱 */
+  /** Info: (20260927 - Luphia) 向 CAFECA 查詢帳戶目前的代稱（代稱存在 CAFECA 伺服器、不上鏈）；未提供時只採用回應裡自稱的代稱 */
   lookupHandle?: (account: Address) => Promise<string | null>;
-  /** 若網站在登入請求中要求了簽章通道，傳入自己的通道公鑰以確認一致 */
+  /** Info: (20260927 - Luphia) 若網站在登入請求中要求了簽章通道，傳入自己的通道公鑰以確認一致 */
   channelPub?: string;
   now?: number;
 };
 
 export type VerifiedSignIn = {
   account: Address;
-  /** handleVerified=false 表示代稱只是回應裡自稱的，未經 CAFECA 確認，只能拿來顯示 */
+  /** Info: (20260927 - Luphia) handleVerified=false 表示代稱只是回應裡自稱的，未經 CAFECA 確認，只能拿來顯示 */
   claims: {
     kyc_level?: number;
     handle?: string | null;
     handleVerified?: boolean;
     kyc?: KycStatus;
-    /** 以下四項來自 KYC Credential，已驗證簽章者與 attestation nonce；使用者同意但錢包沒有資料時為 null */
+    /** Info: (20260929 - Luphia) 以下四項來自 KYC Credential，已驗證簽章者與 attestation nonce；使用者同意但錢包沒有資料時為 null */
     legal_name?: string | null;
     doc_type?: string | null;
     nationality?: string | null;
-    /** 同一人識別碼：同一個人在你的網站永遠相同，換帳戶、恢復後也相同；不同網站之間無法串連 */
+    /** Info: (20260929 - Luphia) 同一人識別碼：同一個人在你的網站永遠相同，換帳戶、恢復後也相同；不同網站之間無法串連 */
     pairwise_id?: Hex | null;
-    /** 以公司身分登入（claims.kyc.subjectType === "entity"）時：統一編號與商工登記名稱 */
+    /** Info: (20260929 - Luphia) 以公司身分登入（claims.kyc.subjectType === "entity"）時：統一編號與商工登記名稱 */
     entity_ubn?: string | null;
     entity_name?: string | null;
-    /** credential 的簽發資訊（可存查） */
+    /** Info: (20260929 - Luphia) credential 的簽發資訊（可存查） */
     credential?: { signer: Address; signerClass: KycStatus["signerClass"]; attestationNonce: string; issuedAt: number };
   };
   recoveryPending?: boolean;
   expiresAt: number;
-  /** 使用者同意開啟的簽章通道（已由登入簽章背書） */
+  /** Info: (20260927 - Luphia) 使用者同意開啟的簽章通道（已由登入簽章背書） */
   channel?: SignInChannel;
 };
 
-/** v2 身分狀態（規格 §16.2）。依賴方要正式實名時應要求 signerClass === "PRODUCTION" */
+/** Info: (20260929 - Luphia) v2 身分狀態（規格 §16.2）。依賴方要正式實名時應要求 signerClass === "PRODUCTION" */
 export type KycStatus = {
   subjectType: "person" | "entity";
   level: number;
@@ -358,6 +360,7 @@ export async function verifySignInResponse(res: SignInResponse, o: VerifyOptions
 }
 
 /**
+ * Info: (20260929 - Luphia)
  * 驗證 KYC Credential（§16.3）：
  * 綁定帳戶、你的網站、這次登入的 nonce；簽章者必須是目前 attestation 的簽章者，而且 attestation 仍有效、nonce 未變。
  * 揭露的 claims 必須全部包含在使用者以 Passkey 簽署的 SignIn.claims 裡。

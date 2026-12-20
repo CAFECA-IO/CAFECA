@@ -28,7 +28,7 @@ test("鏈重置（同 chainId、同 keyring 地址）：部署識別不同，舊
   await store.update((s) => {
     s.keyDirectory = { [addr(1).toLowerCase()]: { "0x01": { qx: "0x", qy: "0x", rpIdHash: "0x", keyClass: 2, addedAt: 1, syncedAt: 1 } } } as never;
     s.keyDirectoryDeployment = cfg.deploymentTag(OLD as never);
-    s.keyDirectoryKeyring = OLD.keyring.toLowerCase(); // 舊版只比對這個：會誤判為同一個部署
+    s.keyDirectoryKeyring = OLD.keyring.toLowerCase(); // Info: (20261214 - Luphia) 舊版只比對這個：會誤判為同一個部署
     s.keyDirectorySync = { lastBlock: 9_999, at: 1 };
   });
   assert.deepEqual(kd.directoryOf(await store.read()), {});
@@ -39,7 +39,7 @@ test("鏈重置（同 chainId、同 keyring 地址）：部署識別不同，舊
   assert.deepEqual(s.keyDirectory, {});
 });
 
-/** 依合約規則產生一段 header 鏈 */
+/** Info: (20261214 - Luphia) 依合約規則產生一段 header 鏈 */
 function chain(seqType: string, n: number) {
   const out: { seqType: string; seqId: number; root: Hex; meta: Hex; headerHash: Hex; prev: Hex }[] = [];
   let prev = hdr.ZERO32;
@@ -64,13 +64,13 @@ test("存證歷史：驗證 header 鏈並算出接續點與 historyRoot；缺號
   assert.equal(l.historyRoot, hdr.historyRootOf(h.map((x) => x.headerHash)));
   assert.equal(l.pending, 1);
 
-  // 其他 chainId 的紀錄不算
+  // Info: (20261214 - Luphia) 其他 chainId 的紀錄不算
   assert.equal((cp.localCheckpoint({ anchorRecords: recs }, "audit", 1) as { last: number }).last, 0);
-  // 缺第 3 筆
+  // Info: (20261214 - Luphia) 缺第 3 筆
   assert.equal(cp.localCheckpoint({ anchorRecords: recs.filter((r) => r.seqId !== 3) }, "audit", 28222).ok, false);
-  // 第 2 筆的 root 被改
+  // Info: (20261214 - Luphia) 第 2 筆的 root 被改
   assert.equal(cp.localCheckpoint({ anchorRecords: recs.map((r) => (r.seqId === 2 ? { ...r, root: hdr.ZERO32 } : r)) }, "audit", 28222).ok, false);
-  // 待送的工作沒有接在歷史之後
+  // Info: (20261214 - Luphia) 待送的工作沒有接在歷史之後
   assert.equal(cp.localCheckpoint({ anchorRecords: recs, anchorOutbox: [{ ...job, prevHeaderHash: hdr.ZERO32 }] }, "audit", 28222).ok, false);
 });
 
@@ -133,6 +133,6 @@ test("重新簽發：只重現資料庫中仍有效的核准結果", () => {
   assert.match(why[addr(6)], /暫停/);
   assert.match(why[addr(0xe2)], /revoked/);
   assert.equal(why[addr(5)], undefined);
-  // 簽章者仍是 PROTOTYPE 類別時，原型期放行的照原狀重新簽發
+  // Info: (20261214 - Luphia) 簽章者仍是 PROTOTYPE 類別時，原型期放行的照原狀重新簽發
   assert.ok(cr.desiredAttestations(s, { now, allowPrototype: true }).items.some((i) => i.account.toLowerCase() === addr(2)));
 });

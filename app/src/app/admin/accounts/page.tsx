@@ -74,7 +74,7 @@ function ago(t: number) {
   return `${(d / 365).toFixed(1)} 年前`;
 }
 
-/** 帳號管理（admin）：查詢帳號；久未使用的帳號預定刪除 → 寬限期 → 刪除 */
+/** Info: (20261208 - Luphia) 帳號管理（admin）：查詢帳號；久未使用的帳號預定刪除 → 寬限期 → 刪除 */
 export default function AccountsPage() {
   const [tab, setTab] = useState("all");
   const [q, setQ] = useState("");
@@ -87,9 +87,10 @@ export default function AccountsPage() {
   const [open, setOpen] = useState<string | null>(null);
   const confirm = useConfirm();
 
-  // 由總覽連過來：?status=inactive
+  // Info: (20261208 - Luphia) 由總覽連過來：?status=inactive
   useEffect(() => {
     const s = new URLSearchParams(window.location.search).get("status");
+    // Deprecated: (20261220 - Luphia) remove eslint-disable
     // eslint-disable-next-line react-hooks/set-state-in-effect
     if (s && TABS.some((t) => t.key === s)) setTab(s);
   }, []);
@@ -104,6 +105,7 @@ export default function AccountsPage() {
     }
   }, [tab, query, toast]);
   useEffect(() => {
+    // Deprecated: (20261220 - Luphia) remove eslint-disable
     // eslint-disable-next-line react-hooks/set-state-in-effect
     setSelected(new Set());
     load();
@@ -284,6 +286,7 @@ function AccountDrawer({ id, onClose, onChanged }: { id: string; onClose: () => 
     }
   }, [id, toast]);
   useEffect(() => {
+    // Deprecated: (20261220 - Luphia) remove eslint-disable
     // eslint-disable-next-line react-hooks/set-state-in-effect
     load();
   }, [load]);

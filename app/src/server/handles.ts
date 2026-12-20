@@ -6,6 +6,7 @@ import { HttpError } from "./session";
 import { read, update, type Store } from "./store";
 
 /**
+ * Info: (20261208 - Luphia)
  * 代稱規則（使用者與管理後台共用）與管理者的代稱管理。
  *
  * 管理者的合理範圍（服務條款第三條第 3 項）：
@@ -19,7 +20,7 @@ import { read, update, type Store } from "./store";
 export const normHandle = (h: unknown) => (typeof h === "string" ? h.trim().replace(/^@+/, "").toLowerCase() : "");
 export const validHandle = (h: string) => /^[a-z0-9_]{3,20}$/.test(h);
 
-/** 系統保留字：任何人都不能註冊（管理者可以指定給官方帳號） */
+/** Info: (20261208 - Luphia) 系統保留字：任何人都不能註冊（管理者可以指定給官方帳號） */
 const RESERVED_WORDS = new Set([
   "cafeca", "cafeca_io", "cafecaio", "admin", "administrator", "root", "system", "support", "service", "help", "helpdesk",
   "official", "staff", "security", "abuse", "legal", "privacy", "billing", "noreply", "no_reply", "drophere", "null", "undefined",
@@ -42,7 +43,7 @@ export function handleState(s: Store, h: string): HandleState {
   return { state: "free" };
 }
 
-/** 使用者自己設定代稱時：這個代稱是否可以給 me 使用 */
+/** Info: (20261208 - Luphia) 使用者自己設定代稱時：這個代稱是否可以給 me 使用 */
 export function availableFor(s: Store, h: string, me: string): boolean {
   const st = handleState(s, h);
   return st.state === "free" || ((st.state === "active" || st.state === "retired") && st.owner.toLowerCase() === me.toLowerCase());
@@ -80,7 +81,7 @@ const needReason = (r: string) => {
 
 const origin = () => process.env.PUBLIC_ORIGIN?.split(",")[0]?.trim() || "https://cafeca.io";
 
-/** 變更使用者的代稱；舊代稱改由平台保留 */
+/** Info: (20261208 - Luphia) 變更使用者的代稱；舊代稱改由平台保留 */
 export async function adminSetHandle(by: string, account: string, raw: string, reasonRaw: string) {
   if (!isAddress(account)) throw new HttpError(400, "地址錯誤");
   const a = getAddress(account);
@@ -102,7 +103,7 @@ export async function adminSetHandle(by: string, account: string, raw: string, r
     delete s.reservedHandles?.[h];
     if (s.retiredHandles?.[h]) delete s.retiredHandles[h];
     s.handles[h] = a;
-    // 管理者的變更不計入使用者的 30 天限制（changedAt＝0 表示可以立即再變更）
+    // Info: (20261208 - Luphia) 管理者的變更不計入使用者的 30 天限制（changedAt＝0 表示可以立即再變更）
     s.profiles[k ?? a] = { handle: h, iss: k ? s.profiles[k].iss : "", createdAt: k ? s.profiles[k].createdAt : Date.now(), changedAt: 0 };
     return prev;
   });
@@ -115,7 +116,7 @@ export async function adminSetHandle(by: string, account: string, raw: string, r
   return { from: old, to: h, notified: mail.sent };
 }
 
-/** 移除使用者的代稱；舊代稱改由平台保留，使用者可以另外設定新代稱 */
+/** Info: (20261208 - Luphia) 移除使用者的代稱；舊代稱改由平台保留，使用者可以另外設定新代稱 */
 export async function adminRemoveHandle(by: string, account: string, reasonRaw: string) {
   if (!isAddress(account)) throw new HttpError(400, "地址錯誤");
   const a = getAddress(account);
@@ -139,7 +140,7 @@ export async function adminRemoveHandle(by: string, account: string, reasonRaw: 
   return { handle: old, notified: mail.sent };
 }
 
-/** 平台保留一個未被使用者使用的代稱（例如官方、品牌、防冒用） */
+/** Info: (20261208 - Luphia) 平台保留一個未被使用者使用的代稱（例如官方、品牌、防冒用） */
 export async function adminReserveHandle(by: string, raw: string, reasonRaw: string) {
   const h = normHandle(raw);
   if (!validHandle(h)) throw new HttpError(400, "代稱需為 3–20 個英文小寫、數字或底線");
@@ -154,7 +155,7 @@ export async function adminReserveHandle(by: string, raw: string, reasonRaw: str
   await writeAudit({ who: by, action: "handle.admin.reserve", handle: h, reason });
 }
 
-/** 釋出平台保留、或使用者舊代稱（含已刪除帳號）的保留，讓其他人可以註冊；使用中的代稱不能釋出 */
+/** Info: (20261208 - Luphia) 釋出平台保留、或使用者舊代稱（含已刪除帳號）的保留，讓其他人可以註冊；使用中的代稱不能釋出 */
 export async function adminReleaseHandle(by: string, raw: string, reasonRaw: string) {
   const h = normHandle(raw);
   const reason = needReason(reasonRaw);

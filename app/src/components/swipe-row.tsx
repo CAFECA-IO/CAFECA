@@ -7,6 +7,7 @@ import { cx } from "@/components/ui";
 const ACTION_W = 84;
 
 /**
+ * Info: (20261211 - Luphia)
  * 可向左滑出動作按鈕的列表項目（手機）。桌面以滑鼠移入時顯示的按鈕操作。
  * - 只有水平滑動才接手（touch-action: pan-y），上下捲動不受影響
  * - 同一時間只開一列：open／onOpenChange 由外層控制
@@ -32,18 +33,18 @@ export function SwipeRow({
   const [dx, setDx] = useState<number | null>(null);
   const start = useRef<{ x: number; y: number; base: number; axis: "x" | "y" | null } | null>(null);
   const moved = useRef(false);
-  /** 拖曳中的位移（ref：touchend 可能和 touchmove 在同一批事件，不能讀 state） */
+  /** Info: (20261211 - Luphia) 拖曳中的位移（ref：touchend 可能和 touchmove 在同一批事件，不能讀 state） */
   const drag = useRef<number | null>(null);
   const offset = dx ?? (open ? -ACTION_W : 0);
 
-  // 打開後點其他地方收回
+  // Info: (20261211 - Luphia) 打開後點其他地方收回
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (!open) return;
     const onDown = (e: PointerEvent) => {
       if (!ref.current || ref.current.contains(e.target as Node)) return;
       onOpenChange(false);
-      // 這一下只收回，不觸發被點到的東西（例如另一個聊天室）
+      // Info: (20261211 - Luphia) 這一下只收回，不觸發被點到的東西（例如另一個聊天室）
       const swallow = (c: MouseEvent) => {
         c.preventDefault();
         c.stopPropagation();
@@ -124,7 +125,7 @@ export function SwipeRow({
           >
             {children}
           </button>
-          {/* 桌面：滑鼠移入時顯示刪除 */}
+          {/* Info: (20261211 - Luphia) 桌面：滑鼠移入時顯示刪除 */}
           <button
             className="ml-1 hidden size-9 shrink-0 place-items-center rounded-lg text-ink-3 hover:bg-danger-bg hover:text-danger focus-visible:grid [@media(hover:hover)]:group-hover:grid"
             onClick={onAction}

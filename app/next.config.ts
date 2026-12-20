@@ -3,6 +3,7 @@ import path from "path";
 import type { NextConfig } from "next";
 
 /**
+ * Info: (20261220 - Luphia)
  * 網路：CAFECA_NETWORK 指定（預設 borgchain），定義在 deployments/networks.json，建置時寫進程式。
  * 合約地址在啟動時載入後台版本，未設定時沿用 CAFECA_DEPLOYMENT（見 src/lib/config.ts）。
  * 本機 npm run dev／start 沒有設定 CAFECA_DEPLOYMENT 時，這裡從 deployments/<network>.<CAFECA_ENV>.json
@@ -30,25 +31,25 @@ const NETWORK = loadNetwork();
 loadLocalDeployment(NETWORK);
 
 const nextConfig: NextConfig = {
-  // Caloud：以獨立執行檔打包成容器映像（見 Dockerfile）
+  // Info: (20261207 - Luphia) Caloud：以獨立執行檔打包成容器映像（見 Dockerfile）
   output: "standalone",
   env: {
     NEXT_PUBLIC_CAFECA_NETWORK: JSON.stringify(NETWORK),
   },
-  // PKCS#11（HSM）原生模組只在伺服器執行時載入，不打包
+  // Info: (20261004 - Luphia) PKCS#11（HSM）原生模組只在伺服器執行時載入，不打包
   serverExternalPackages: ["pkcs11js"],
-  // standalone 只追蹤到 .node，仍需同目錄的 ONNX 共享函式庫。Whisper 有自己的相依版本。
+  // Info: (20261220 - Luphia) standalone 只追蹤到 .node，仍需同目錄的 ONNX 共享函式庫。Whisper 有自己的相依版本。
   outputFileTracingIncludes: {
     "/api/kyc": [
       `./node_modules/onnxruntime-node/bin/napi-v6/${process.platform}/${process.arch}/*`,
       `./node_modules/@huggingface/transformers/node_modules/onnxruntime-node/bin/napi-v6/${process.platform}/${process.arch}/*`,
     ],
   },
-  // Sign in with CAFECA（規格 §15）：公開的探索文件
+  // Info: (20260927 - Luphia) Sign in with CAFECA（規格 §15）：公開的探索文件
   async rewrites() {
     return [
       { source: "/.well-known/cafeca-configuration", destination: "/api/signin/config" },
-      // AI Agent（MCP）：OAuth 2.1 授權伺服器與受保護資源的中繼資料、MCP 端點
+      // Info: (20261209 - Luphia) AI Agent（MCP）：OAuth 2.1 授權伺服器與受保護資源的中繼資料、MCP 端點
       { source: "/.well-known/oauth-authorization-server", destination: "/api/oauth/metadata" },
       { source: "/.well-known/oauth-authorization-server/mcp", destination: "/api/oauth/metadata" },
       { source: "/.well-known/oauth-protected-resource", destination: "/api/oauth/resource" },
@@ -56,9 +57,9 @@ const nextConfig: NextConfig = {
       { source: "/mcp", destination: "/api/mcp" },
     ];
   },
-  // 瀏覽器 SDK 允許任何網站以 <script> 或 import 載入
+  // Info: (20260927 - Luphia) 瀏覽器 SDK 允許任何網站以 <script> 或 import 載入
   async headers() {
-    // MCP 端點與權杖端點：瀏覽器中的 MCP 用戶端（例如 MCP Inspector）需要 CORS；驗證一律靠 Bearer 權杖或 client_secret，不用 cookie
+    // Info: (20261209 - Luphia) MCP 端點與權杖端點：瀏覽器中的 MCP 用戶端（例如 MCP Inspector）需要 CORS；驗證一律靠 Bearer 權杖或 client_secret，不用 cookie
     const cors = [
       { key: "access-control-allow-origin", value: "*" },
       { key: "access-control-allow-methods", value: "GET, POST, DELETE, OPTIONS" },

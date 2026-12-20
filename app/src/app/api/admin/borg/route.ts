@@ -3,6 +3,7 @@ import { requireStaff, whoOf } from "@/server/kyc-review";
 import { handle, HttpError } from "@/server/session";
 
 /**
+ * Info: (20261220 - Luphia)
  * Borg drone 設定（admin；ADR-15）
  * GET → 各步驟的狀態、公開地址與餘額、設定值與來源（不含任何金鑰的值）
  * POST { action: "generate", key: "secret" | "issuer" | "relayer", confirm? } → 產生金鑰（HSM 或加密保存），只回傳地址

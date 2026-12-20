@@ -38,7 +38,7 @@ contract RecoveryTest is Base {
         _signDaily(op, pk);
     }
 
-    // ── 有卡片：卡片直接新增新手機，不經平台 ──
+    // Info: (20260927 - Luphia) ── 有卡片：卡片直接新增新手機，不經平台 ──
 
     function test_CardAddsNewDeviceImmediately() public {
         _bindCard(account);
@@ -51,10 +51,10 @@ contract RecoveryTest is Base {
         assertEq(twdc.balanceOf(bob), 1e6);
     }
 
-    // ── 平台備援金鑰的安裝 ──
+    // Info: (20260927 - Luphia) ── 平台備援金鑰的安裝 ──
 
     function test_Guardian_RequiresPlatformAuthority() public {
-        // 盜用手機的人想裝自己的「不可移除」金鑰：沒有平台根金鑰簽章 → 執行失敗
+        // Info: (20260927 - Luphia) 盜用手機的人想裝自己的「不可移除」金鑰：沒有平台根金鑰簽章 → 執行失敗
         address g = vm.addr(ATTACKER);
         bytes memory sig = _ethSign(ATTACKER, recovery.guardianDigest(account, g, 0));
         PackedUserOperation memory op =
@@ -69,7 +69,7 @@ contract RecoveryTest is Base {
 
     function test_Guardian_CannotBeReplacedOrRemovedByDevice() public {
         _setGuardian(account);
-        // 再安裝一次（即使有根金鑰簽章）→ GuardianAlreadySet
+        // Info: (20260927 - Luphia) 再安裝一次（即使有根金鑰簽章）→ GuardianAlreadySet
         address g2 = vm.addr(ATTACKER);
         (,,, uint64 n) = recovery.state(account);
         bytes memory sig = _ethSign(rootPk, recovery.guardianDigest(account, g2, n));
@@ -79,7 +79,7 @@ contract RecoveryTest is Base {
         _handle(op);
         assertEq(recovery.guardianOf(account), vm.addr(guardianPk));
 
-        // 裝置金鑰不能直接呼叫 rotateGuardian / 移除模組
+        // Info: (20260927 - Luphia) 裝置金鑰不能直接呼叫 rotateGuardian / 移除模組
         op = _op(
             account,
             address(keyring),
@@ -95,17 +95,17 @@ contract RecoveryTest is Base {
             _op(account, address(recovery), _exec(address(twdc), 0, abi.encodeCall(IERC20.transfer, (bob, 1e6))));
         _signOperator(op, guardianPk);
         _handleExpectFail(op);
-        // 也不能拿來登入（ERC-1271）
+        // Info: (20260927 - Luphia) 也不能拿來登入（ERC-1271）
         assertEq(recovery.isValidSignatureWithSender(address(0), bytes32(0), ""), bytes4(0xffffffff));
     }
 
-    // ── 裝置全失：備援金鑰恢復 ──
+    // Info: (20260927 - Luphia) ── 裝置全失：備援金鑰恢復 ──
 
     function test_Guardian_Recovery48h_WipesDevices_KeepsNothingElse() public {
         _setGuardian(account);
         _handle(_initiateOp(NEW_PHONE, false, guardianPk));
         assertTrue(recovery.isPending(account));
-        _handleExpectFail(_smallTransfer(PHONE)); // 期間轉出凍結
+        _handleExpectFail(_smallTransfer(PHONE)); // Info: (20260927 - Luphia) 期間轉出凍結
 
         vm.expectRevert(RecoveryValidator.NotReady.selector);
         recovery.executeRecovery(account);
@@ -114,7 +114,7 @@ contract RecoveryTest is Base {
         recovery.executeRecovery(account);
         assertEq(uint8(keyring.getKey(account, _keyId(PHONE)).keyClass), uint8(KeyringValidator.KeyClass.NONE));
         _handle(_smallTransfer(NEW_PHONE));
-        assertEq(recovery.guardianOf(account), vm.addr(guardianPk)); // 備援金鑰仍在
+        assertEq(recovery.guardianOf(account), vm.addr(guardianPk)); // Info: (20260927 - Luphia) 備援金鑰仍在
     }
 
     function test_Guardian_WithCard_7Days_CardKept() public {
@@ -125,30 +125,30 @@ contract RecoveryTest is Base {
         assertEq(readyAt, uint48(block.timestamp + 7 days));
         vm.warp(block.timestamp + 7 days);
         recovery.executeRecovery(account);
-        assertTrue(keyring.isMasterMode(account)); // 卡片不可被備援金鑰移除
+        assertTrue(keyring.isMasterMode(account)); // Info: (20260927 - Luphia) 卡片不可被備援金鑰移除
         assertEq(keyring.keysOf(account).length, 2);
     }
 
     function test_Guardian_WrongSignerRejected() public {
         _setGuardian(account);
         _handleExpectFail(_initiateOp(ATTACKER, false, 0xFA4E));
-        _handleExpectFail(_initiateOp(ATTACKER, false, rootPk)); // 根金鑰也不能直接發起，只能輪替
+        _handleExpectFail(_initiateOp(ATTACKER, false, rootPk)); // Info: (20260927 - Luphia) 根金鑰也不能直接發起，只能輪替
     }
 
     function test_NoGuardian_NoRecovery() public {
         _handleExpectFail(_initiateOp(NEW_PHONE, false, guardianPk));
     }
 
-    // ── 備援金鑰被盜的情境 ──
+    // Info: (20260927 - Luphia) ── 備援金鑰被盜的情境 ──
 
     function test_StolenGuardian_OwnerCancelsAndCooldown() public {
         _setGuardian(account);
-        _handle(_initiateOp(ATTACKER, false, guardianPk)); // 攻擊者拿到備援金鑰
-        _handle(_cancelOp(PHONE, false)); // 本人任何裝置都能取消
+        _handle(_initiateOp(ATTACKER, false, guardianPk)); // Info: (20260927 - Luphia) 攻擊者拿到備援金鑰
+        _handle(_cancelOp(PHONE, false)); // Info: (20260927 - Luphia) 本人任何裝置都能取消
         assertFalse(recovery.isPending(account));
-        _handle(_smallTransfer(PHONE)); // 解凍
+        _handle(_smallTransfer(PHONE)); // Info: (20260927 - Luphia) 解凍
 
-        _handleExpectFail(_initiateOp(ATTACKER, false, guardianPk)); // 冷卻期
+        _handleExpectFail(_initiateOp(ATTACKER, false, guardianPk)); // Info: (20260927 - Luphia) 冷卻期
         vm.warp(block.timestamp + 7 days + 1);
         _handle(_initiateOp(ATTACKER, false, guardianPk));
         assertTrue(recovery.isPending(account));
@@ -157,14 +157,14 @@ contract RecoveryTest is Base {
     function test_StolenGuardian_RootRotatesAndClearsPending() public {
         _setGuardian(account);
         _handle(_initiateOp(ATTACKER, false, guardianPk));
-        // 平台發現外洩：以離線根金鑰輪替，任何人可代送
+        // Info: (20260927 - Luphia) 平台發現外洩：以離線根金鑰輪替，任何人可代送
         address fresh = vm.addr(0x6A4D2);
         (,,, uint64 n) = recovery.state(account);
         recovery.rotateGuardian(account, fresh, _ethSign(rootPk, recovery.guardianDigest(account, fresh, n)));
         assertFalse(recovery.isPending(account));
         assertEq(recovery.guardianOf(account), fresh);
         vm.warp(block.timestamp + 7 days + 1);
-        _handleExpectFail(_initiateOp(ATTACKER, false, guardianPk)); // 舊金鑰失效
+        _handleExpectFail(_initiateOp(ATTACKER, false, guardianPk)); // Info: (20260927 - Luphia) 舊金鑰失效
     }
 
     function test_RotateRequiresRoot_AndNonceNotReplayable() public {
@@ -175,24 +175,24 @@ contract RecoveryTest is Base {
         recovery.rotateGuardian(account, address(0), fake);
 
         bytes memory sig = _ethSign(rootPk, recovery.guardianDigest(account, address(0), n));
-        recovery.rotateGuardian(account, address(0), sig); // 撤銷（使用者申請停用）
+        recovery.rotateGuardian(account, address(0), sig); // Info: (20260927 - Luphia) 撤銷（使用者申請停用）
         assertEq(recovery.guardianOf(account), address(0));
     }
 
-    // ── 裝置被盜、盜用者阻擋恢復：爭議升級 ──
+    // Info: (20260927 - Luphia) ── 裝置被盜、盜用者阻擋恢復：爭議升級 ──
 
     function test_Dispute_EscalatedOnlyCardCanCancel() public {
         _bindCard(account);
         _setGuardian(account);
         _handle(_initiateOp(NEW_PHONE, false, guardianPk));
-        _handle(_cancelOp(PHONE, false)); // 盜用手機者取消 → 記錄爭議
+        _handle(_cancelOp(PHONE, false)); // Info: (20260927 - Luphia) 盜用手機者取消 → 記錄爭議
 
-        // 未經爭議不能直接升級（在上面這次取消之前）已由 disputedAt 控制；現在平台複核後升級
+        // Info: (20260927 - Luphia) 未經爭議不能直接升級（在上面這次取消之前）已由 disputedAt 控制；現在平台複核後升級
         _handle(_initiateOp(NEW_PHONE, true, guardianPk));
         assertTrue(recovery.isEscalated(account));
-        _handleExpectFail(_cancelOp(PHONE, false)); // 裝置金鑰無法再取消
+        _handleExpectFail(_cancelOp(PHONE, false)); // Info: (20260927 - Luphia) 裝置金鑰無法再取消
 
-        // 卡片可以（本人仍持卡的情況）
+        // Info: (20260927 - Luphia) 卡片可以（本人仍持卡的情況）
         _handle(_cancelOp(0, true));
         assertFalse(recovery.isPending(account));
     }
@@ -210,6 +210,6 @@ contract RecoveryTest is Base {
         vm.warp(block.timestamp + 7 days);
         recovery.executeRecovery(account);
         _handle(_smallTransfer(NEW_PHONE));
-        _handleExpectFail(_smallTransfer(PHONE)); // 盜用者的裝置金鑰已清除
+        _handleExpectFail(_smallTransfer(PHONE)); // Info: (20260927 - Luphia) 盜用者的裝置金鑰已清除
     }
 }

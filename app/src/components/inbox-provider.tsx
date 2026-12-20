@@ -10,6 +10,7 @@ import { short } from "./ui";
 import { useWallet } from "./wallet-provider";
 
 /**
+ * Info: (20261208 - Luphia)
  * 聊天收件匣（DropHere 帳戶層級 API）：只要開著 CAFECA 網頁就能收到來電與未讀數。
  * - 打開時取得摘要（每間房的未讀數、最後一則訊息、進行中的通話），之後以一條事件串流更新
  * - 串流直接連 DropHere（streamToken 一小時有效；斷線或過期時重新取得摘要）
@@ -19,22 +20,22 @@ import { useWallet } from "./wallet-provider";
 
 export type InboxCall = {
   active: boolean;
-  /** 這一通的代號（拒接時帶上，避免誤拒同一間房後來的另一通） */
+  /** Info: (20261209 - Luphia) 這一通的代號（拒接時帶上，避免誤拒同一間房後來的另一通） */
   id?: string | null;
   participants: number;
   startedAt: number | null;
   startedBy: { identity: string; name: string; me: boolean } | null;
   joined: boolean;
-  /** 自己（任何裝置）已拒接 */
+  /** Info: (20261209 - Luphia) 自己（任何裝置）已拒接 */
   declined?: boolean;
-  /** 該不該對我響鈴：通話中、不是我發起、我還沒加入也沒拒接（DropHere 計算） */
+  /** Info: (20261209 - Luphia) 該不該對我響鈴：通話中、不是我發起、我還沒加入也沒拒接（DropHere 計算） */
   ringing?: boolean;
   declines?: { identity: string; name: string; reason: "declined" | "busy"; at: number }[];
-  /** 響鈴截止時間（通話開始後 60 秒，DropHere 計算） */
+  /** Info: (20261209 - Luphia) 響鈴截止時間（通話開始後 60 秒，DropHere 計算） */
   ringsUntil?: number | null;
-  /** 接通時間（第二個人加入），還沒人接時為 null */
+  /** Info: (20261209 - Luphia) 接通時間（第二個人加入），還沒人接時為 null */
   answeredAt?: number | null;
-  /** 還在響鈴、尚未回應的人數 */
+  /** Info: (20261209 - Luphia) 還在響鈴、尚未回應的人數 */
   awaiting?: number;
 } | null;
 
@@ -50,20 +51,20 @@ export type InboxRoom = {
 };
 
 type Ctx = {
-  /** null：尚未讀取；false：尚未啟用聊天 */
+  /** Info: (20261208 - Luphia) null：尚未讀取；false：尚未啟用聊天 */
   linked: boolean | null;
   rooms: InboxRoom[];
   unread: number;
   refresh: () => void;
   markRead: (roomId: string, seq: number) => void;
-  /** 目前開著的聊天室與是否已在通話中（不再對這間房顯示來電） */
+  /** Info: (20261208 - Luphia) 目前開著的聊天室與是否已在通話中（不再對這間房顯示來電） */
   setActive: (roomId: string | null, inCall: boolean) => void;
-  /** 使用者在來電畫面按下接聽：聊天頁開啟這間房並加入通話 */
+  /** Info: (20261208 - Luphia) 使用者在來電畫面按下接聽：聊天頁開啟這間房並加入通話 */
   answer: { roomId: string; at: number } | null;
   clearAnswer: () => void;
-  /** 系統通知（小鈴鐺）的未讀數 */
+  /** Info: (20261210 - Luphia) 系統通知（小鈴鐺）的未讀數 */
   notices: number;
-  /** 聊天裡待回應的邀請、智能代理與區塊鏈智能代理的未讀數（計入「聊天」徽章） */
+  /** Info: (20261211 - Luphia) 聊天裡待回應的邀請、智能代理與區塊鏈智能代理的未讀數（計入「聊天」徽章） */
   agentUnread: number;
   refreshNotices: () => void;
 };
@@ -86,7 +87,7 @@ export const useInbox = () => useContext(InboxCtx);
 
 export const peerName = (r: { peer: string; handle: string | null }) => (r.handle ? `@${r.handle}` : short(r.peer));
 
-/** 來電：以 DropHere 的 ringing 為準（已包含「我已在任何裝置拒接」）；舊版回應沒有 ringing 時自行判斷 */
+/** Info: (20261209 - Luphia) 來電：以 DropHere 的 ringing 為準（已包含「我已在任何裝置拒接」）；舊版回應沒有 ringing 時自行判斷 */
 const isIncoming = (c: InboxCall) => !!c?.active && (c.ringing !== undefined ? !!c.ringing : !c.joined && !c.startedBy?.me);
 
 const sortRooms = (list: InboxRoom[]) =>
@@ -112,13 +113,13 @@ export function InboxProvider({ children }: { children: ReactNode }) {
 
   const refresh = useCallback(() => setGeneration((g) => g + 1), []);
 
-  // 摘要＋事件串流；斷線、streamToken 過期或回到前景時重新連線
+  // Info: (20261208 - Luphia) 摘要＋事件串流；斷線、streamToken 過期或回到前景時重新連線
   useEffect(() => {
     if (!enabled) return;
     let es: EventSource | null = null;
     let timer: ReturnType<typeof setTimeout> | null = null;
     let closed = false;
-    // DropHere 也會列出這個帳戶在 DropHere 網站上的其他房間：每個陌生房號只重新取得一次摘要，避免無限重抓
+    // Info: (20261208 - Luphia) DropHere 也會列出這個帳戶在 DropHere 網站上的其他房間：每個陌生房號只重新取得一次摘要，避免無限重抓
     const tried = new Set<string>();
     const refetchFor = (ids: string[]) => {
       const fresh = ids.filter((x) => x && !roomsRef.current.has(x) && !tried.has(x));
@@ -169,7 +170,7 @@ export function InboxProvider({ children }: { children: ReactNode }) {
         }
         const id = typeof e.room === "string" ? e.room : "";
         if (e.type === "ready") {
-          // 內容與摘要相同，但不含對方的地址與代稱：只更新已知的房間，有新房間時重新取得摘要
+          // Info: (20261208 - Luphia) 內容與摘要相同，但不含對方的地址與代稱：只更新已知的房間，有新房間時重新取得摘要
           const list = e.rooms as { room: string; latestSeq: number; lastRead: number; unread: number; lastMessage: InboxRoom["lastMessage"]; call: InboxCall }[];
           setRooms((cur) => {
             const next = new Map(cur);
@@ -193,17 +194,17 @@ export function InboxProvider({ children }: { children: ReactNode }) {
         } else if (e.type === "read") {
           patch(id, (r) => ({ ...r, lastRead: Number(e.lastRead) || r.lastRead, unread: Number(e.unread) || 0 }));
         } else if (e.type === "call-started" || e.type === "call-updated" || e.type === "call-declined") {
-          // call-declined：自己在其他裝置拒接時 ringing 變成 false，所有裝置一起停止響鈴
+          // Info: (20261209 - Luphia) call-declined：自己在其他裝置拒接時 ringing 變成 false，所有裝置一起停止響鈴
           patch(id, (r) => ({ ...r, call: e.call as InboxCall }));
         } else if (e.type === "call-ended") {
-          // 通話結束（發起人在接起前掛斷、響鈴逾時、最後一人離開）：所有裝置立即停止響鈴
+          // Info: (20261209 - Luphia) 通話結束（發起人在接起前掛斷、響鈴逾時、最後一人離開）：所有裝置立即停止響鈴
           patch(id, (r) =>
             r.call && (!e.callId || !r.call.id || r.call.id === e.callId)
               ? { ...r, call: { ...r.call, active: false, ringing: false, participants: 0, joined: false, awaiting: 0 } }
               : r,
           );
         } else if (e.type === "revoked") {
-          // 金鑰已撤銷或帳戶已刪除：不要重連，重新取得摘要（會回到「啟用聊天」）
+          // Info: (20261208 - Luphia) 金鑰已撤銷或帳戶已刪除：不要重連，重新取得摘要（會回到「啟用聊天」）
           source.close();
           if (es === source) es = null;
           retry(1000);
@@ -254,7 +255,7 @@ export function InboxProvider({ children }: { children: ReactNode }) {
 
   const setActive = useCallback((roomId: string | null, inCall: boolean) => setActiveState({ roomId, inCall }), []);
 
-  // 系統通知（小鈴鐺）與聊天裡智能代理的未讀數：開啟時、回到前景時與每分鐘讀一次
+  // Info: (20261210 - Luphia) 系統通知（小鈴鐺）與聊天裡智能代理的未讀數：開啟時、回到前景時與每分鐘讀一次
   const [notices, setNotices] = useState(0);
   const [agentUnread, setAgentUnread] = useState(0);
   const [noticeGen, setNoticeGen] = useState(0);
@@ -287,13 +288,13 @@ export function InboxProvider({ children }: { children: ReactNode }) {
   const list = useMemo(() => sortRooms([...rooms.values()]), [rooms]);
   const unread = useMemo(() => list.reduce((n, r) => n + r.unread, 0), [list]);
 
-  // 來電：對方發起、我還沒加入、沒有拒絕過這通、我不在這間房的通話中
+  // Info: (20261208 - Luphia) 來電：對方發起、我還沒加入、沒有拒絕過這通、我不在這間房的通話中
   const callKey = (r: InboxRoom) => `${r.id}:${r.call?.id ?? r.call?.startedAt ?? 0}`;
   const incoming = enabled ? list.find((r) => isIncoming(r.call) && !declined.has(callKey(r)) && !(active.roomId === r.id && active.inCall)) : undefined;
 
   useRinging(incoming ? `${incoming.id}:${incoming.call?.startedAt}` : null, incoming ? peerName(incoming) : "");
 
-  // 分頁標題顯示未讀數
+  // Info: (20261208 - Luphia) 分頁標題顯示未讀數
   useEffect(() => {
     const base = document.title.replace(/^\(\d+\+?\) /, "");
     document.title = enabled && unread > 0 ? `(${unread > 99 ? "99+" : unread}) ${base}` : base;
@@ -312,7 +313,7 @@ export function InboxProvider({ children }: { children: ReactNode }) {
           peer={{ name: peerName(incoming), address: incoming.peer }}
           onDecline={() => {
             setDeclined((d) => new Set(d).add(callKey(incoming)));
-            // DropHere 拒接：撥出方收到 call-declined 並結束撥號，我的其他裝置也停止響鈴
+            // Info: (20261209 - Luphia) DropHere 拒接：撥出方收到 call-declined 並結束撥號，我的其他裝置也停止響鈴
             api(`/api/rooms/${incoming.id}/call/decline`, { callId: incoming.call?.id ?? undefined, reason: "declined" }).catch(() => undefined);
           }}
           onAccept={() => {
@@ -326,10 +327,10 @@ export function InboxProvider({ children }: { children: ReactNode }) {
   );
 }
 
-// 訊息格式（存在 DropHere，DropHere 網站也看得懂）；CAFECA 畫面不顯示其中的符號
+// Info: (20261209 - Luphia) 訊息格式（存在 DropHere，DropHere 網站也看得懂）；CAFECA 畫面不顯示其中的符號
 const FILE_MSG = /^📎 files\/\d+-[0-9a-f]{8}\/(.+)$/;
 const CALL_MSG = /^📞 (未接來電|已取消通話|拒接來電|忙線中|通話時長 [\d:]+)$/;
-/** 最後一則訊息的種類（清單以 SVG 圖示顯示，不用 emoji） */
+/** Info: (20261209 - Luphia) 最後一則訊息的種類（清單以 SVG 圖示顯示，不用 emoji） */
 export function previewKind(text: string, location: boolean): "location" | "file" | "call" | "text" {
   if (location) return "location";
   if (FILE_MSG.test(text)) return "file";
@@ -337,7 +338,7 @@ export function previewKind(text: string, location: boolean): "location" | "file
   return "text";
 }
 
-/** 最後一則訊息的文字（清單與系統通知共用；訊息格式中的符號不顯示） */
+/** Info: (20261209 - Luphia) 最後一則訊息的文字（清單與系統通知共用；訊息格式中的符號不顯示） */
 export function preview(text: string, location: boolean) {
   if (location) return "分享了位置";
   if (CALL_MSG.test(text)) {
@@ -348,7 +349,7 @@ export function preview(text: string, location: boolean) {
   return f ? f[1] : text;
 }
 
-/** 分頁在背景時以系統通知提醒（使用者允許通知時） */
+/** Info: (20261208 - Luphia) 分頁在背景時以系統通知提醒（使用者允許通知時） */
 function notify(title: string, body: string, tag: string): Notification | null {
   if (typeof Notification === "undefined" || Notification.permission !== "granted" || document.visibilityState === "visible") return null;
   try {
@@ -359,14 +360,14 @@ function notify(title: string, body: string, tag: string): Notification | null {
     };
     return n;
   } catch {
-    // 部分瀏覽器只允許在 service worker 中建立通知
+    // Info: (20261208 - Luphia) 部分瀏覽器只允許在 service worker 中建立通知
     return null;
   }
 }
 
-// ───────────────────────── 鈴聲 ─────────────────────────
+// Info: (20261208 - Luphia) ───────────────────────── 鈴聲 ─────────────────────────
 
-/** 瀏覽器要求使用者先與頁面互動才能播放聲音：第一次點擊時建立 AudioContext */
+/** Info: (20261208 - Luphia) 瀏覽器要求使用者先與頁面互動才能播放聲音：第一次點擊時建立 AudioContext */
 let audioCtx: AudioContext | null = null;
 if (typeof window !== "undefined") {
   const unlock = () => {
@@ -374,7 +375,7 @@ if (typeof window !== "undefined") {
       audioCtx ??= new AudioContext();
       audioCtx.resume().catch(() => undefined);
     } catch {
-      // 不支援 Web Audio
+      // Info: (20261208 - Luphia) 不支援 Web Audio
     }
     window.removeEventListener("pointerdown", unlock);
     window.removeEventListener("keydown", unlock);
@@ -383,7 +384,7 @@ if (typeof window !== "undefined") {
   window.addEventListener("keydown", unlock);
 }
 
-/** 來電時響鈴（鯨歌「迴聲」，lib/ringtone.ts）、震動（Android）與系統通知（分頁在背景時） */
+/** Info: (20261209 - Luphia) 來電時響鈴（鯨歌「迴聲」，lib/ringtone.ts）、震動（Android）與系統通知（分頁在背景時） */
 function useRinging(key: string | null, name: string) {
   useEffect(() => {
     if (!key) return;
@@ -398,7 +399,7 @@ function useRinging(key: string | null, name: string) {
     return () => {
       clearInterval(t);
       navigator.vibrate?.(0);
-      // 停止響鈴（接聽、拒接、對方掛斷、逾時）時一併收起系統通知
+      // Info: (20261209 - Luphia) 停止響鈴（接聽、拒接、對方掛斷、逾時）時一併收起系統通知
       n?.close();
     };
   }, [key, name]);

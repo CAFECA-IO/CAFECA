@@ -4,7 +4,7 @@ import type { ReactNode } from "react";
 import { CafecaMark } from "./cafeca-logo";
 import { cx } from "./ui";
 
-/** 卡片正面：依設計概念（紫→橘漸層、指紋感應器、感應標誌、CAFECA MEMBER 標示；卡面不使用任何卡組織商標） */
+/** Info: (20261207 - Luphia) 卡片正面：依設計概念（紫→橘漸層、指紋感應器、感應標誌、CAFECA MEMBER 標示；卡面不使用任何卡組織商標） */
 export function CardFront({ className }: { className?: string }) {
   return (
     <div
@@ -33,7 +33,7 @@ export function CardFront({ className }: { className?: string }) {
   );
 }
 
-/** 卡片背面：電子紙螢幕＋電源鍵（依設計概念，卡片具電池與螢幕） */
+/** Info: (20260927 - Luphia) 卡片背面：電子紙螢幕＋電源鍵（依設計概念，卡片具電池與螢幕） */
 export function CardBack({ children, className, holder, cardNo }: { children?: ReactNode; className?: string; holder?: string; cardNo?: string }) {
   return (
     <div className={cx("relative aspect-[1.586] w-full overflow-hidden rounded-[18px] bg-white text-[#222] shadow-xl", className)}>

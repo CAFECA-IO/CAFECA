@@ -8,7 +8,7 @@ import {
 } from "viem";
 import { cafecaAccountAbi } from "./contracts/abis";
 
-/** EntryPoint v0.8 PackedUserOperation（JSON 傳輸時所有數字以 hex 字串表示） */
+/** Info: (20260927 - Luphia) EntryPoint v0.8 PackedUserOperation（JSON 傳輸時所有數字以 hex 字串表示） */
 export type UserOp = {
   sender: Address;
   nonce: Hex;
@@ -51,7 +51,7 @@ export function execBatch(execs: Execution[]): Hex {
   return encodeFunctionData({ abi: cafecaAccountAbi, functionName: "execute", args: [MODE_BATCH, ec] });
 }
 
-/** nonce key：validator 地址放在 nonce 的最高 160 bits */
+/** Info: (20260927 - Luphia) nonce key：validator 地址放在 nonce 的最高 160 bits */
 export function nonceKey(validator: Address): bigint {
   return BigInt(validator) << 32n;
 }
@@ -84,12 +84,12 @@ const SIG_TUPLE = {
   ],
 } as const;
 
-/** KeyringValidator.SignatureData */
+/** Info: (20260927 - Luphia) KeyringValidator.SignatureData */
 export function encodeKeyringSignature(keyId: Hex, sig: WebAuthnSig): Hex {
   return encodeAbiParameters([SIG_TUPLE], [{ keyId, sig }]);
 }
 
-/** ERC-1271：validator(20 bytes) ‖ SignatureData */
+/** Info: (20260927 - Luphia) ERC-1271：validator(20 bytes) ‖ SignatureData */
 export function encode1271(validator: Address, keyId: Hex, sig: WebAuthnSig): Hex {
   return concat([validator, encodeKeyringSignature(keyId, sig)]);
 }

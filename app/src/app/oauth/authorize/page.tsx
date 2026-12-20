@@ -10,6 +10,7 @@ import { Button, Notice, Panel, errMsg, useToast } from "@/components/ui";
 type Check = { agent: PublicAgent; error: { error: string; error_description: string } | null; canApprove: boolean; signedIn: boolean };
 
 /**
+ * Info: (20261209 - Luphia)
  * OAuth 授權碼流程（MCP 規範）：公司管理者授權 MCP 用戶端以 Agent 的身分呼叫 CAFECA MCP。
  * 這裡授權的是「Agent 的憑證」，與用戶連結 Agent 無關；用戶仍需各自從連結頁同意。
  */

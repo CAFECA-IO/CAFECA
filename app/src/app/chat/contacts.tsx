@@ -10,7 +10,7 @@ import { PhoneIcon } from "@/components/call-view";
 import { useInbox } from "@/components/inbox-provider";
 import { Button, Panel, cx, errMsg, short, useToast } from "@/components/ui";
 
-/** 聊天邀請與聯絡人（服務條款 2027-01 第五條第 4 項；開發計劃 C2） */
+/** Info: (20261211 - Luphia) 聊天邀請與聯絡人（服務條款 2027-01 第五條第 4 項；開發計劃 C2） */
 export type Person = { address: Address; handle: string | null; linked: boolean };
 export type AgentRef = { id: string; name: string; company: string };
 export type Overview = {
@@ -37,7 +37,7 @@ function Initial({ p, className }: { p: { address: string; handle: string | null
   );
 }
 
-/** 「邀請」：待回應（用戶與智能代理）與我送出的邀請；沒有任何邀請時不顯示 */
+/** Info: (20261211 - Luphia) 「邀請」：待回應（用戶與智能代理）與我送出的邀請；沒有任何邀請時不顯示 */
 export function InvitesPanel({ data, reload }: { data: Overview; reload: () => void }) {
   const toast = useToast();
   const confirm = useConfirm();
@@ -123,7 +123,7 @@ export function InvitesPanel({ data, reload }: { data: Overview; reload: () => v
   );
 }
 
-/** 「可以通話的對象」：可收合；用戶可以傳訊息或通話，智能代理可以開啟對話；下方是封鎖名單 */
+/** Info: (20261211 - Luphia) 「可以通話的對象」：可收合；用戶可以傳訊息或通話，智能代理可以開啟對話；下方是封鎖名單 */
 export function ContactsPanel({ data, reload, onMessage, onCall }: { data: Overview; reload: () => void; onMessage: (p: Person) => void; onCall: (p: Person) => void }) {
   const toast = useToast();
   const [open, setOpen] = useState(false);

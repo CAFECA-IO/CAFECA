@@ -4,7 +4,7 @@ import { caseDir } from "@/server/kyc-pipeline";
 import { findCase } from "@/server/kyc-queue";
 import { handle, HttpError, requireSession } from "@/server/session";
 
-/** 使用者檢視自己送出的浮水印版證件（只有正反面，不提供臉部影片），只能看自己的案件 */
+/** Info: (20260929 - Luphia) 使用者檢視自己送出的浮水印版證件（只有正反面，不提供臉部影片），只能看自己的案件 */
 export const GET = handle(async (req: Request) => {
   const me = await requireSession();
   const q = new URL(req.url).searchParams;

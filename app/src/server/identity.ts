@@ -7,6 +7,7 @@ import { kycSigner, type DigestSigner } from "./keys";
 import type { KycCase } from "./store";
 
 /**
+ * Info: (20260929 - Luphia)
  * 身分證明寫入（規格 §16.2）：v1 AttestationRegistry 與 v2 IdentityRegistry 雙寫。
  * - v1：只為了 KeyringValidator 的綁卡門檻（immutable 指向 v1），沒有 nonce、不能撤銷
  * - v2：依賴方讀的版本，每筆帶 nonce、可暫停與撤銷、簽章者分 PROTOTYPE／PRODUCTION
@@ -32,7 +33,7 @@ export async function identityState(account: Address): Promise<IdentityState | n
   return { subjectType: r[0], level: r[1], effectiveLevel: r[2], status: r[3], expiry: Number(r[4]), issuedAt: Number(r[5]), nonce: r[7], signer: r[8], signerClass: r[9] };
 }
 
-/** 目前實名等級：有 v2 時以 v2 的有效等級為準（撤銷、暫停、簽章者失效都會降為 0），否則讀 v1 */
+/** Info: (20260929 - Luphia) 目前實名等級：有 v2 時以 v2 的有效等級為準（撤銷、暫停、簽章者失效都會降為 0），否則讀 v1 */
 export async function effectiveLevel(account: Address): Promise<number> {
   if (DEPLOYMENT.identityRegistry) {
     return publicClient.readContract({ address: DEPLOYMENT.identityRegistry, abi: identityRegistryAbi, functionName: "levelOf", args: [account] });
@@ -46,14 +47,14 @@ async function nextNonce(account: Address): Promise<bigint> {
 
 const jur = (iso2: string) => `0x${Buffer.from(iso2.toUpperCase().slice(0, 2), "ascii").toString("hex")}` as Hex;
 
-/** 簽發證明：v1（綁卡相容）＋ v2（依賴方） */
+/** Info: (20260929 - Luphia) 簽發證明：v1（綁卡相容）＋ v2（依賴方） */
 export async function attestIdentity(
   account: Address,
   p: { subjectType?: 0 | 1; level: number; claimsRoot: Hex; expiry: number; jurisdiction?: string },
   opts: { signer?: DigestSigner; v1?: boolean } = {},
 ): Promise<{ v1Tx: Hex; v2Tx?: Hex; nonce?: bigint }> {
   const kyc = opts.signer ?? kycSigner();
-  // v1 只描述自然人
+  // Info: (20260929 - Luphia) v1 只描述自然人
   let v1Tx: Hex = "0x";
   if ((p.subjectType ?? 0) === 0 && opts.v1 !== false) {
     const digest = await publicClient.readContract({
@@ -76,7 +77,7 @@ export async function attestIdentity(
   return { v1Tx, v2Tx: rc.transactionHash, nonce };
 }
 
-/** 暫停或撤銷（v2）。v1 沒有撤銷能力，依賴方一律讀 v2 */
+/** Info: (20260929 - Luphia) 暫停或撤銷（v2）。v1 沒有撤銷能力，依賴方一律讀 v2 */
 export async function changeIdentityStatus(account: Address, action: "suspend" | "revoke", reason: number, signer?: DigestSigner): Promise<Hex | null> {
   if (!DEPLOYMENT.identityRegistry) return null;
   const reg = DEPLOYMENT.identityRegistry;
@@ -104,7 +105,7 @@ function merkleRoot(leaves: Hex[]): Hex {
   return level[0];
 }
 
-/** 目前的 claimsRoot：證據雜湊的 Merkle root（§16.3 會改為各欄位加鹽雜湊） */
+/** Info: (20260929 - Luphia) 目前的 claimsRoot：證據雜湊的 Merkle root（§16.3 會改為各欄位加鹽雜湊） */
 export function claimsRootOf(c: KycCase): Hex {
   return merkleRoot((["front", "back", "face"] as const).map((k) => keccak256(toHex(`${k}:${c.hashes[k]}`)) as Hex));
 }

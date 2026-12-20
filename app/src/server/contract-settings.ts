@@ -24,7 +24,7 @@ async function readVersions(): Promise<RecordFile | null> {
     if ((e as NodeJS.ErrnoException).code === "ENOENT") return null;
     throw new Error("無法讀取合約設定，請檢查 data 目錄權限");
   }
-  // 已由後台接管後，如檔案損壞必須中止，不能默默切回環境變數。
+  // Info: (20261220 - Luphia) 已由後台接管後，如檔案損壞必須中止，不能默默切回環境變數。
   try {
     const { data, checksum } = JSON.parse(text) as { data: RecordFile; checksum: string };
     if (checksum !== digest(data) || !Number.isSafeInteger(data.current.revision) || data.current.revision < 1) throw new Error();
@@ -36,7 +36,7 @@ async function readVersions(): Promise<RecordFile | null> {
   }
 }
 
-/** 只在 Node 啟動時載入，讓同一程序的請求、事件索引與背景工作都使用同一版。 */
+/** Info: (20261220 - Luphia) 只在 Node 啟動時載入，讓同一程序的請求、事件索引與背景工作都使用同一版。 */
 export async function loadContractSettings() {
   const saved = await readVersions();
   if (saved) process.env.CAFECA_DEPLOYMENT = JSON.stringify(saved.current.deployment);
@@ -68,7 +68,7 @@ function ensureCurrent(expected: unknown, saved: RecordFile | null) {
     throw new HttpError(409, "版本已變更或等待重新啟動，請重新整理並再次驗證");
 }
 
-// 驗證結果綁定操作者、原始版本、內容與所有合約的程式碼。鏈持續出塊不影響有效性。
+// Info: (20261220 - Luphia) 驗證結果綁定操作者、原始版本、內容與所有合約的程式碼。鏈持續出塊不影響有效性。
 function sign(who: string, checked: Awaited<ReturnType<typeof checkContracts>>, expires: number) {
   return createHmac("sha256", env.sessionSecret())
     .update(JSON.stringify(["contracts-v1", NETWORK.key, who, revision(), deploymentSnapshot(), checked.deployment, checked.codes, expires]))
@@ -108,7 +108,7 @@ export async function applyContracts(who: string, body: RequestBody, reader?: Co
   const fields = changedFields(active, checked.deployment);
   if (!fields.length && revision() > 0) throw new HttpError(400, "與目前設定相同，不需要套用");
 
-  // Caloud 單實例。RPC 在鎖外，寫入前再核對磁碟版本，避免兩個分頁互相覆蓋。
+  // Info: (20261220 - Luphia) Caloud 單實例。RPC 在鎖外，寫入前再核對磁碟版本，避免兩個分頁互相覆蓋。
   if (saving) throw new HttpError(409, "另一筆變更正在儲存，請重新整理");
   saving = true;
   const temp = file() + "." + randomUUID();
@@ -120,13 +120,13 @@ export async function applyContracts(who: string, body: RequestBody, reader?: Co
       try {
         const deployment = parseDeployment(active, NETWORK.chainId);
         previous.push({ revision: 0, who, at: Date.now(), reason: "首次套用前的環境設定", deployment });
-      } catch { /* 尚未部署或原始設定不完整，不能將它當成可回復的版本。 */ }
+      } catch { /* Info: (20261220 - Luphia) 尚未部署或原始設定不完整，不能將它當成可回復的版本。 */ }
     }
     const current = { revision: revision() + 1, deployment: checked.deployment, who, at: Date.now(), reason };
     const data = { current, previous };
     await fs.mkdir(path.dirname(file()), { recursive: true });
     await fs.writeFile(temp, JSON.stringify({ data, checksum: digest(data) }) + "\n", { mode: 0o600, flag: "wx" });
-    // 稽核不可用時不得發布。核准紀錄與磁碟上的版本、摘要可交叉核對。
+    // Info: (20261220 - Luphia) 稽核不可用時不得發布。核准紀錄與磁碟上的版本、摘要可交叉核對。
     await writeAudit({ who, action: "contracts.approve", revision: current.revision, fields, reason,
       before: digest(active), after: digest(current.deployment), chainId: NETWORK.chainId, block: checked.block });
     await fs.rename(temp, file());

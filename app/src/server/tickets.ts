@@ -5,7 +5,7 @@ import { CHAIN_ID } from "@/lib/config";
 import { signerOf } from "./chain";
 import { env } from "./env";
 
-/** 票券發行方（測試網以商家金鑰代表）：對「票券 id＋持有人」簽章，驗票端離線即可驗證 */
+/** Info: (20260927 - Luphia) 票券發行方（測試網以商家金鑰代表）：對「票券 id＋持有人」簽章，驗票端離線即可驗證 */
 function digest(id: string, holder: Address): Hex {
   return keccak256(encodeAbiParameters([{ type: "string" }, { type: "uint256" }, { type: "string" }, { type: "address" }], ["CAFECA_TICKET", BigInt(CHAIN_ID), id, holder]));
 }

@@ -7,6 +7,7 @@ import { assertSameChain } from "./chain-guard";
 import { read, type IdentityRecord, type Store } from "./store";
 
 /**
+ * Info: (20261214 - Luphia)
  * 由平台部署已登記身分的錢包合約（docs/identity-continuity-plan.md 第 4 階段的補充）。
  *
  * 錢包平常在第一次鏈上操作時才部署（submitOp 附 initCode）。但第三方登入以 ERC-1271
@@ -26,7 +27,7 @@ export function factoryOf(kind: IdentityRecord["factoryKind"]): Address | undefi
   return kind === "legacy" ? DEPLOYMENT.legacyFactory : kind === "v3" ? DEPLOYMENT.factory3 : DEPLOYMENT.factory;
 }
 
-/** 由資料庫決定怎麼部署這個身分（不碰鏈） */
+/** Info: (20261214 - Luphia) 由資料庫決定怎麼部署這個身分（不碰鏈） */
 export function deployTargetOf(s: Store, account: string): DeployTarget | DeploySkip {
   const key = account.toLowerCase();
   let addr: Address;
@@ -53,14 +54,14 @@ export async function isDeployed(account: Address): Promise<boolean> {
   return !!code && code !== "0x";
 }
 
-/** 部署一個身分的錢包合約；已部署時不送交易 */
+/** Info: (20261214 - Luphia) 部署一個身分的錢包合約；已部署時不送交易 */
 export async function deployIdentityAccount(account: Address): Promise<{ status: "exists" | "deployed"; tx?: Hex }> {
   if (!DEPLOYMENT.deployed) throw new Error("尚未部署合約");
   await assertSameChain();
   if (await isDeployed(account)) return { status: "exists" };
   const t = deployTargetOf(await read(), account);
   if (isSkip(t)) throw new Error(t.why);
-  // 先模擬：工廠算出的地址必須正是這個身分（工廠或帳戶實作與登記不符時不送交易）
+  // Info: (20261214 - Luphia) 先模擬：工廠算出的地址必須正是這個身分（工廠或帳戶實作與登記不符時不送交易）
   const { result } = await publicClient.simulateContract({
     address: t.factory,
     abi: identityAccountFactoryAbi,

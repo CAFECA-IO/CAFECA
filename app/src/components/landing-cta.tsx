@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useWallet } from "./wallet-provider";
 import { cx } from "./ui";
 
-/** 首頁的主要按鈕：已在此裝置登入過就直接進身分證 */
+/** Info: (20261207 - Luphia) 首頁的主要按鈕：已在此裝置登入過就直接進身分證 */
 export function LandingCta({ className, size = "lg" }: { className?: string; size?: "md" | "lg" }) {
   const { wallet, hydrated } = useWallet();
   const signedIn = hydrated && !!wallet;

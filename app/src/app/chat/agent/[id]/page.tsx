@@ -19,6 +19,7 @@ type Item =
 type Conv = { agent: { id: string; name: string; company: string }; canReply: boolean; items: Item[] };
 
 /**
+ * Info: (20261211 - Luphia)
  * 與一個智能代理的對話（聊天）：通知與對話訊息依時間排列，都標示 AI 與負責公司。
  * 用戶授權「對話」後可以回覆；智能代理以 MCP 的 list_messages 取走回覆。
  */
@@ -55,6 +56,7 @@ function Body() {
     }
   }, [id, refreshNotices]);
   useEffect(() => {
+    // Deprecated: (20261220 - Luphia) remove eslint-disable
     // eslint-disable-next-line react-hooks/set-state-in-effect
     load();
     const t = setInterval(() => document.visibilityState === "visible" && load(), 10_000);

@@ -61,6 +61,7 @@ function opForAbi(op: UserOp) {
 }
 
 /**
+ * Info: (20260929 - Luphia)
  * 交易額度只能由管理者調整：拒絕贊助任何「帳戶自行修改額度」的 UserOp。
  * KeyringValidator v2 在鏈上直接拒絕；v1（舊部署）靠這裡擋下，並由 paymaster 不贊助。
  */
@@ -89,9 +90,9 @@ export async function assertNoSelfLimitChange(callData: Hex, sender?: Address) {
     } catch {
       continue;
     }
-    const setLimitsAction = 2; // Action.SET_LIMITS
+    const setLimitsAction = 2; // Info: (20260929 - Luphia) Action.SET_LIMITS
     if (fn === "setLimits" || ((fn === "schedule" || fn === "executeScheduled") && Number(fargs[0]) === setLimitsAction)) {
-      // 唯一例外：BOLT 額度從 0 設為平台預設值（見 native-limits.ts）
+      // Info: (20261004 - Luphia) 唯一例外：BOLT 額度從 0 設為平台預設值（見 native-limits.ts）
       if (sender && (await isNativeDefaultInit(sender, fn, fargs))) continue;
       throw new HttpError(403, "交易額度只能由 CAFECA 管理者調整，請聯絡客服");
     }
@@ -117,7 +118,7 @@ export async function prepareUserOp(p: {
   const verificationGas = p.initCode && p.initCode !== "0x" ? 4_000_000n : 2_500_000n;
   const callGas = 1_500_000n;
 
-  // 以鏈上時間計算贊助效期與每日額度（伺服器時鐘與鏈上時間可能有落差）
+  // Info: (20260929 - Luphia) 以鏈上時間計算贊助效期與每日額度（伺服器時鐘與鏈上時間可能有落差）
   const now = Number((await publicClient.getBlock()).timestamp);
   const day = Math.floor(now / 86400);
   const validAfter = day * 86400;
@@ -144,7 +145,7 @@ export async function prepareUserOp(p: {
     signature: "0x",
   };
 
-  // 平台全額贊助：政策服務簽署 paymasterData（額度硬上限在鏈上）
+  // Info: (20260927 - Luphia) 平台全額贊助：政策服務簽署 paymasterData（額度硬上限在鏈上）
   const pmHash = await publicClient.readContract({
     address: d.paymaster,
     abi: cafecaPaymasterAbi,
@@ -231,7 +232,7 @@ export async function sendUserOp(op: UserOp): Promise<{ txHash: Hex; success: bo
         if (ev.eventName === "UserOperationEvent") success = ev.args.success;
         if (ev.eventName === "UserOperationRevertReason") reason = decodeInner(ev.args.revertReason);
       } catch {
-        /* 其他事件 */
+        /* Info: (20260927 - Luphia) 其他事件 */
       }
     }
     return { txHash, success, reason };

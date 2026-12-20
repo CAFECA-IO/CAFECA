@@ -10,14 +10,14 @@ import {EIP712} from "@openzeppelin/contracts/utils/cryptography/EIP712.sol";
 /// @dev 與 v1 AttestationRegistry 並存：v1 仍供 KeyringValidator 的綁卡門檻使用，CAFECA 後台雙寫。
 ///      每個帳戶有遞增的 nonce，attest／suspend／revoke 都必須帶「目前 nonce + 1」，舊簽章無法重送。
 contract IdentityRegistry is EIP712 {
-    // ───────────────────────── 常數 ─────────────────────────
+    // Info: (20260929 - Luphia) ───────────────────────── 常數 ─────────────────────────
 
     uint8 public constant SUBJECT_PERSON = 0;
     uint8 public constant SUBJECT_ENTITY = 1;
 
     uint8 public constant LEVEL_L0 = 0;
-    uint8 public constant LEVEL_L1 = 1; // 手機驗證，不是實名
-    uint8 public constant LEVEL_L2 = 2; // 證件＋活體（自然人）或登記資料＋代表人 L2（法人）
+    uint8 public constant LEVEL_L1 = 1; // Info: (20260929 - Luphia) 手機驗證，不是實名
+    uint8 public constant LEVEL_L2 = 2; // Info: (20260929 - Luphia) 證件＋活體（自然人）或登記資料＋代表人 L2（法人）
 
     /// @notice 簽章者等級：依賴方可只接受 PRODUCTION
     enum SignerClass {
@@ -35,10 +35,10 @@ contract IdentityRegistry is EIP712 {
 
     /// @notice 撤銷／暫停原因碼（固定，依賴方據此處理）
     uint8 public constant REASON_USER_REQUEST = 1;
-    uint8 public constant REASON_EVIDENCE_INVALID = 2; // 證據異常、偽造
-    uint8 public constant REASON_ENTITY_DISSOLVED = 3; // 法人解散／撤銷／停業
-    uint8 public constant REASON_REPRESENTATIVE_CHANGED = 4; // 法人代表人異動，待重驗
-    uint8 public constant REASON_RECOVERED = 5; // 身分恢復後待重驗
+    uint8 public constant REASON_EVIDENCE_INVALID = 2; // Info: (20260929 - Luphia) 證據異常、偽造
+    uint8 public constant REASON_ENTITY_DISSOLVED = 3; // Info: (20260929 - Luphia) 法人解散／撤銷／停業
+    uint8 public constant REASON_REPRESENTATIVE_CHANGED = 4; // Info: (20260929 - Luphia) 法人代表人異動，待重驗
+    uint8 public constant REASON_RECOVERED = 5; // Info: (20260929 - Luphia) 身分恢復後待重驗
     uint8 public constant REASON_SIGNER_RETIRED = 6;
     uint8 public constant REASON_OTHER = 255;
 
@@ -48,7 +48,7 @@ contract IdentityRegistry is EIP712 {
     bytes32 public constant STATUS_TYPEHASH =
         keccak256("StatusChange(address account,uint8 status,uint8 reason,uint64 nonce)");
 
-    // ───────────────────────── 狀態 ─────────────────────────
+    // Info: (20260929 - Luphia) ───────────────────────── 狀態 ─────────────────────────
 
     struct Attestation {
         uint8 subjectType;
@@ -56,7 +56,7 @@ contract IdentityRegistry is EIP712 {
         Status status;
         uint48 expiry;
         uint48 issuedAt;
-        bytes2 jurisdiction; // ISO 3166-1 alpha-2，例 "TW"
+        bytes2 jurisdiction; // Info: (20260929 - Luphia) ISO 3166-1 alpha-2，例 "TW"
         uint64 nonce;
         address signer;
         bytes32 claimsRoot;
@@ -69,7 +69,7 @@ contract IdentityRegistry is EIP712 {
     /// @notice 帳戶目前的 nonce；下一次 attest／suspend／revoke 必須帶 nonceOf + 1
     mapping(address account => uint64) public nonceOf;
 
-    // ───────────────────────── 事件（格式固定，依賴方鏡像進帳本） ─────────────────────────
+    // Info: (20260929 - Luphia) ───────────────────────── 事件（格式固定，依賴方鏡像進帳本） ─────────────────────────
 
     event Attested(
         address indexed account,
@@ -105,7 +105,7 @@ contract IdentityRegistry is EIP712 {
         _;
     }
 
-    // ───────────────────────── 治理 ─────────────────────────
+    // Info: (20260929 - Luphia) ───────────────────────── 治理 ─────────────────────────
 
     function setSigner(address signer, SignerClass cls) external onlyGovernance {
         signerClass[signer] = cls;
@@ -125,7 +125,7 @@ contract IdentityRegistry is EIP712 {
         pendingGovernance = address(0);
     }
 
-    // ───────────────────────── 簽署內容 ─────────────────────────
+    // Info: (20260929 - Luphia) ───────────────────────── 簽署內容 ─────────────────────────
 
     function attestDigest(
         address account,
@@ -145,7 +145,7 @@ contract IdentityRegistry is EIP712 {
         return _hashTypedDataV4(keccak256(abi.encode(STATUS_TYPEHASH, account, uint8(status), reason, nonce)));
     }
 
-    // ───────────────────────── 寫入（任何人可代送，只要附上有效簽章） ─────────────────────────
+    // Info: (20260929 - Luphia) ───────────────────────── 寫入（任何人可代送，只要附上有效簽章） ─────────────────────────
 
     /// @notice 簽發或更新證明。新的證明會覆蓋暫停狀態（例如恢復後重新驗證通過）
     function attest(
@@ -229,7 +229,7 @@ contract IdentityRegistry is EIP712 {
         nonceOf[account] = nonce;
     }
 
-    // ───────────────────────── 讀取 ─────────────────────────
+    // Info: (20260929 - Luphia) ───────────────────────── 讀取 ─────────────────────────
 
     /// @notice 完整狀態。effectiveLevel：ACTIVE、未過期、簽章者仍有效時才等於 level，否則為 0
     function statusOf(address account)

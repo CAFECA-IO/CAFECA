@@ -1,7 +1,7 @@
-# CAFECA 錢包服務。Caloud 專案從 app/ 建置，舊版 App 也能使用 GitHub Actions 發布的映像。
-#   docker build --build-arg CAFECA_NETWORK=borgchain -t cafeca-app ./app
-# 網路（deployments/networks.json）以 build arg 指定並在建置時寫進程式；
-# 合約地址由後台儲存在 /app/data，未設定時沿用 CAFECA_DEPLOYMENT。
+# Info: (20261220 - Luphia) CAFECA 錢包服務。Caloud 專案從 app/ 建置，舊版 App 也能使用 GitHub Actions 發布的映像。
+# Info: (20261207 - Luphia)   docker build --build-arg CAFECA_NETWORK=borgchain -t cafeca-app ./app
+# Info: (20261207 - Luphia) 網路（deployments/networks.json）以 build arg 指定並在建置時寫進程式；
+# Info: (20261220 - Luphia) 合約地址由後台儲存在 /app/data，未設定時沿用 CAFECA_DEPLOYMENT。
 
 ARG NODE_VERSION=24.22.1
 
@@ -13,7 +13,7 @@ WORKDIR /app
 ENV NEXT_TELEMETRY_DISABLED=1 ONNXRUNTIME_NODE_INSTALL=skip
 COPY package.json package-lock.json ./
 COPY scripts/fetch-models.mjs scripts/fetch-models.mjs
-# CPU 版 ONNX 已隨套件提供。pkcs11js 是 optionalDependency，編譯失敗時 npm 仍可能回報成功。
+# Info: (20261220 - Luphia) CPU 版 ONNX 已隨套件提供。pkcs11js 是 optionalDependency，編譯失敗時 npm 仍可能回報成功。
 RUN npm ci --no-audit --no-fund && node -e "require('pkcs11js')"
 COPY . .
 ARG CAFECA_NETWORK=borgchain
@@ -21,7 +21,7 @@ ENV CAFECA_NETWORK=${CAFECA_NETWORK}
 RUN npm run build
 
 FROM node:${NODE_VERSION}-bookworm-slim AS runtime
-# KYC 影音處理需要 ffmpeg
+# Info: (20261207 - Luphia) KYC 影音處理需要 ffmpeg
 RUN apt-get update \
   && apt-get install -y --no-install-recommends ffmpeg ca-certificates \
   && rm -rf /var/lib/apt/lists/*
@@ -31,7 +31,7 @@ ENV NODE_ENV=production \
     PORT=10002 \
     HOSTNAME=0.0.0.0
 COPY --from=build --chown=node:node /app/.next/standalone ./
-# HSM 介面在執行時動態載入，Next.js 的檔案追蹤可能略過原生模組。
+# Info: (20261220 - Luphia) HSM 介面在執行時動態載入，Next.js 的檔案追蹤可能略過原生模組。
 COPY --from=build /app/node_modules/pkcs11js ./node_modules/pkcs11js
 COPY --from=build --chown=node:node /app/.next/static ./.next/static
 COPY --from=build --chown=node:node /app/public ./public
@@ -39,7 +39,7 @@ COPY --from=build --chown=node:node /app/content ./content
 COPY --from=build --chown=node:node /app/models ./models
 COPY --from=build --chown=node:node /app/scripts/probe.mjs ./scripts/probe.mjs
 COPY --from=build --chown=node:node /app/scripts/serve.mjs ./scripts/serve.mjs
-# data/ 放在 Caloud 的 named volume（store.json、事件索引、KYC 檔案）
+# Info: (20261207 - Luphia) data/ 放在 Caloud 的 named volume（store.json、事件索引、KYC 檔案）
 RUN mkdir -p /app/data && chown node:node /app/data
 USER node
 RUN test -s public/mediapipe/face_landmarker.task \

@@ -3,7 +3,7 @@ import { membership, roomApi, touchRoom } from "@/server/drophere";
 
 const tokenOf = (req: Request) => req.headers.get("x-chat-token") ?? "";
 
-/** POST { text } 或 { location, text? }：送出訊息（標頭 x-chat-token） */
+/** Info: (20261208 - Luphia) POST { text } 或 { location, text? }：送出訊息（標頭 x-chat-token） */
 export const POST = handle(async (req: Request, { params }: { params: Promise<{ id: string }> }) => {
   const me = await requireSession();
   const { id } = await params;
@@ -24,7 +24,7 @@ export const POST = handle(async (req: Request, { params }: { params: Promise<{ 
   return Response.json(out ?? {});
 });
 
-/** GET ?before=<seq>：往前讀取 100 則 */
+/** Info: (20261208 - Luphia) GET ?before=<seq>：往前讀取 100 則 */
 export const GET = handle(async (req: Request, { params }: { params: Promise<{ id: string }> }) => {
   const me = await requireSession();
   const { id } = await params;

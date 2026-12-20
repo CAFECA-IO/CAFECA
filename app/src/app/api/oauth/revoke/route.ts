@@ -1,7 +1,7 @@
 import { authenticateClient, revokeToken } from "@/server/agents";
 import { clientCredentials, oauthError, readForm } from "@/server/oauth-http";
 
-/** POST /api/oauth/revoke（RFC 7009）：撤銷 refresh_token；存取權杖為短效 JWT，自然過期 */
+/** Info: (20261209 - Luphia) POST /api/oauth/revoke（RFC 7009）：撤銷 refresh_token；存取權杖為短效 JWT，自然過期 */
 export async function POST(req: Request) {
   try {
     const form = await readForm(req);

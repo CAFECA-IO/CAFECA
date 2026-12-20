@@ -16,7 +16,7 @@ export const deploymentKeys = ["chainId", "deployed", "startBlock", "genesisHash
 const retired = new Set(["twdc", "ctwd", "cusd", "paymasterV1"]);
 const hashPattern = /^0x[0-9a-fA-F]{64}$/;
 
-/** 舊環境變數也只公布指定欄位，不能把額外的設定或金鑰帶到 HTML、後台或歷史。 */
+/** Info: (20261220 - Luphia) 舊環境變數也只公布指定欄位，不能把額外的設定或金鑰帶到 HTML、後台或歷史。 */
 export function publicDeployment(d: Deployment): Deployment {
   const safe = { chainId: d.chainId, deployed: d.deployed === true } as Deployment;
   if (Number.isSafeInteger(d.startBlock) && d.startBlock >= 0) safe.startBlock = d.startBlock;
@@ -28,7 +28,7 @@ export function publicDeployment(d: Deployment): Deployment {
   return safe;
 }
 
-/** 匯入整份公開部署檔，空白的選填欄位代表移除。前後端使用相同的規則。 */
+/** Info: (20261220 - Luphia) 匯入整份公開部署檔，空白的選填欄位代表移除。前後端使用相同的規則。 */
 export function parseDeployment(input: unknown, chainId: number): Deployment {
   if (!input || typeof input !== "object" || Array.isArray(input)) throw new Error("請提供一份部署 JSON 物件");
   const raw = input as Record<string, unknown>;

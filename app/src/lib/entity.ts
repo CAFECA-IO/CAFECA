@@ -7,6 +7,7 @@ import { execCall } from "./userop";
 import { sign1271 } from "./keyring";
 
 /**
+ * Info: (20260929 - Luphia)
  * 法人帳戶（規格 §16.4）的錢包端：成員以自己的 Passkey 代法人簽署。
  * 成員簽的是 entityHash(entity, hash)，與 MemberValidator.entityHash 相同。
  */
@@ -29,18 +30,18 @@ function memberSig(member: Address, sig1271: Hex): Hex {
   return encodeAbiParameters([{ type: "tuple", components: [{ name: "member", type: "address" }, { name: "signature", type: "bytes" }] }], [{ member, signature: sig1271 }]);
 }
 
-/** 以成員身分代法人簽一個雜湊，回傳 MemberValidator 的簽章資料（不含 validator 前綴） */
+/** Info: (20260929 - Luphia) 以成員身分代法人簽一個雜湊，回傳 MemberValidator 的簽章資料（不含 validator 前綴） */
 export async function signAsMember(w: LocalWallet, entity: Address, hash: Hex): Promise<Hex> {
   const { signature } = await sign1271(w, { hash: entityHash(entity, hash) });
   return memberSig(w.address, signature);
 }
 
-/** 法人的 ERC-1271 簽章（例如 Sign in with CAFECA「以公司身分」）：MemberValidator(20) ‖ MemberSig */
+/** Info: (20260929 - Luphia) 法人的 ERC-1271 簽章（例如 Sign in with CAFECA「以公司身分」）：MemberValidator(20) ‖ MemberSig */
 export async function entity1271(w: LocalWallet, entity: Address, hash: Hex): Promise<Hex> {
   return concat([DEPLOYMENT.memberValidator!, await signAsMember(w, entity, hash)]);
 }
 
-/** 以法人帳戶送出 UserOp（由 MemberValidator 驗證成員簽章與權限） */
+/** Info: (20260929 - Luphia) 以法人帳戶送出 UserOp（由 MemberValidator 驗證成員簽章與權限） */
 export function runEntityOp(w: LocalWallet, entity: Address, callData: Hex) {
   return submitOp({ sender: entity, validator: DEPLOYMENT.memberValidator!, callData, signer: (hash) => signAsMember(w, entity, hash) });
 }

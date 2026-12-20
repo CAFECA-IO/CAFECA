@@ -9,7 +9,7 @@ pragma solidity ^0.8.24;
 /// @dev    salt 以 msg.sender 區隔，別人無法搶先佔用 CAFECA 部署者的地址。
 ///         作法同 0xsequence／Solady CREATE3：先以 CREATE2 部署固定的小代理，再由代理以 CREATE（nonce 1）部署目標合約。
 contract CafecaCreate3Factory {
-    /// 代理的 initcode：runtime 為 `CALLDATACOPY + CREATE(callvalue, 0, calldatasize)`
+    /// Info: (20261207 - Luphia) 代理的 initcode：runtime 為 `CALLDATACOPY + CREATE(callvalue, 0, calldatasize)`
     bytes internal constant PROXY_INITCODE = hex"67363d3d37363d34f03d5260086018f3";
     bytes32 internal constant PROXY_INITCODE_HASH = keccak256(PROXY_INITCODE);
 
@@ -47,7 +47,7 @@ contract CafecaCreate3Factory {
         return address(uint160(uint256(keccak256(abi.encodePacked(bytes1(0xff), address(this), s, PROXY_INITCODE_HASH)))));
     }
 
-    /// 代理以 nonce 1 的 CREATE 部署：address = keccak256(rlp([proxy, 1]))[12:]
+    /// Info: (20261207 - Luphia) 代理以 nonce 1 的 CREATE 部署：address = keccak256(rlp([proxy, 1]))[12:]
     function _deployedOf(address proxy) internal pure returns (address) {
         return address(uint160(uint256(keccak256(abi.encodePacked(hex"d694", proxy, hex"01")))));
     }

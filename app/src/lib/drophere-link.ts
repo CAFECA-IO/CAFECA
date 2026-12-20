@@ -6,6 +6,7 @@ import { claimsString, signInTypedData, type SignInMessage, type SignInResponse 
 import { sign1271 } from "./keyring";
 
 /**
+ * Info: (20261208 - Luphia)
  * 啟用聊天：以 Passkey 簽署綁定 DropHere 網域的 Sign in with CAFECA 訊息，
  * 由 CAFECA 伺服器代為登入 DropHere 並建立這個帳戶的存取金鑰（之後聊天、通話、檔案都用這把金鑰）。
  */

@@ -17,28 +17,29 @@ import { identityState } from "./identity";
 import { read, type KycCase } from "./store";
 
 /**
+ * Info: (20260929 - Luphia)
  * KYC Credential 簽發（規格 §16.3）。
  * 資料來源是後台 OCR 擷取、並經自動或人工核准的案件欄位（KycCase.fields）；使用者無法自行填寫。
  */
 
 export type AvailableClaims = {
-  /** 目前是否為有效的 L2（v2 active） */
+  /** Info: (20260929 - Luphia) 目前是否為有效的 L2（v2 active） */
   active: boolean;
   legal_name: string | null;
   doc_type: DocType | null;
   nationality: string | null;
   pairwise_id: boolean;
-  /** 以公司身分登入時 */
+  /** Info: (20260929 - Luphia) 以公司身分登入時 */
   entity_ubn: string | null;
   entity_name: string | null;
 };
 
 type Source = { name?: string; docType?: DocType; nationality?: string; idHash?: string; entityUbn?: string; entityName?: string };
 
-/** 目前實名證明所依據的案件：最新一筆核准、而且有擷取欄位的案件（恢復後重新驗證的案件會取代開戶案件） */
+/** Info: (20260929 - Luphia) 目前實名證明所依據的案件：最新一筆核准、而且有擷取欄位的案件（恢復後重新驗證的案件會取代開戶案件） */
 async function sourceOf(account: Address): Promise<Source | null> {
   const s = await read();
-  // 法人帳戶：資料來自已通過的商工登記驗證（暫停或撤銷時 identityState 會擋下）
+  // Info: (20260929 - Luphia) 法人帳戶：資料來自已通過的商工登記驗證（暫停或撤銷時 identityState 會擋下）
   const ent = s.entities?.[account.toLowerCase()];
   if (ent) return ent.verified ? { entityUbn: ent.verified.ubn, entityName: ent.verified.name } : null;
   const rec = Object.entries(s.kyc).find(([k]) => k.toLowerCase() === account.toLowerCase())?.[1];
@@ -55,6 +56,7 @@ async function sourceOf(account: Address): Promise<Source | null> {
 }
 
 /**
+ * Info: (20260929 - Luphia)
  * pairwise_id = HMAC-SHA256(K_pairwise, kycIdHash ‖ audience)
  * 同一人在同一依賴方永遠相同（換裝置、恢復後也相同），不同依賴方之間無法串連，也推不回證號。
  * K_pairwise（KYC_PAIRWISE_KEY）與 kycIdHash 使用的金鑰分開；正式環境放在 HSM。
@@ -117,7 +119,7 @@ export async function issueCredential(account: Address, p: { audience: string; n
   return { message, signature };
 }
 
-/** 帳戶目前實名證明所依據的證件姓名（法人代表人比對用）；沒有有效 L2 時為 null */
+/** Info: (20260929 - Luphia) 帳戶目前實名證明所依據的證件姓名（法人代表人比對用）；沒有有效 L2 時為 null */
 export async function legalNameOf(account: Address): Promise<string | null> {
   const [src, st] = await Promise.all([sourceOf(account), identityState(account)]);
   if (!st || st.status !== IdentityStatus.ACTIVE || st.effectiveLevel < 2) return null;

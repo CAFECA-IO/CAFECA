@@ -3,6 +3,7 @@ import { parseRequest, type SignInRequest } from "./signin";
 import { encodeAbiParameters, getAddress, hexToBigInt, isAddress, keccak256, numberToHex, type Address, type Hex } from "viem";
 
 /**
+ * Info: (20260927 - Luphia)
  * CAFECA Deeplink 規範 v1
  *
  * 兩種等價的形式（原生 App 註冊 custom scheme 與 Universal/App Link；網頁版只用 https）：
@@ -30,7 +31,7 @@ import { encodeAbiParameters, getAddress, hexToBigInt, isAddress, keccak256, num
 export const DEEPLINK_VERSION = "1";
 export const CUSTOM_SCHEME = "cafeca:";
 
-/** rpIdHash 不放進連結（縮短 QR）：同一個 RP 網域，核准端以自己的 rpId 計算 */
+/** Info: (20260927 - Luphia) rpIdHash 不放進連結（縮短 QR）：同一個 RP 網域，核准端以自己的 rpId 計算 */
 export type PairLink = { action: "pair"; session: string; qx: Hex; qy: Hex; name: string; exp: number };
 export type PayLink = { action: "pay"; to: string; amount?: bigint; token?: Address; memo?: string; ref?: string };
 export type IdLink = { action: "id"; address?: Address; handle?: string };
@@ -46,7 +47,7 @@ function base(origin?: string) {
   return (origin ?? (typeof window !== "undefined" ? window.location.origin : "https://id.cafeca.com.tw")) + "/dl/";
 }
 
-/** 產生 https 形式的深連結（QR code 用） */
+/** Info: (20260927 - Luphia) 產生 https 形式的深連結（QR code 用） */
 export function buildDeeplink(link: Deeplink, origin?: string): string {
   const q = new URLSearchParams({ v: DEEPLINK_VERSION });
   switch (link.action) {
@@ -86,13 +87,13 @@ export function buildDeeplink(link: Deeplink, origin?: string): string {
   return `${base(origin)}${link.action}?${q.toString()}`;
 }
 
-/** 對應的 custom scheme 形式（原生 App） */
+/** Info: (20260927 - Luphia) 對應的 custom scheme 形式（原生 App） */
 export function toCustomScheme(httpsLink: string): string {
   const u = new URL(httpsLink);
   return `${CUSTOM_SCHEME}//${u.pathname.replace(/^\/dl\//, "")}${u.search}`;
 }
 
-/** P-256 公鑰壓縮成 33 bytes 再 base64url（44 字元），讓配對 QR 維持低密度、好掃 */
+/** Info: (20260927 - Luphia) P-256 公鑰壓縮成 33 bytes 再 base64url（44 字元），讓配對 QR 維持低密度、好掃 */
 export function compressKey(qx: Hex, qy: Hex): string {
   const pt = p256.ProjectivePoint.fromAffine({ x: hexToBigInt(qx), y: hexToBigInt(qy) });
   return b64url(pt.toRawBytes(true));
@@ -124,6 +125,7 @@ function unb64url(s: string) {
 }
 
 /**
+ * Info: (20260927 - Luphia)
  * 解析深連結。接受：https://<任何 host>/dl/<action>?…、cafeca://<action>?…、或只有 /dl/<action>?… 的路徑。
  * @param expectedOrigin 若提供，https 連結的來源必須相同（防止被導向仿冒網域）
  */
@@ -216,6 +218,7 @@ export function parseDeeplink(input: string, expectedOrigin?: string): Deeplink 
 }
 
 /**
+ * Info: (20260927 - Luphia)
  * 配對確認碼：由新裝置公鑰推導的 6 位數字，兩台裝置同時顯示，使用者比對一致才按確認。
  * 防止 QR code 被偷換成攻擊者的公鑰（把別人的裝置加進自己的身分）。
  */
@@ -226,6 +229,7 @@ export function pairingCode(qx: Hex, qy: Hex): string {
 }
 
 /**
+ * Info: (20260927 - Luphia)
  * 解析掃描到的「收款人」QR：支援 CAFECA 深連結（pay／id／recover）、EIP-681（ethereum:0x…）、純地址與 @代稱。
  * 回傳收款人與（若有）金額最小單位；無法辨識時丟出 DeeplinkError。
  */

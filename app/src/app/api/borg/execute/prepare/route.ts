@@ -2,6 +2,7 @@ import { prepareExecute, type ExecAction } from "@/server/borg/relay";
 import { handle, HttpError, requireSession } from "@/server/session";
 
 /**
+ * Info: (20261211 - Luphia)
  * POST { kind, … }：組好一個主人合約操作，回傳要以 Passkey 簽的摘要（10 分鐘內有效）
  * kind：fund { drone, amount }、reclaim { drone, amount }、add-passkey { qx, qy, rpIdHash }、remove-passkey { keyId }
  */

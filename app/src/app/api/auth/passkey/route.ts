@@ -15,6 +15,7 @@ import { legacyAddressOf, legacyEvidence } from "@/server/passkey-auth/legacy";
 import { markVerifiedKey } from "@/server/passkey-auth/verified-key";
 
 /**
+ * Info: (20261207 - Luphia)
  * 以此裝置的 Passkey 登入（不讀區塊鏈；計畫 I-1）。
  *   GET  → 取得挑戰
  *   POST { assertion } → 找到身分就直接登入；兩個候選公鑰無法分辨時回 { next: "sign-again", challenge }，
@@ -59,7 +60,7 @@ export const POST = handle(async (req: Request) => {
   }
   jar.delete(COOKIE);
 
-  // 第二次簽章：與第一次還原的候選取交集
+  // Info: (20261207 - Luphia) 第二次簽章：與第一次還原的候選取交集
   const candidates = st.keys ? r.keys.filter((k) => st.keys!.some((p) => p.qx === k.qx && p.qy === k.qy)) : r.keys;
   const passkeyOf = (k: RecoveredKey) => ({
     credentialId: assertion.credentialId,
@@ -81,10 +82,10 @@ export const POST = handle(async (req: Request) => {
     return Response.json({ address: accounts[0], others: accounts.slice(1), passkey: passkeyOf(k) });
   }
   if (candidates.length === 1) {
-    // 資料庫沒有身分：若是 Boltchain 時期的根金鑰，可在本鏈以舊工廠回到原本的身分地址
+    // Info: (20261207 - Luphia) 資料庫沒有身分：若是 Boltchain 時期的根金鑰，可在本鏈以舊工廠回到原本的身分地址
     const k = candidates[0];
     const legacy = legacyAddressOf(k.qx, k.qy);
-    // 已證明持有這把金鑰：10 分鐘內可直接用它登記身分（/api/identity/register），不必再簽一次
+    // Info: (20261207 - Luphia) 已證明持有這把金鑰：10 分鐘內可直接用它登記身分（/api/identity/register），不必再簽一次
     await markVerifiedKey({ ...passkeyOf(k) });
     return Response.json({ orphan: passkeyOf(k), legacy: legacy ? { address: legacy, data: await legacyEvidence(legacy) } : null });
   }

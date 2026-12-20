@@ -8,8 +8,8 @@ import {ChannelValidator} from "../src/modules/ChannelValidator.sol";
 import {ChannelType, ChannelPolicy} from "../src/channels/ChannelTypes.sol";
 
 contract ChannelTest is Base {
-    uint256 internal constant AGENT_PK = 0xA6E47; // AI 代理金鑰（放在 TEE）
-    uint256 internal constant ISSUER_OP_PK = 0x155E; // 發卡處理商金鑰（HSM）
+    uint256 internal constant AGENT_PK = 0xA6E47; // Info: (20260927 - Luphia) AI 代理金鑰（放在 TEE）
+    uint256 internal constant ISSUER_OP_PK = 0x155E; // Info: (20260927 - Luphia) 發卡處理商金鑰（HSM）
     address internal merchant = makeAddr("api-merchant");
     address internal stranger = makeAddr("stranger");
     address internal settlement = makeAddr("visa-settlement");
@@ -41,7 +41,7 @@ contract ChannelTest is Base {
             abi.encodeCall(cm.createChannel, (uint8(t), vm.addr(operatorPk), _policy(settle), salt))
         );
         PackedUserOperation memory op = _op(account, address(keyring), cd);
-        _signDaily(op, PHONE); // 標準模式：DAILY 可建立通道
+        _signDaily(op, PHONE); // Info: (20260927 - Luphia) 標準模式：DAILY 可建立通道
         _handle(op);
         channel = cm.channelAddress(account, salt);
         assertEq(cm.parentOf(channel), account);
@@ -49,7 +49,7 @@ contract ChannelTest is Base {
         op = _op(account, address(keyring), _exec(address(twdc), 0, abi.encodeCall(IERC20.transfer, (channel, fund))));
         _signDaily(op, PHONE);
         _handle(op);
-        vm.deal(channel, 1 ether); // 本測試不經 paymaster，通道自付 prefund
+        vm.deal(channel, 1 ether); // Info: (20260927 - Luphia) 本測試不經 paymaster，通道自付 prefund
     }
 
     function _agentPay(address channel, address to, uint256 amt) internal view returns (PackedUserOperation memory op) {
@@ -57,7 +57,7 @@ contract ChannelTest is Base {
         _signOperator(op, AGENT_PK);
     }
 
-    // ── AI 代理通道 ──
+    // Info: (20260927 - Luphia) ── AI 代理通道 ──
 
     function test_Agent_PaysWithinPolicy() public {
         address ch = _createChannel(ChannelType.AGENT, AGENT_PK, address(0), "ai-1", 2_000e6);
@@ -75,7 +75,7 @@ contract ChannelTest is Base {
         for (uint256 i = 0; i < 3; i++) {
             _handle(_agentPay(ch, merchant, 300e6));
         }
-        _handleExpectFail(_agentPay(ch, merchant, 101e6)); // 900 + 101 > 1000
+        _handleExpectFail(_agentPay(ch, merchant, 101e6)); // Info: (20260927 - Luphia) 900 + 101 > 1000
     }
 
     function test_Agent_WrongSignerRejected() public {
@@ -92,7 +92,7 @@ contract ChannelTest is Base {
             _op(account, address(keyring), _exec(address(cv), 0, abi.encodeCall(cv.allowTarget, (ch, merchant))));
         _signDaily(op, PHONE);
         _handle(op);
-        _handleExpectFail(_agentPay(ch, stranger, 10e6)); // 被 prompt injection 導向陌生地址
+        _handleExpectFail(_agentPay(ch, stranger, 10e6)); // Info: (20260927 - Luphia) 被 prompt injection 導向陌生地址
         _handle(_agentPay(ch, merchant, 10e6));
     }
 
@@ -105,7 +105,7 @@ contract ChannelTest is Base {
             );
             PackedUserOperation memory c = _op(account, address(keyring), cd);
             _signDaily(c, PHONE);
-            _handleExpectFail(c); // 主金鑰模式下建立通道需卡片
+            _handleExpectFail(c); // Info: (20260927 - Luphia) 主金鑰模式下建立通道需卡片
             c = _op(account, address(keyring), cd);
             _signCard(c);
             _handle(c);
@@ -114,7 +114,7 @@ contract ChannelTest is Base {
             vm.deal(ch, 1 ether);
         }
 
-        // AI 發出 2,000 的超額請求
+        // Info: (20260927 - Luphia) AI 發出 2,000 的超額請求
         PackedUserOperation memory op = _op(
             ch, address(cv), _exec(address(cv), 0, abi.encodeCall(cv.requestIntent, (merchant, 2_000e6, keccak256("GPU rental"))))
         );
@@ -122,7 +122,7 @@ contract ChannelTest is Base {
         _handle(op);
         assertEq(cv.intentCountOf(ch), 1);
 
-        // 主人用手機核准 → 拒絕；用卡片（螢幕顯示 2,000 → merchant）→ 執行
+        // Info: (20260927 - Luphia) 主人用手機核准 → 拒絕；用卡片（螢幕顯示 2,000 → merchant）→ 執行
         bytes memory approve =
             _exec(address(cv), 0, abi.encodeCall(cv.approveIntent, (ch, 1, address(twdc), merchant, 2_000e6)));
         op = _op(account, address(keyring), approve);
@@ -148,13 +148,13 @@ contract ChannelTest is Base {
     function test_Agent_RestrictPolicyCannotLoosen() public {
         address ch = _createChannel(ChannelType.AGENT, AGENT_PK, address(0), "ai-1", 2_000e6);
         ChannelPolicy memory p = _policy(address(0));
-        p.dailyLimit = 5_000e6; // 偷偷放寬
+        p.dailyLimit = 5_000e6; // Info: (20260927 - Luphia) 偷偷放寬
         vm.prank(account);
         vm.expectRevert(ChannelValidator.NotStricter.selector);
         cv.restrictPolicy(ch, p);
     }
 
-    // ── Visa 卡通道（階段二：authorize → capture） ──
+    // Info: (20260927 - Luphia) ── Visa 卡通道（階段二：authorize → capture） ──
 
     function _cardOp(address ch, bytes memory data) internal view returns (PackedUserOperation memory op) {
         op = _op(ch, address(cv), _exec(address(cv), 0, data));
@@ -168,7 +168,7 @@ contract ChannelTest is Base {
         assertEq(cv.lockedOf(ch), 400e6);
         assertEq(cv.available(ch), 600e6);
 
-        // 加油站：清算金額 ≤ 120%
+        // Info: (20260927 - Luphia) 加油站：清算金額 ≤ 120%
         _handle(_cardOp(ch, abi.encodeCall(cv.capture, (bytes32("auth-1"), 450e6))));
         assertEq(twdc.balanceOf(settlement), 450e6);
         assertEq(cv.lockedOf(ch), 0);
@@ -183,7 +183,7 @@ contract ChannelTest is Base {
             _op(account, address(keyring), _exec(address(cv), 0, abi.encodeCall(cv.revoke, (ch))));
         _signDaily(op, PHONE);
         _handle(op);
-        assertEq(twdc.balanceOf(account), before + 600e6); // 只回收未鎖定部分
+        assertEq(twdc.balanceOf(account), before + 600e6); // Info: (20260927 - Luphia) 只回收未鎖定部分
         assertEq(twdc.balanceOf(ch), 400e6);
     }
 
@@ -192,7 +192,7 @@ contract ChannelTest is Base {
         PackedUserOperation memory op =
             _op(ch, address(cv), _exec(address(twdc), 0, abi.encodeCall(IERC20.transfer, (settlement, 100e6))));
         _signOperator(op, ISSUER_OP_PK);
-        _handleExpectFail(op); // 發卡方只能透過 capture 扣款
+        _handleExpectFail(op); // Info: (20260927 - Luphia) 發卡方只能透過 capture 扣款
     }
 
     function test_Card_ReleaseAfterExpiryByAnyone() public {

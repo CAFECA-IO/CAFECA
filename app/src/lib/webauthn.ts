@@ -3,7 +3,7 @@
 import { bytesToHex, hexToBytes, keccak256, encodeAbiParameters, type Hex } from "viem";
 import type { WebAuthnSig } from "./userop";
 
-// ───────────────────────── 編碼工具 ─────────────────────────
+// Info: (20260927 - Luphia) ───────────────────────── 編碼工具 ─────────────────────────
 
 export function b64urlEncode(bytes: Uint8Array): string {
   let s = "";
@@ -19,7 +19,7 @@ export function b64urlDecode(str: string): Uint8Array {
 
 const P256_N = 0xffffffff00000000ffffffffffffffffbce6faada7179e84f3b9cac2fc632551n;
 
-/** 轉成 low-s（合約拒絕 high-s） */
+/** Info: (20260927 - Luphia) 轉成 low-s（合約拒絕 high-s） */
 export function normalizeS(s: bigint): bigint {
   return s > P256_N / 2n ? P256_N - s : s;
 }
@@ -31,7 +31,7 @@ function pad32(b: Uint8Array): Uint8Array {
   return out;
 }
 
-/** WebAuthn 回傳的 ASN.1 DER 簽章 → (r, s) */
+/** Info: (20260927 - Luphia) WebAuthn 回傳的 ASN.1 DER 簽章 → (r, s) */
 export function parseDerSignature(der: Uint8Array): { r: bigint; s: bigint } {
   let i = 2;
   if (der[1] & 0x80) i = 2 + (der[1] & 0x7f);
@@ -45,7 +45,7 @@ export function parseDerSignature(der: Uint8Array): { r: bigint; s: bigint } {
   return { r: BigInt(bytesToHex(pad32(r))), s: BigInt(bytesToHex(pad32(s))) };
 }
 
-/** SPKI（P-256）→ (x, y)：未壓縮點在最後 65 bytes */
+/** Info: (20260927 - Luphia) SPKI（P-256）→ (x, y)：未壓縮點在最後 65 bytes */
 export function spkiToXY(spki: Uint8Array): { qx: Hex; qy: Hex } {
   const pt = spki.slice(spki.length - 65);
   if (pt[0] !== 0x04) throw new Error("unexpected public key format");
@@ -75,7 +75,7 @@ export function findIndices(clientDataJSON: string): { challengeIndex: bigint; t
   return { challengeIndex: BigInt(c), typeIndex: BigInt(t) };
 }
 
-// ───────────────────────── Passkey（手機、電腦：DAILY） ─────────────────────────
+// Info: (20260927 - Luphia) ───────────────────────── Passkey（手機、電腦：DAILY） ─────────────────────────
 
 export type PasskeyInfo = {
   credentialId: string;
@@ -88,6 +88,7 @@ export type PasskeyInfo = {
 };
 
 /**
+ * Info: (20260927 - Luphia)
  * 在此裝置建立 FIDO2 金鑰（ES256）。
  * @param userId 身分帳戶地址（已知時傳入，存在 passkey 的 userHandle，登入時可直接找到帳戶）；
  *               建立新身分時地址由公鑰決定、事先未知，登入時改由簽章還原公鑰推算地址
@@ -103,7 +104,7 @@ export async function registerPasskey(userName: string, label: string, userId?: 
         displayName: userName,
       },
       challenge: crypto.getRandomValues(new Uint8Array(32)),
-      pubKeyCredParams: [{ type: "public-key", alg: -7 }], // ES256
+      pubKeyCredParams: [{ type: "public-key", alg: -7 }], // Info: (20260927 - Luphia) ES256
       authenticatorSelection: { residentKey: "preferred", userVerification: "required" },
       attestation: "none",
       timeout: 120_000,
@@ -126,7 +127,7 @@ export async function registerPasskey(userName: string, label: string, userId?: 
   };
 }
 
-/** 以 passkey 簽署 32-byte challenge（userOpHash 或登入雜湊） */
+/** Info: (20260927 - Luphia) 以 passkey 簽署 32-byte challenge（userOpHash 或登入雜湊） */
 export async function signWithPasskey(
   challenge: Hex,
   allow: PasskeyInfo[],

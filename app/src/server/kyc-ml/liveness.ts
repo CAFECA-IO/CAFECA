@@ -5,6 +5,7 @@ import type { Rgb } from "./runtime";
 import { digitsOf, transcribe } from "./speech";
 
 /**
+ * Info: (20260929 - Luphia)
  * 伺服器端活體重檢（規格 §14.3）：不採信裝置回報的「完成」，對上傳影片逐格重新計算
  * 頭部轉向（與裝置端同一套特徵點與公式）、眼睛與嘴巴開合，確認 6 個動作依挑戰順序、
  * 在裝置回報的時間窗內真的出現；並以語音辨識核對念出的數字。
@@ -17,15 +18,15 @@ export type ActionCheck = { action: string; ok: boolean; value: number; need: nu
 
 export type LivenessReport = {
   frames: number;
-  faceRatio: number; // 有偵測到臉的影格比例
-  multiFaceRatio: number; // 出現兩張以上臉的影格比例
+  faceRatio: number; // Info: (20260929 - Luphia) 有偵測到臉的影格比例
+  multiFaceRatio: number; // Info: (20260929 - Luphia) 出現兩張以上臉的影格比例
   actions: ActionCheck[];
   speech: { text: string; digits: string; expected: string; match: "exact" | "partial" | "none" } | null;
   ok: boolean;
-  best: { img: Rgb; face: Face } | null; // 最正面的影格，用於和證件照比對
+  best: { img: Rgb; face: Face } | null; // Info: (20260929 - Luphia) 最正面的影格，用於和證件照比對
 };
 
-// 裝置端門檻的約 70%（影格取樣較疏、壓縮後特徵點會抖）
+// Info: (20260929 - Luphia) 裝置端門檻的約 70%（影格取樣較疏、壓縮後特徵點會抖）
 const YAW = 0.12;
 const PITCH = 0.05;
 const BLINK_RATIO = 0.65;
@@ -63,7 +64,7 @@ const median = (xs: number[]) => {
   return s.length ? s[Math.floor(s.length / 2)] : 0;
 };
 
-/** 依裝置回報的時間窗逐一核對動作 */
+/** Info: (20260929 - Luphia) 依裝置回報的時間窗逐一核對動作 */
 export function evaluate(metrics: FrameMetric[], log: ActionLog[], expected: string[]): ActionCheck[] {
   const withFace = metrics.filter((m) => m.yaw !== undefined);
   const firstStart = log[0]?.startedAt ?? 0;
@@ -101,7 +102,7 @@ export function evaluate(metrics: FrameMetric[], log: ActionLog[], expected: str
   });
 }
 
-/** LCS 長度：辨識結果裡依序包含多少個挑戰數字 */
+/** Info: (20260929 - Luphia) LCS 長度：辨識結果裡依序包含多少個挑戰數字 */
 function lcs(a: string, b: string) {
   const dp = Array.from({ length: a.length + 1 }, () => new Array(b.length + 1).fill(0));
   for (let i = 1; i <= a.length; i++) for (let j = 1; j <= b.length; j++) dp[i][j] = a[i - 1] === b[j - 1] ? dp[i - 1][j - 1] + 1 : Math.max(dp[i - 1][j], dp[i][j - 1]);
@@ -119,7 +120,7 @@ export async function checkSpeech(file: string, log: ActionLog[], code: string):
   let text = await transcribe(seg, "chinese");
   let digits = digitsOf(text);
   if (lcs(code, digits) < code.length) {
-    // 有人會用英文念：不指定語言再試一次
+    // Info: (20260929 - Luphia) 有人會用英文念：不指定語言再試一次
     const t2 = await transcribe(seg, null);
     if (lcs(code, digitsOf(t2)) > lcs(code, digits)) {
       text = t2;

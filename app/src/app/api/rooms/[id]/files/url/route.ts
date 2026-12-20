@@ -1,7 +1,7 @@
 import { handle, requireSession } from "@/server/session";
 import { fileUrl } from "@/server/drophere";
 
-/** GET ?key=<檔案路徑>&download=1：閱覽或下載用的預先簽章網址（1 小時） */
+/** Info: (20261208 - Luphia) GET ?key=<檔案路徑>&download=1：閱覽或下載用的預先簽章網址（1 小時） */
 export const GET = handle(async (req: Request, { params }: { params: Promise<{ id: string }> }) => {
   const me = await requireSession();
   const { id } = await params;

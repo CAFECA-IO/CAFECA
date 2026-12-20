@@ -3,7 +3,7 @@ import { handle, requireSession } from "@/server/session";
 import { read } from "@/server/store";
 import { signTicket } from "@/server/tickets";
 
-/** 我的票券（附發行方簽章，用來產生出示用 QR code） */
+/** Info: (20260927 - Luphia) 我的票券（附發行方簽章，用來產生出示用 QR code） */
 export const GET = handle(async () => {
   const me = getAddress(await requireSession());
   const all = Object.entries((await read()).tickets).filter(([, t]) => t.owner.toLowerCase() === me.toLowerCase());

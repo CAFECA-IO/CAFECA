@@ -14,7 +14,7 @@ import { FlipCard, Info, useQr } from "@/components/flip-card";
 import { useWallet } from "@/components/wallet-provider";
 import { Button, cx, short } from "@/components/ui";
 
-/** 預設首頁：數位身分證（正面身分資料、背面身分 QR）與身分保護檢查 */
+/** Info: (20261207 - Luphia) 預設首頁：數位身分證（正面身分資料、背面身分 QR）與身分保護檢查 */
 export default function IdPage() {
   return (
     <AppShell title="數位身分證">
@@ -29,7 +29,7 @@ function IdBody() {
   const [flipped, setFlipped] = useState(false);
   const [keys, setKeys] = useState<{ devices: number; cards: number } | null>(null);
 
-  // 裝置數量以資料庫的身分登記為準（不讀鏈，區塊鏈異常時也能顯示）
+  // Info: (20261207 - Luphia) 裝置數量以資料庫的身分登記為準（不讀鏈，區塊鏈異常時也能顯示）
   useEffect(() => {
     identityMe()
       .then((me) => setKeys({ devices: me.keys.filter((k) => k.keyClass === KeyClass.DAILY).length, cards: me.keys.filter((k) => k.keyClass === KeyClass.MASTER).length }))
@@ -85,6 +85,7 @@ function IdFront({ name, handle, level, guardian, card, createdAt, address }: { 
     <div className="relative flex h-full flex-col overflow-hidden rounded-[28px] border border-white/10 bg-gradient-to-b from-[#40245f] via-[#2a1c4a] to-[#1b1432] p-5 text-white shadow-[0_24px_60px_-24px_rgba(239,93,168,0.6)]">
       <div className="pointer-events-none absolute -right-16 -top-16 size-56 rounded-full bg-[#ef5da8]/35 blur-3xl" />
       <div className="pointer-events-none absolute -bottom-24 -left-16 size-56 rounded-full bg-[#f69a5a]/20 blur-3xl" />
+      {/* Deprecated: (20261220 - Luphia) remove eslint-disable */}
       {/* eslint-disable-next-line @next/next/no-img-element */}
       <img src="/id-whale.svg" alt="" aria-hidden className="pointer-events-none absolute inset-0 size-full object-cover" />
       <div className="relative flex items-center justify-between">
@@ -121,6 +122,7 @@ function IdBack({ handle, address }: { handle: string | null; address: Address }
   const qr = useQr(buildDeeplink(handle ? { action: "id", handle } : { action: "id", address }));
   return (
     <div className="relative isolate flex h-full flex-col items-center rounded-[28px] border border-white/10 bg-gradient-to-b from-[#2a1c4a] to-[#1b1432] p-5 text-white overflow-hidden">
+      {/* Deprecated: (20261220 - Luphia) remove eslint-disable */}
       {/* eslint-disable-next-line @next/next/no-img-element */}
       <img src="/id-whale-dive.svg" alt="" aria-hidden className="pointer-events-none absolute inset-0 -z-10 size-full object-cover" />
       <div className="flex w-full items-center justify-between">
@@ -130,6 +132,7 @@ function IdBack({ handle, address }: { handle: string | null; address: Address }
       <div className="mt-6 text-lg font-semibold">出示我的身分</div>
       <div className="text-sm text-white/70">{handle ? `@${handle}` : short(address, 6)}</div>
       {qr && (
+        // Deprecated: (20261220 - Luphia) remove eslint-disable
         // eslint-disable-next-line @next/next/no-img-element
         <img src={qr} alt="身分 QR code" className="mt-5 w-[82%] rounded-2xl bg-white p-2.5" data-testid="id-qr" />
       )}

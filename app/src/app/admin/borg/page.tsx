@@ -20,6 +20,7 @@ type Res = {
 const SOURCE_LABEL = { env: "環境變數", admin: "後台設定", default: "預設值" } as const;
 
 /**
+ * Info: (20261210 - Luphia)
  * Borg drone 設定（admin；ADR-15）
  * 左側為依序的設定步驟（狀態、公開值、可執行的操作與說明），右側為非機密設定、使用概況與金鑰原則。
  * 金鑰只能在伺服器或 HSM 內產生，畫面不提供貼上金鑰的欄位，也不顯示任何金鑰的值。
@@ -41,6 +42,7 @@ export default function AdminBorgPage() {
     }
   }, [toast]);
   useEffect(() => {
+    // Deprecated: (20261220 - Luphia) remove eslint-disable
     // eslint-disable-next-line react-hooks/set-state-in-effect
     load();
   }, [load]);

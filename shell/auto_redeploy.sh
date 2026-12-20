@@ -1,36 +1,36 @@
 #!/usr/bin/env bash
-# CAFECA 健康檢查與自動修復（在跑 cafeca.io 的伺服器上執行）
+# Info: (20261022 - Luphia) CAFECA 健康檢查與自動修復（在跑 cafeca.io 的伺服器上執行）
 #
-#   shell/auto_redeploy.sh                 檢查；正常就結束，異常時嘗試修復
-#   shell/auto_redeploy.sh --check         只檢查、不修復（結束碼：0 正常、1 異常）
-#   shell/auto_redeploy.sh --install-cron  每 5 分鐘自動執行（寫入 crontab）
-#   shell/auto_redeploy.sh --uninstall-cron
+# Info: (20261022 - Luphia)   shell/auto_redeploy.sh                 檢查；正常就結束，異常時嘗試修復
+# Info: (20261022 - Luphia)   shell/auto_redeploy.sh --check         只檢查、不修復（結束碼：0 正常、1 異常）
+# Info: (20261022 - Luphia)   shell/auto_redeploy.sh --install-cron  每 5 分鐘自動執行（寫入 crontab）
+# Info: (20261022 - Luphia)   shell/auto_redeploy.sh --uninstall-cron
 #
-# 檢查項目                                  異常時的修復
-#   1. 錢包服務（本機埠）回應、設定檔正確     重新啟動 → 重新建置後啟動 → 重新安裝相依套件、建置後啟動
-#   2. 主要頁面可開啟                         同上
-#   3. 鏈 RPC 可連（經由 /api/rpc）           無法自動修復（鏈或節點問題），發出警示
-#   4. 事件索引沒有停滯                       重新啟動 → 索引資料移到備份資料夾、重新同步
-#   5. 對外網址可連                           反向代理（nginx／caddy）未執行時啟動它；其他情況發出警示
-#   6. KYC 模型與 ffmpeg                      重新下載模型；ffmpeg 需要人工安裝
-#   7. 排程（身分同步、法人監控、每日維護）    重新寫入 crontab
-#   8. paymaster 押金、營運錢包 BOLT 餘額      無法自動修復（涉及資金），發出警示
-#   9. 磁碟空間                               清除 .next/cache；仍不足時發出警示
-#  10. Node.js 版本與 .nvmrc（24.22.1）一致     有 nvm 時自動安裝並切換；否則發出警示
+# Info: (20261022 - Luphia) 檢查項目                                  異常時的修復
+# Info: (20261022 - Luphia)   1. 錢包服務（本機埠）回應、設定檔正確     重新啟動 → 重新建置後啟動 → 重新安裝相依套件、建置後啟動
+# Info: (20261022 - Luphia)   2. 主要頁面可開啟                         同上
+# Info: (20261022 - Luphia)   3. 鏈 RPC 可連（經由 /api/rpc）           無法自動修復（鏈或節點問題），發出警示
+# Info: (20261022 - Luphia)   4. 事件索引沒有停滯                       重新啟動 → 索引資料移到備份資料夾、重新同步
+# Info: (20261022 - Luphia)   5. 對外網址可連                           反向代理（nginx／caddy）未執行時啟動它；其他情況發出警示
+# Info: (20261022 - Luphia)   6. KYC 模型與 ffmpeg                      重新下載模型；ffmpeg 需要人工安裝
+# Info: (20261022 - Luphia)   7. 排程（身分同步、法人監控、每日維護）    重新寫入 crontab
+# Info: (20261022 - Luphia)   8. paymaster 押金、營運錢包 BOLT 餘額      無法自動修復（涉及資金），發出警示
+# Info: (20261022 - Luphia)   9. 磁碟空間                               清除 .next/cache；仍不足時發出警示
+# Info: (20261022 - Luphia)  10. Node.js 版本與 .nvmrc（24.22.1）一致     有 nvm 時自動安裝並切換；否則發出警示
 #
-# 不會做的事：git pull、部署或變更合約、移動資金、修改 .env.local 的金鑰。要更新程式請用 npm run deploy:server。
+# Info: (20261022 - Luphia) 不會做的事：git pull、部署或變更合約、移動資金、修改 .env.local 的金鑰。要更新程式請用 npm run deploy:server。
 #
-# 選項（環境變數，也可以寫在 app/.env.local）
-#   PORT=10002                 錢包服務的本機埠（與 package.json 的 npm start 一致）
-#   PM2_NAME=cafeca            以 pm2 管理時的程序名稱
-#   SYSTEMD_UNIT=xxx           以 systemd 管理時的服務名稱
-#   PUBLIC_ORIGIN              對外網址（預設讀 app/.env.local）
-#   ALERT_WEBHOOK              修復或需要人工處理時通知（POST {"text": …}，Slack／Google Chat／Discord 相容）
-#   MAX_REPAIRS_PER_HOUR=3     一小時內最多自動修復幾次，超過就只發警示（避免反覆重啟）
-#   INDEX_MAX_LAG=200          索引落後鏈高超過這麼多區塊且 5 分鐘沒有進度，視為停滯
-#   MIN_PAYMASTER_DEPOSIT=1    paymaster 押金低於此值（BOLT）發出警示
-#   MIN_OPERATOR_BALANCE=1     營運錢包餘額低於此值（BOLT）發出警示
-#   DISK_MAX_PCT=90            磁碟使用率超過此值時清理
+# Info: (20261022 - Luphia) 選項（環境變數，也可以寫在 app/.env.local）
+# Info: (20261022 - Luphia)   PORT=10002                 錢包服務的本機埠（與 package.json 的 npm start 一致）
+# Info: (20261022 - Luphia)   PM2_NAME=cafeca            以 pm2 管理時的程序名稱
+# Info: (20261022 - Luphia)   SYSTEMD_UNIT=xxx           以 systemd 管理時的服務名稱
+# Info: (20261022 - Luphia)   PUBLIC_ORIGIN              對外網址（預設讀 app/.env.local）
+# Info: (20261022 - Luphia)   ALERT_WEBHOOK              修復或需要人工處理時通知（POST {"text": …}，Slack／Google Chat／Discord 相容）
+# Info: (20261022 - Luphia)   MAX_REPAIRS_PER_HOUR=3     一小時內最多自動修復幾次，超過就只發警示（避免反覆重啟）
+# Info: (20261022 - Luphia)   INDEX_MAX_LAG=200          索引落後鏈高超過這麼多區塊且 5 分鐘沒有進度，視為停滯
+# Info: (20261022 - Luphia)   MIN_PAYMASTER_DEPOSIT=1    paymaster 押金低於此值（BOLT）發出警示
+# Info: (20261022 - Luphia)   MIN_OPERATOR_BALANCE=1     營運錢包餘額低於此值（BOLT）發出警示
+# Info: (20261022 - Luphia)   DISK_MAX_PCT=90            磁碟使用率超過此值時清理
 set -uo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -61,7 +61,7 @@ case "${1:-}" in
   --check) MODE="check" ;;
   --install-cron | --uninstall-cron) MODE="${1#--}" ;;
   "") ;;
-  -h | --help) sed -n '2,33p' "$0"; exit 0 ;;
+  -h | --help) sed -n '2,33{s/^# Info: ([^)]*) /# /;p;}' "$0"; exit 0 ;;
   *) echo "未知參數：$1（--check、--install-cron、--uninstall-cron）" >&2; exit 2 ;;
 esac
 
@@ -80,7 +80,7 @@ alert() {
   curl -fsS -m 10 -X POST -H 'content-type: application/json' -d "$body" "$ALERT_WEBHOOK" >/dev/null 2>&1 || log "  ! 通知送出失敗"
 }
 
-# 同一則警示在一段時間內只送一次（餘額偏低 6 小時、持續異常 1 小時），每 5 分鐘檢查也不會洗版
+# Info: (20261022 - Luphia) 同一則警示在一段時間內只送一次（餘額偏低 6 小時、持續異常 1 小時），每 5 分鐘檢查也不會洗版
 alert_once() {
   local key="$1" ttl="$2"; shift 2
   local f="$STATE_DIR/alert-$key" now; now="$(date +%s)"
@@ -89,7 +89,7 @@ alert_once() {
   alert "$@"
 }
 
-# ───────────────────────── 排程 ─────────────────────────
+# Info: (20261022 - Luphia) ───────────────────────── 排程 ─────────────────────────
 if [ "$MODE" = "install-cron" ] || [ "$MODE" = "uninstall-cron" ]; then
   command -v crontab >/dev/null || { echo "這台主機沒有 crontab" >&2; exit 1; }
   line="*/5 * * * * cd $ROOT && bash shell/auto_redeploy.sh >/dev/null 2>&1 # cafeca-auto-redeploy"
@@ -103,7 +103,7 @@ if [ "$MODE" = "install-cron" ] || [ "$MODE" = "uninstall-cron" ]; then
   exit 0
 fi
 
-# 同一時間只跑一個（cron 每 5 分鐘觸發，重新建置可能超過 5 分鐘）
+# Info: (20261022 - Luphia) 同一時間只跑一個（cron 每 5 分鐘觸發，重新建置可能超過 5 分鐘）
 exec 9>"$STATE_DIR/lock"
 if command -v flock >/dev/null && ! flock -n 9; then
   echo "$(ts) 另一個 auto_redeploy 正在執行，略過" | tee -a "$LOG_FILE"
@@ -112,7 +112,7 @@ fi
 
 cd "$APP_DIR" || { echo "找不到 $APP_DIR" >&2; exit 1; }
 
-# Node.js 版本：cron 的 PATH 很精簡，有 nvm 就載入並切換到 .nvmrc 指定的版本（修復模式下缺少時自動安裝）
+# Info: (20261022 - Luphia) Node.js 版本：cron 的 PATH 很精簡，有 nvm 就載入並切換到 .nvmrc 指定的版本（修復模式下缺少時自動安裝）
 WANT_NODE="$(tr -d ' \n' < "$ROOT/.nvmrc" 2>/dev/null || true)"
 if [ -s "${NVM_DIR:-$HOME/.nvm}/nvm.sh" ]; then
   # shellcheck disable=SC1091
@@ -125,7 +125,7 @@ fi
 command -v node >/dev/null || { alert "找不到 node（cron 的 PATH 沒有 Node.js；請安裝 nvm 或把 node 加進 PATH）"; exit 1; }
 [ -f "$ENV_FILE" ] || { alert "找不到 app/.env.local，無法檢查（第一次部署請執行 npm run deploy:server）"; exit 1; }
 
-# ───────────────────────── 檢查 ─────────────────────────
+# Info: (20261022 - Luphia) ───────────────────────── 檢查 ─────────────────────────
 http_code() { curl -s -o /dev/null -m "${2:-10}" -w '%{http_code}' "$1" 2>/dev/null || echo 000; }
 json_get() { curl -fsS -m "${2:-10}" "$1" 2>/dev/null || true; }
 rpc() { curl -fsS -m 10 -H 'content-type: application/json' -d "$1" "$LOCAL/api/rpc" 2>/dev/null || true; }
@@ -166,7 +166,7 @@ check_index() {
   local j verdict
   j="$(json_get "$LOCAL/api/index/status" 20)"
   [ -n "$j" ] || { INDEX_OK=0; bad "事件索引狀態沒有回應"; return; }
-  # 進度記錄：落後過多且 5 分鐘內 lastBlock 沒有前進 → 停滯
+  # Info: (20261022 - Luphia) 進度記錄：落後過多且 5 分鐘內 lastBlock 沒有前進 → 停滯
   verdict="$(node -e '
     const fs=require("fs"); const [j,max,file]=process.argv.slice(1); const s=JSON.parse(j);
     let prev={}; try{prev=JSON.parse(fs.readFileSync(file,"utf8"))}catch{}
@@ -215,7 +215,7 @@ check_funds() {
     (async () => {
       const out = [];
       if (d.entryPoint && d.paymaster) {
-        // EntryPoint.balanceOf(paymaster)
+        // Info: (20261022 - Luphia) EntryPoint.balanceOf(paymaster)
         const dep = await call("eth_call", [{ to: d.entryPoint, data: "0x70a08231" + d.paymaster.slice(2).toLowerCase().padStart(64, "0") }, "latest"]);
         out.push((dep < BigInt(Math.round(Number(minPm) * 1e18)) ? "LOW " : "OK ") + `paymaster 押金 ${fmt(dep)} BOLT`);
       }
@@ -255,7 +255,7 @@ run_checks() {
 healthy() { [ "$APP_OK$PAGES_OK$RPC_OK$INDEX_OK$PUBLIC_OK$MODELS_OK$FFMPEG_OK$CRON_OK$DISK_OK" = "111111111" ]; }
 funds_low() { grep -q '^LOW' <<<"$FUNDS_MSG"; }
 
-# ───────────────────────── 修復動作 ─────────────────────────
+# Info: (20261022 - Luphia) ───────────────────────── 修復動作 ─────────────────────────
 app_logs() {
   if [ -n "$SYSTEMD_UNIT" ]; then journalctl -u "$SYSTEMD_UNIT" -n 30 --no-pager 2>/dev/null
   elif command -v pm2 >/dev/null && pm2 describe "$PM2_NAME" >/dev/null 2>&1; then pm2 logs "$PM2_NAME" --nostream --lines 30 2>/dev/null
@@ -264,7 +264,7 @@ app_logs() {
 
 restart_app() {
   log "→ 重新啟動錢包服務"
-  # 啟動的服務不能繼承鎖檔的 fd 9，否則之後的檢查都會以為「另一個 auto_redeploy 正在執行」
+  # Info: (20261022 - Luphia) 啟動的服務不能繼承鎖檔的 fd 9，否則之後的檢查都會以為「另一個 auto_redeploy 正在執行」
   if [ -n "$SYSTEMD_UNIT" ]; then
     if [ "$(id -u)" -eq 0 ]; then systemctl restart "$SYSTEMD_UNIT" 9>&-; else sudo -n systemctl restart "$SYSTEMD_UNIT" 9>&-; fi
   elif command -v pm2 >/dev/null; then
@@ -272,7 +272,7 @@ restart_app() {
     else pm2 start npm --name "$PM2_NAME" -- start >/dev/null 9>&-; fi
     pm2 save >/dev/null 2>&1 || true
   else
-    # 沒有程序管理工具：結束佔用埠的程序後以 nohup 啟動（建議改用 pm2 或 systemd）
+    # Info: (20261022 - Luphia) 沒有程序管理工具：結束佔用埠的程序後以 nohup 啟動（建議改用 pm2 或 systemd）
     local pids; pids="$( (command -v lsof >/dev/null && lsof -ti "tcp:$PORT" -sTCP:LISTEN) || (ss -ltnpH "sport = :$PORT" 2>/dev/null | grep -o 'pid=[0-9]*' | cut -d= -f2) || true)"
     for p in $pids; do kill "$p" 2>/dev/null; done
     sleep 2
@@ -334,14 +334,14 @@ restart_proxy() {
   return 1
 }
 
-# 一小時內的自動修復次數（避免反覆重啟把問題放大）
+# Info: (20261022 - Luphia) 一小時內的自動修復次數（避免反覆重啟把問題放大）
 repairs_recent() { node -e 'const fs=require("fs");let a=[];try{a=JSON.parse(fs.readFileSync(process.argv[1],"utf8"))}catch{}console.log(a.filter(t=>Date.now()-t<3600_000).length)' "$STATE_DIR/repairs.json"; }
 record_repair() { node -e 'const fs=require("fs"),f=process.argv[1];let a=[];try{a=JSON.parse(fs.readFileSync(f,"utf8"))}catch{}a=a.filter(t=>Date.now()-t<86400_000);a.push(Date.now());fs.writeFileSync(f,JSON.stringify(a))' "$STATE_DIR/repairs.json"; }
 
-# ───────────────────────── 主流程 ─────────────────────────
+# Info: (20261022 - Luphia) ───────────────────────── 主流程 ─────────────────────────
 log "── 檢查開始（$MODE）"
 run_checks
-# 版本不符不算服務異常（服務仍可運作），只提醒；重新建置會用到目前的 node，所以提醒要先處理
+# Info: (20261022 - Luphia) 版本不符不算服務異常（服務仍可運作），只提醒；重新建置會用到目前的 node，所以提醒要先處理
 [ -n "$NODE_MSG" ] && alert_once node 21600 "Node.js 版本是 $NODE_MSG，應為 v$WANT_NODE（.nvmrc）。請在伺服器執行 nvm install $WANT_NODE && nvm alias default $WANT_NODE，再 npm run deploy:server"
 if funds_low; then alert_once funds 21600 "餘額偏低：$(grep '^LOW' <<<"$FUNDS_MSG" | sed 's/^LOW //' | paste -sd '；' -)。請補充（自動修復不會移動資金）"; fi
 
@@ -366,12 +366,12 @@ fi
 record_repair
 actions=()
 
-# 1. 排程、模型、磁碟（不影響服務，可直接處理）
+# Info: (20261022 - Luphia) 1. 排程、模型、磁碟（不影響服務，可直接處理）
 if [ "$CRON_OK" = 0 ]; then ensure_cron && actions+=("重新寫入排程"); fi
 if [ "$MODELS_OK" = 0 ]; then log "→ 重新下載 KYC 模型"; npm run fetch-models >>"$STATE_DIR/build.log" 2>&1 && actions+=("重新下載 KYC 模型"); fi
 if [ "$DISK_OK" = 0 ]; then log "→ 清除 .next/cache"; rm -rf .next/cache && actions+=("清除建置快取"); fi
 
-# 2. 錢包服務：重新啟動 → 重新建置 → 重新安裝相依套件
+# Info: (20261022 - Luphia) 2. 錢包服務：重新啟動 → 重新建置 → 重新安裝相依套件
 if [ "$APP_OK" = 0 ] || [ "$PAGES_OK" = 0 ] || [ "$INDEX_OK" = 0 ]; then
   fixed=0
   if build_stale; then
@@ -392,7 +392,7 @@ if [ "$APP_OK" = 0 ] || [ "$PAGES_OK" = 0 ] || [ "$INDEX_OK" = 0 ]; then
       wait_app && run_checks
     fi
   fi
-  # 索引停滯：重新啟動後仍停滯 → 索引資料移到備份資料夾，重新同步（索引可隨時重建）
+  # Info: (20261022 - Luphia) 索引停滯：重新啟動後仍停滯 → 索引資料移到備份資料夾，重新同步（索引可隨時重建）
   if [ "$APP_OK" = 1 ] && [ "$RPC_OK" = 1 ] && [ "$INDEX_OK" = 0 ]; then
     if [ "${fixed}" = 0 ] && ! printf '%s\n' ${actions[@]+"${actions[@]}"} | grep -q "重新啟動服務"; then restart_app; wait_app; fi
     sleep 20; check_index
@@ -405,12 +405,12 @@ if [ "$APP_OK" = 0 ] || [ "$PAGES_OK" = 0 ] || [ "$INDEX_OK" = 0 ]; then
   fi
 fi
 
-# 3. 對外網址：本機正常但外部連不到 → 反向代理沒有執行時啟動它
+# Info: (20261022 - Luphia) 3. 對外網址：本機正常但外部連不到 → 反向代理沒有執行時啟動它
 if [ "$APP_OK" = 1 ] && [ "$PUBLIC_OK" = 0 ]; then
   restart_proxy && actions+=("啟動反向代理") && sleep 3
 fi
 
-# ───────────────────────── 修復後再檢查 ─────────────────────────
+# Info: (20261022 - Luphia) ───────────────────────── 修復後再檢查 ─────────────────────────
 log "── 修復後重新檢查"
 run_checks
 join() { local out="" x; for x in "$@"; do out="${out:+$out、}$x"; done; echo "$out"; }

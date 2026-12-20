@@ -4,10 +4,11 @@ import { clientIp } from "@/server/ratelimit";
 import { handle, HttpError } from "@/server/session";
 import { read, update } from "@/server/store";
 
-const TTL = 10 * 60; // 秒
+const TTL = 10 * 60; // Info: (20260927 - Luphia) 秒
 const perIp = new Map<string, { day: number; n: number }>();
 
 /**
+ * Info: (20260927 - Luphia)
  * 新裝置建立配對 session（不需登入）：只存公鑰與裝置名稱，沒有任何秘密。
  * 既有裝置加入這把公鑰後回填身分地址，新裝置輪詢拿到地址即完成。
  */

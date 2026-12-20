@@ -10,6 +10,7 @@ import { requireBorg } from "./config";
 import { kycOf, ownerOf } from "./owner";
 
 /**
+ * Info: (20261210 - Luphia)
  * CAFECA 擔任 Borg 主人身分憑證的發行者（ADR-15；Borg CHAIN.md §4.3 的 OwnerRegistry）。
  *
  * 憑證＝發行者以 secp256k1 簽 keccak256("borg-owner-credential" ‖ chainId(32) ‖ drone(20) ‖ owner(20) ‖ nullifier(32))，
@@ -24,6 +25,7 @@ const AUDIENCE = "borg-owner";
 const lower = (a: string) => a.toLowerCase();
 
 /**
+ * Info: (20261211 - Luphia)
  * 憑證摘要（Borg 配對規格第 2 版 §4）：
  * - 第 1 版：keccak256("borg-owner-credential" ‖ uint256(chainId) ‖ drone ‖ owner ‖ nullifier)
  * - 第 2 版：keccak256("borg-owner-credential-v2" ‖ uint256(chainId) ‖ drone ‖ owner ‖ nullifier ‖ uint64(expiresBlock))
@@ -33,10 +35,10 @@ export function credentialDigest(chainId: number, drone: Address, owner: Address
   return keccak256(concat([stringToHex("borg-owner-credential-v2"), numberToHex(chainId, { size: 32 }), drone, owner, nullifier, numberToHex(expiresBlock, { size: 8 })]));
 }
 
-/** 第 2 版憑證的有效期：24 小時（BorgChain 每 6 秒一個區塊） */
+/** Info: (20261211 - Luphia) 第 2 版憑證的有效期：24 小時（BorgChain 每 6 秒一個區塊） */
 export const V2_VALID_BLOCKS = 14_400n;
 
-/** 協定的 credentialVersion()（selector 0x0a800c40）；呼叫失敗（舊版協定）時為 1 */
+/** Info: (20261211 - Luphia) 協定的 credentialVersion()（selector 0x0a800c40）；呼叫失敗（舊版協定）時為 1 */
 export async function credentialVersion(): Promise<1 | 2> {
   const cfg = await requireBorg();
   const r = await (await borgPublic()).call({ to: cfg.protocol, data: "0x0a800c40" }).catch(() => null);
@@ -65,7 +67,7 @@ export async function issueOwnerCredential(account: string, droneInput: string) 
   const drone = getAddress(droneInput);
   const signer = await issuerSigner();
   if (!signer) throw new HttpError(503, "缺少發行者金鑰（BORG_ISSUER_KEY）");
-  // 主人合約要先由會員以這台裝置的 Passkey 建立；不在這裡自動建立（避免綁到不在手邊的金鑰）
+  // Info: (20261210 - Luphia) 主人合約要先由會員以這台裝置的 Passkey 建立；不在這裡自動建立（避免綁到不在手邊的金鑰）
   const owner = await ownerOf(account);
   if (!owner) throw new HttpError(409, "請先建立主人合約，再為區塊鏈智能代理申請主人身分憑證");
   const nullifier = await nullifierOf(account);
@@ -76,7 +78,7 @@ export async function issueOwnerCredential(account: string, droneInput: string) 
   const today = Object.values(s.borgDrones ?? {}).filter((d) => d.account === lower(account) && d.issuedAt > Date.now() - DAY && d.drone !== lower(drone));
   if (today.length >= cfg.credentialsPerDay) throw new HttpError(429, `每天最多為 ${cfg.credentialsPerDay} 個區塊鏈智能代理申請主人身分憑證`);
 
-  // 協定支援第 2 版時一律簽第 2 版（有效 24 小時）；第 2 版的 credential＝簽章 ‖ uint64(expiresBlock)
+  // Info: (20261211 - Luphia) 協定支援第 2 版時一律簽第 2 版（有效 24 小時）；第 2 版的 credential＝簽章 ‖ uint64(expiresBlock)
   const version = await credentialVersion();
   const expiresBlock = version === 2 ? (await (await borgPublic()).getBlockNumber()) + V2_VALID_BLOCKS : undefined;
   const digest = credentialDigest(cfg.chainId, drone, owner.owner as Address, nullifier, expiresBlock);
@@ -105,18 +107,18 @@ export async function issueOwnerCredential(account: string, droneInput: string) 
     owner: owner.owner as Address,
     nullifier,
     credential,
-    /** 第 2 版：區塊高度超過後無效 */
+    /** Info: (20261211 - Luphia) 第 2 版：區塊高度超過後無效 */
     expiresBlock: expiresBlock === undefined ? null : Number(expiresBlock),
     version,
     chainId: cfg.chainId,
     issuer: await signer.address(),
-    /** drone 自己送出的登記交易 */
+    /** Info: (20261210 - Luphia) drone 自己送出的登記交易 */
     registerCall: encodeFunctionData({
       abi: [{ type: "function", name: "register", stateMutability: "nonpayable", inputs: [{ type: "address" }, { type: "bytes32" }, { type: "bytes" }, { type: "bytes" }], outputs: [] }],
       functionName: "register",
       args: [owner.owner as Address, nullifier, credential, "0x"],
     }),
-    /** droned 的初始化指令（drone 之後自己到 CAFECA 的 /api/borg/drone 取訊息） */
+    /** Info: (20261210 - Luphia) droned 的初始化指令（drone 之後自己到 CAFECA 的 /api/borg/drone 取訊息） */
     command: `droned init --owner ${owner.owner} --chain devnet --chain-url ${cfg.rpcUrl} --credential ${credential} --nullifier ${nullifier} --cafeca ${process.env.PUBLIC_ORIGIN?.split(",")[0]?.trim() || "https://cafeca.io"}/api/borg/drone`,
   };
 }

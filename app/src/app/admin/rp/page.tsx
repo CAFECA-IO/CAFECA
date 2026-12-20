@@ -7,7 +7,7 @@ import { Badge, Button, Notice, Panel, inputCls } from "@/components/ui";
 
 type Rp = { id: string; name: string; ubn: string | null; domains: string[]; contact: string; active: boolean; createdAt: number; createdBy: string; dpa: { version: string; signedAt: string } | null };
 
-/** 依賴方登記：資料調閱 API 的使用者（交易所、合作網站）；API 金鑰只在建立時顯示一次 */
+/** Info: (20260929 - Luphia) 依賴方登記：資料調閱 API 的使用者（交易所、合作網站）；API 金鑰只在建立時顯示一次 */
 export default function RelyingPartyPage() {
   const [data, setData] = useState<{ reviewer: string; relyingParties: Rp[] } | null>(null);
   const [needLogin, setNeedLogin] = useState(false);
@@ -27,6 +27,7 @@ export default function RelyingPartyPage() {
     }
   }, [toast]);
   useEffect(() => {
+    // Deprecated: (20261220 - Luphia) remove eslint-disable
     // eslint-disable-next-line react-hooks/set-state-in-effect
     load();
   }, [load]);

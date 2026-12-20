@@ -10,7 +10,7 @@ import { seqTypeId } from "./header";
 
 const TIMEOUT_MS = 15_000;
 
-/** EVM 相容鏈（目前為 BorgChain 主網 28222）上的 CafecaAnchor */
+/** Info: (20261207 - Luphia) EVM 相容鏈（目前為 BorgChain 主網 28222）上的 CafecaAnchor */
 export class EvmAnchorAdapter implements ChainAdapter {
   readonly chainId = NETWORK.chainId;
   readonly name = NETWORK.name;
@@ -28,7 +28,7 @@ export class EvmAnchorAdapter implements ChainAdapter {
     try {
       const [id, block] = await Promise.all([this.pub.getChainId(), this.pub.getBlockNumber()]);
       if (id !== this.chainId) return { ok: false, error: `chainId ${id} 與設定 ${this.chainId} 不符` };
-      // 鏈重置後 chainId 與合約地址都不變：以創世區塊確認還是部署時的那條鏈
+      // Info: (20261214 - Luphia) 鏈重置後 chainId 與合約地址都不變：以創世區塊確認還是部署時的那條鏈
       const g = await checkGenesis();
       if (!g.ok) return { ok: false, error: g.error };
       return { ok: true, block: Number(block) };

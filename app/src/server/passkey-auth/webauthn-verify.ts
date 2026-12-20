@@ -3,6 +3,7 @@ import { sha256 } from "@noble/hashes/sha256";
 import { bytesToHex, decodeAbiParameters, hexToBytes, type Address, type Hex } from "viem";
 
 /**
+ * Info: (20261207 - Luphia)
  * WebAuthn（ES256）斷言的鏈下驗證：與合約 WebAuthnLib.verify 規則完全相同，
  * 讓登入與 Passkey 簽章驗證不需要呼叫區塊鏈（計畫 I-1：身分不依賴鏈的可用性）。
  *
@@ -92,7 +93,7 @@ const SIG_TUPLE = {
   ],
 } as const;
 
-/** ERC-1271 簽章格式：validator(20 bytes) ‖ abi.encode(SignatureData) */
+/** Info: (20261207 - Luphia) ERC-1271 簽章格式：validator(20 bytes) ‖ abi.encode(SignatureData) */
 export function decode1271(signature: Hex): { validator: Address; keyId: Hex; sig: WebAuthnSig } | null {
   try {
     const bytes = hexToBytes(signature);

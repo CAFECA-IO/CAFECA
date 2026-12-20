@@ -23,7 +23,7 @@ type Ticket = {
   sig: Hex;
 };
 
-/** 票券：由發行方簽章、以數位身分持有；左右滑動切換，點一下出示入場 QR */
+/** Info: (20261207 - Luphia) 票券：由發行方簽章、以數位身分持有；左右滑動切換，點一下出示入場 QR */
 export default function TicketsPage() {
   return (
     <AppShell title="票券">
@@ -48,6 +48,7 @@ function TicketsBody() {
   }, []);
 
   useEffect(() => {
+    // Deprecated: (20261220 - Luphia) remove eslint-disable
     // eslint-disable-next-line react-hooks/set-state-in-effect
     load().catch(() => setTickets([]));
   }, [load]);
@@ -184,6 +185,7 @@ function TicketBack({ t, holder }: { t: Ticket; holder: Address }) {
       <div className="mt-1 text-center text-lg font-semibold">{t.title}</div>
       {t.seat && <div className="text-sm text-ink-2">{t.seat}</div>}
       {qr && (
+        // Deprecated: (20261220 - Luphia) remove eslint-disable
         // eslint-disable-next-line @next/next/no-img-element
         <img src={qr} alt="票券 QR code" className="mt-5 w-[82%] rounded-2xl bg-white p-2.5" data-testid="ticket-qr" />
       )}

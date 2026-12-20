@@ -3,7 +3,7 @@ import { handle, requireSession } from "@/server/session";
 import { update } from "@/server/store";
 import { ticketIssuer } from "@/server/tickets";
 
-/** 測試網：發放兩張示範票券 */
+/** Info: (20260927 - Luphia) 測試網：發放兩張示範票券 */
 export const POST = handle(async () => {
   const me = await requireSession();
   const now = Date.now();

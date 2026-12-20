@@ -7,6 +7,7 @@ import { publicClient } from "./chain";
 import { assertSameChain } from "./chain-guard";
 
 /**
+ * Info: (20260929 - Luphia)
  * 伺服器端鏈上事件索引（規格 §16.6 P0-d）
  *
  * Boltchain RPC 的 eth_getLogs 每次最多 10,000 個區塊，瀏覽器不該再從部署區塊掃描整條鏈。
@@ -41,14 +42,14 @@ const ABI = parseAbi([
   "event EntityCreated(address indexed entity, address indexed firstAdmin, bytes32 salt)",
 ]);
 
-/** 每個合約只接受它自己的事件 */
+/** Info: (20261214 - Luphia) 每個合約只接受它自己的事件 */
 function sources(): Record<string, string[]> {
   const d = DEPLOYMENT;
   const m: Record<string, string[]> = {
     [d.keyring]: ["KeyAdded", "KeyRemoved", "KeysWiped", "LimitsSetByAdmin"],
     [d.recovery]: ["RecoveryExecuted"],
   };
-  // ERC-7739 世代（第二代 KeyringValidator 與對應的 RecoveryValidator）
+  // Info: (20261211 - Luphia) ERC-7739 世代（第二代 KeyringValidator 與對應的 RecoveryValidator）
   if (d.keyring2) m[d.keyring2] = ["KeyAdded", "KeyRemoved", "KeysWiped", "LimitsSetByAdmin", "Migrated"];
   if (d.recovery2) m[d.recovery2] = ["RecoveryExecuted"];
   if (d.identityRegistry) m[d.identityRegistry] = ["Attested", "Suspended", "Revoked"];
@@ -58,16 +59,16 @@ function sources(): Record<string, string[]> {
 }
 
 export type IndexedEvent = {
-  /** 事件名稱 */
+  /** Info: (20260929 - Luphia) 事件名稱 */
   e: string;
-  /** 發出事件的合約 */
+  /** Info: (20260929 - Luphia) 發出事件的合約 */
   c: Address;
   b: number;
-  /** 區塊時間（毫秒） */
+  /** Info: (20260929 - Luphia) 區塊時間（毫秒） */
   t: number;
   tx: Hex;
   li: number;
-  /** 事件參數（bigint 以十進位字串保存） */
+  /** Info: (20260929 - Luphia) 事件參數（bigint 以十進位字串保存） */
   a: Record<string, string | number | boolean>;
 };
 
@@ -97,7 +98,7 @@ async function load() {
       try {
         list.push(JSON.parse(line));
       } catch {
-        /* 最後一行可能寫到一半 */
+        /* Info: (20260929 - Luphia) 最後一行可能寫到一半 */
       }
     }
     events = list;
@@ -167,11 +168,11 @@ async function tsOf(b: number) {
 }
 
 async function runSync(): Promise<number> {
-  // 鏈已重置（創世區塊不符）時不索引：部署檔仍指向重置前的鏈
+  // Info: (20261214 - Luphia) 鏈已重置（創世區塊不符）時不索引：部署檔仍指向重置前的鏈
   await assertSameChain();
   await (loaded ??= load());
   const head = await publicClient.getBlockNumber({ cacheTime: 0 });
-  // 鏈高比已索引的區塊低很多：鏈被重置了（舊部署沒有 genesisHash 可比對）→ 索引作廢、從 startBlock 重建
+  // Info: (20261214 - Luphia) 鏈高比已索引的區塊低很多：鏈被重置了（舊部署沒有 genesisHash 可比對）→ 索引作廢、從 startBlock 重建
   if (head + REORG_DEPTH < BigInt(state!.lastBlock)) {
     console.warn(`[indexer] 鏈高 ${head} 低於已索引的 ${state!.lastBlock}，鏈可能已重置：重建索引`);
     await reset();
@@ -197,6 +198,7 @@ async function runSync(): Promise<number> {
 }
 
 /**
+ * Info: (20260929 - Luphia)
  * 同步到最新區塊（多個呼叫共用同一次同步；2 秒內不重複同步）。
  * 第一次呼叫時也會啟動背景同步（每 5 秒），讓 API 大多直接讀到最新資料。
  */
@@ -223,7 +225,7 @@ export async function syncIndex(opts: { force?: boolean } = {}): Promise<number>
   return syncing;
 }
 
-/** 讀取前先同步；RPC 暫時失敗時仍回傳已索引的資料 */
+/** Info: (20260929 - Luphia) 讀取前先同步；RPC 暫時失敗時仍回傳已索引的資料 */
 async function ready() {
   await syncIndex().catch(() => undefined);
   await (loaded ??= load());
@@ -237,11 +239,11 @@ export async function indexStatus() {
 
 const eq = (a: unknown, b: string) => typeof a === "string" && a.toLowerCase() === b;
 
-/** 曾經加入這把金鑰、而且之後沒有被移除或清除的帳戶（呼叫端仍應以 getKey 確認） */
+/** Info: (20260929 - Luphia) 曾經加入這把金鑰、而且之後沒有被移除或清除的帳戶（呼叫端仍應以 getKey 確認） */
 export async function accountsOfKey(keyId: Hex): Promise<Address[]> {
   await ready();
   const k = keyId.toLowerCase();
-  // 第一代與第二代（ERC-7739）各自追蹤：遷移時第一代的金鑰被移除，但第二代仍有
+  // Info: (20261211 - Luphia) 第一代與第二代（ERC-7739）各自追蹤：遷移時第一代的金鑰被移除，但第二代仍有
   const keyrings = [DEPLOYMENT.keyring, DEPLOYMENT.keyring2].filter(Boolean).map((a) => a!.toLowerCase());
   const alive = new Map<string, Address>();
   for (const x of events) {
@@ -256,7 +258,7 @@ export async function accountsOfKey(keyId: Hex): Promise<Address[]> {
   return [...new Map([...alive.values()].map((a) => [a.toLowerCase(), a])).values()];
 }
 
-/** 任意事件查詢（後台用）：依事件名稱與參數篩選，新到舊 */
+/** Info: (20260929 - Luphia) 任意事件查詢（後台用）：依事件名稱與參數篩選，新到舊 */
 export async function queryEvents(p: { names: string[]; contract?: Address; where?: Record<string, string>; afterBlock?: number; limit?: number }): Promise<IndexedEvent[]> {
   await ready();
   const out: IndexedEvent[] = [];

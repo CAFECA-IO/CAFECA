@@ -31,7 +31,7 @@ type Rec = {
 
 const TONE: Record<string, "warn" | "ok" | "danger" | "neutral"> = { review: "warn", approved: "ok", rejected: "danger", pending: "neutral" };
 
-/** 法人驗證人工複核：代理人申請（申請人不是登記代表人）需核對授權書 */
+/** Info: (20260929 - Luphia) 法人驗證人工複核：代理人申請（申請人不是登記代表人）需核對授權書 */
 export default function EntityReviewPage() {
   const [data, setData] = useState<{ reviewer: string; entities: Rec[] } | null>(null);
   const [needLogin, setNeedLogin] = useState(false);
@@ -52,6 +52,7 @@ export default function EntityReviewPage() {
     }
   }, [status, toast]);
   useEffect(() => {
+    // Deprecated: (20261220 - Luphia) remove eslint-disable
     // eslint-disable-next-line react-hooks/set-state-in-effect
     load();
   }, [load]);
@@ -151,6 +152,7 @@ export default function EntityReviewPage() {
                   {a.letter.endsWith("pdf") ? (
                     <a className="text-brand underline" href={`/api/admin/entity/file?entity=${sel.entity}`} target="_blank" rel="noreferrer">開啟授權書（PDF）</a>
                   ) : (
+                    // Deprecated: (20261220 - Luphia) remove eslint-disable
                     // eslint-disable-next-line @next/next/no-img-element
                     <img src={`/api/admin/entity/file?entity=${sel.entity}`} alt="授權書" className="max-h-[480px] rounded-lg border border-line" data-testid="entity-letter-img" />
                   )}

@@ -39,7 +39,7 @@ contract CafecaAccount is IAccount, IERC7579Execution, IERC7579ModuleConfig {
 
     constructor(address entryPoint_) {
         entryPoint = entryPoint_;
-        _initialized = true; // 鎖住實作合約本身
+        _initialized = true; // Info: (20260927 - Luphia) 鎖住實作合約本身
     }
 
     modifier onlyEntryPoint() {
@@ -69,7 +69,7 @@ contract CafecaAccount is IAccount, IERC7579Execution, IERC7579ModuleConfig {
         }
     }
 
-    // ───────────────────────── ERC-4337 ─────────────────────────
+    // Info: (20260927 - Luphia) ───────────────────────── ERC-4337 ─────────────────────────
 
     function validateUserOp(PackedUserOperation calldata userOp, bytes32 userOpHash, uint256 missingAccountFunds)
         external
@@ -88,7 +88,7 @@ contract CafecaAccount is IAccount, IERC7579Execution, IERC7579ModuleConfig {
         }
     }
 
-    // ───────────────────────── ERC-7579 執行 ─────────────────────────
+    // Info: (20260927 - Luphia) ───────────────────────── ERC-7579 執行 ─────────────────────────
 
     function execute(bytes32 mode, bytes calldata executionCalldata) external payable onlyEntryPointOrSelf {
         _execute(mode, executionCalldata);
@@ -130,7 +130,7 @@ contract CafecaAccount is IAccount, IERC7579Execution, IERC7579ModuleConfig {
         }
     }
 
-    // ───────────────────────── 模組管理 ─────────────────────────
+    // Info: (20260927 - Luphia) ───────────────────────── 模組管理 ─────────────────────────
 
     function installModule(uint256 moduleTypeId, address module, bytes calldata initData)
         external
@@ -178,7 +178,7 @@ contract CafecaAccount is IAccount, IERC7579Execution, IERC7579ModuleConfig {
         emit ModuleInstalled(moduleTypeId, module);
     }
 
-    // ───────────────────────── ERC-1271 ─────────────────────────
+    // Info: (20260927 - Luphia) ───────────────────────── ERC-1271 ─────────────────────────
 
     /// @dev signature = validator(20 bytes) ‖ validator 專屬資料
     function isValidSignature(bytes32 hash, bytes calldata signature) external view returns (bytes4) {

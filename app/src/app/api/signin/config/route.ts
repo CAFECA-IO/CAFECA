@@ -4,10 +4,12 @@ import { CLAIMS, SIGNIN_VERSION } from "@/lib/signin";
 import { BASES, FIELDS, disclosureJwks } from "@/server/disclosure";
 
 /**
+ * Info: (20260927 - Luphia)
  * GET /.well-known/cafeca-configuration（next.config rewrite 到這裡）
  * 第三方網站或 SDK 取得錢包入口、鏈與合約位址；公開資訊，不含任何秘密，開放 CORS。
  */
 /**
+ * Info: (20260929 - Luphia)
  * 對外網址：PUBLIC_ORIGIN 優先；沒有設定時依反向代理的 X-Forwarded-Host／X-Forwarded-Proto 推算，
  * 避免部署在代理後方時公布成 http://localhost:10002。
  */
@@ -42,7 +44,7 @@ export async function GET(req: Request) {
       eip712: { name: "CAFECA KYC Credential", version: "1", primaryType: "KycCredential", verifyingContract: DEPLOYMENT.identityRegistry ?? null },
       max_ttl_seconds: CREDENTIAL_TTL,
     },
-    // 依賴方資料調閱（須先向 CAFECA 登記取得 API 金鑰）；資料包以 jwks 驗章
+    // Info: (20260929 - Luphia) 依賴方資料調閱（須先向 CAFECA 登記取得 API 金鑰）；資料包以 jwks 驗章
     disclosure: { endpoint: `${origin}/api/rp/disclosures`, fields: FIELDS, legal_bases: BASES, package: { jwe: { alg: "ECDH-ES", enc: "A256GCM" }, jws: "ES256" }, jwks: await disclosureJwks() },
   };
   return Response.json(body, {

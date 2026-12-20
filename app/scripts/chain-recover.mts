@@ -1,4 +1,5 @@
 /**
+ * Info: (20261220 - Luphia)
  * 鏈重置復原（docs/chain-reset.md）。在保存資料（data/）的那台主機、App 目錄下執行；
  * 也可以改用後台 /admin/chain（Caloud 上的 App 請用後台）。
  *

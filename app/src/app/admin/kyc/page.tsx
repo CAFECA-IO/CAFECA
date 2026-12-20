@@ -44,6 +44,7 @@ const STATUS_TONE: Record<string, "warn" | "ok" | "danger" | "neutral"> = { revi
 
 
 /**
+ * Info: (20261020 - Luphia)
  * KYC 人工複核後台（規格 §14.3「中信心 → 人工複核」）。
  * 只看得到浮水印版證件與臉部影像；每次檢視、決策與欄位更正都寫入稽核紀錄（data/audit/audit.jsonl）。
  */
@@ -68,6 +69,7 @@ export default function KycReviewPage() {
   }, [status, toast]);
 
   useEffect(() => {
+    // Deprecated: (20261220 - Luphia) remove eslint-disable
     // eslint-disable-next-line react-hooks/set-state-in-effect
     load();
   }, [load]);
@@ -127,7 +129,7 @@ export default function KycReviewPage() {
 type FieldForm = { name: string; birthday: string; issueDate: string; idNumber: string };
 const emptyForm = (c: Case): FieldForm => ({ name: c.fields?.name ?? "", birthday: c.fields?.birthday ?? "", issueDate: c.fields?.issueDate ?? "", idNumber: "" });
 
-/** 確認／更正欄位：對照浮水印版證件。統一編號只送出一次、伺服器只存 HMAC */
+/** Info: (20261020 - Luphia) 確認／更正欄位：對照浮水印版證件。統一編號只送出一次、伺服器只存 HMAC */
 function FieldsEditor({ c, v, set }: { c: Case; v: FieldForm; set: (v: FieldForm) => void }) {
   const hasId = !!c.fields?.idNumberHash;
   const row = (label: string, el: ReactNode) => (
@@ -241,8 +243,10 @@ function Detail({ c, onDone }: { c: Case; onDone: () => void }) {
       <Panel title={`${c.purpose === "recover" ? "恢復" : "開戶"}案件 ${c.id}`} action={<Badge tone={STATUS_TONE[c.status] ?? "neutral"}>{c.status}</Badge>}>
         <div className="mb-3 font-mono text-xs text-ink-3">{c.account}</div>
         <div className="grid gap-3 md:grid-cols-3">
+          {/* Deprecated: (20261220 - Luphia) remove eslint-disable */}
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img src={f("front")} alt="證件正面（浮水印版）" className="w-full rounded-xl border border-line" />
+          {/* Deprecated: (20261220 - Luphia) remove eslint-disable */}
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img src={f("back")} alt="證件反面（浮水印版）" className="w-full rounded-xl border border-line" />
           <FaceVideo src={f("face")} />
@@ -330,7 +334,7 @@ function Detail({ c, onDone }: { c: Case; onDone: () => void }) {
   );
 }
 
-/** 臉部影像：伺服器第一次播放時轉成 MP4（可能要幾秒）；無法播放時說明原因 */
+/** Info: (20261211 - Luphia) 臉部影像：伺服器第一次播放時轉成 MP4（可能要幾秒）；無法播放時說明原因 */
 function FaceVideo({ src }: { src: string }) {
   const [err, setErr] = useState(false);
   if (err)

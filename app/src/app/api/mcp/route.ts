@@ -4,6 +4,7 @@ import { publicOrigin } from "@/server/origin";
 import type { AiAgent } from "@/server/store";
 
 /**
+ * Info: (20261209 - Luphia)
  * /mcp（next.config rewrite 到這裡）：CAFECA 的 MCP 伺服器，Streamable HTTP 傳輸。
  * - 每個請求都要 Authorization: Bearer <存取權杖>（/api/oauth/token 取得）；沒有或無效時回 401，
  *   WWW-Authenticate 指向受保護資源中繼資料（RFC 9728），MCP 用戶端據此找到授權伺服器。
@@ -63,7 +64,7 @@ async function dispatch(agent: AiAgent, origin: string, m: RpcRequest): Promise<
 }
 
 async function handleOne(agent: AiAgent, origin: string, m: RpcRequest) {
-  // 通知（沒有 id）不需要回應
+  // Info: (20261209 - Luphia) 通知（沒有 id）不需要回應
   if (m.id === undefined || m.id === null) return null;
   if (m.jsonrpc !== "2.0" || typeof m.method !== "string") return { jsonrpc: "2.0", id: m.id, error: { code: -32600, message: "不是有效的 JSON-RPC 請求" } };
   try {
@@ -96,7 +97,7 @@ export async function POST(req: Request) {
   return out ? json(out) : new Response(null, { status: 202 });
 }
 
-/** 不提供伺服器主動推送的 SSE 串流 */
+/** Info: (20261209 - Luphia) 不提供伺服器主動推送的 SSE 串流 */
 export async function GET(req: Request) {
   const agent = await authenticate(req);
   if (agent instanceof Response) return agent;

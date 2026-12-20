@@ -10,6 +10,7 @@ type Check = { handle: string; valid: boolean; available: boolean; current: stri
 const norm = (v: string) => v.trim().replace(/^@+/, "").toLowerCase();
 
 /**
+ * Info: (20261207 - Luphia)
  * 代稱：設定與變更都免費；變更後 30 天內不能再變更。舊代稱保留給原擁有者。
  */
 export function HandlePanel() {
@@ -23,7 +24,7 @@ export function HandlePanel() {
   const h = norm(input);
   const formatOk = /^[a-z0-9_]{3,20}$/.test(h);
 
-  // 輸入時檢查是否可用（延遲 300ms）
+  // Info: (20260929 - Luphia) 輸入時檢查是否可用（延遲 300ms）
   useEffect(() => {
     if (!formatOk) return;
     const t = setTimeout(() => {

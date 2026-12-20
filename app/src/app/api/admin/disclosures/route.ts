@@ -3,6 +3,7 @@ import { requireReviewer } from "@/server/kyc-review";
 import { handle, HttpError } from "@/server/session";
 
 /**
+ * Info: (20260929 - Luphia)
  * 資料調閱覆核（雙人）
  * GET ?status=open|consent|review|approved1|released|rejected|all → 列表
  * GET ?id= → 申請內容與將提供的資料預覽（寫入稽核紀錄）

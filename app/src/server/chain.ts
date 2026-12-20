@@ -18,7 +18,7 @@ export function signerOf(pk: Hex) {
   return privateKeyToAccount(pk);
 }
 
-/** 營運錢包的交易需要序列化，避免 nonce 衝突 */
+/** Info: (20260927 - Luphia) 營運錢包的交易需要序列化，避免 nonce 衝突 */
 let chain: Promise<unknown> = Promise.resolve();
 export function serialize<T>(fn: () => Promise<T>): Promise<T> {
   const next = chain.then(fn, fn);
@@ -26,7 +26,7 @@ export function serialize<T>(fn: () => Promise<T>): Promise<T> {
   return next;
 }
 
-/** 送出營運錢包交易並等待確認 */
+/** Info: (20260927 - Luphia) 送出營運錢包交易並等待確認 */
 export async function operatorTx(params: Parameters<ReturnType<typeof operatorWallet>["writeContract"]>[0]) {
   return serialize(async () => {
     const wallet = operatorWallet();

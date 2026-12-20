@@ -5,7 +5,7 @@ import { deploymentSnapshot } from "@/lib/config";
 import { TestnetRibbon } from "@/components/testnet-ribbon";
 import { siteFlags } from "@/server/site";
 
-// 部署位址在執行時注入（每個環境各自的合約；見 src/lib/config.ts），所以每次請求都要重新產生
+// Info: (20261207 - Luphia) 部署位址在執行時注入（每個環境各自的合約；見 src/lib/config.ts），所以每次請求都要重新產生
 export const dynamic = "force-dynamic";
 
 export const metadata: Metadata = {
@@ -20,13 +20,13 @@ export const viewport: Viewport = {
 };
 
 export default async function RootLayout({ children }: LayoutProps<"/">) {
-  // 測試網緞帶由後台「網站設定」控制；讀不到設定時不顯示
+  // Info: (20261210 - Luphia) 測試網緞帶由後台「網站設定」控制；讀不到設定時不顯示
   const { testnet } = await siteFlags().catch(() => ({ testnet: false }));
   return (
     <html lang="zh-Hant" className="h-full antialiased">
       <head>
         <script
-          // 必須在任何前端程式讀取 DEPLOYMENT 之前執行
+          // Info: (20261207 - Luphia) 必須在任何前端程式讀取 DEPLOYMENT 之前執行
           dangerouslySetInnerHTML={{ __html: `window.__CAFECA_DEPLOYMENT__=${JSON.stringify(deploymentSnapshot()).replace(/</g, "\\u003c")};` }}
         />
       </head>

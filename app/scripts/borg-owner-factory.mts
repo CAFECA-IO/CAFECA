@@ -1,4 +1,5 @@
 /**
+ * Info: (20261220 - Luphia)
  * 部署 Borg 主人合約工廠（ADR-15）：npm run borg:factory
  * 以 BORG_RELAYER_KEY 送出，連到 BORG_RPC_URL（預設 https://borg-rpc.caloud.tw），Borg 協定為 BORG_PROTOCOL（預設 0x…b046）。
  * 完成後在 /admin/borg 匯入地址。工廠沒有擁有者，任何人都只能部署「由某把 Passkey 控制」的主人合約。

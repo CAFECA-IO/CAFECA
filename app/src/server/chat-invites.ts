@@ -6,6 +6,7 @@ import { HttpError } from "./session";
 import { read, update, type ChatInvite, type Store } from "./store";
 
 /**
+ * Info: (20261211 - Luphia)
  * 聊天邀請與聯絡人（服務條款 2027-01 第五條第 4 項；開發計劃 C2）
  * - 其他用戶要和你聊天或通話，需先送出邀請並經你同意；拒絕時不通知對方（對方一直顯示等待中，直到 30 天到期）
  * - 同意後雙方成為「可以通話的對象」；聊天室在任一方第一次開啟時建立
@@ -23,7 +24,7 @@ export const INVITE = {
 const DAY = 86_400_000;
 const lc = (a: string) => a.toLowerCase();
 export const pairKey = (a: string, b: string) => [lc(a), lc(b)].sort().join("|");
-/** 智能代理的「對話」權限（第二期，2026-12-11 已公告）：預設開啟，AGENT_CHAT=0 可關閉 */
+/** Info: (20261211 - Luphia) 智能代理的「對話」權限（第二期，2026-12-11 已公告）：預設開啟，AGENT_CHAT=0 可關閉 */
 export const agentChatEnabled = () => process.env.AGENT_CHAT !== "0";
 
 function roomBetween(s: Store, a: string, b: string) {
@@ -42,7 +43,7 @@ function addContact(s: Store, a: string, b: string, source: "invite" | "room") {
   s.chatContacts[pairKey(a, b)] ??= { a: lc(a), b: lc(b), createdAt: Date.now(), source };
 }
 
-/** 到期與清理：等待中超過期限 → expired；已回應或到期 30 天後刪除 */
+/** Info: (20261211 - Luphia) 到期與清理：等待中超過期限 → expired；已回應或到期 30 天後刪除 */
 function tidy(s: Store, now = Date.now()) {
   for (const [id, x] of Object.entries(s.chatInvites ?? {})) {
     if (x.status === "pending" && x.expiresAt <= now) {
@@ -58,7 +59,7 @@ const cleanNote = (v: unknown) =>
     ? [...v.replace(/[\u0000-\u001f\u007f]/g, " ").replace(/\s+/g, " ").trim()].slice(0, INVITE.noteMax).join("") || undefined
     : undefined;
 
-/** 送出邀請。已經是聯絡人時回 contact；對方也邀請過我時直接成為聯絡人 */
+/** Info: (20261211 - Luphia) 送出邀請。已經是聯絡人時回 contact；對方也邀請過我時直接成為聯絡人 */
 export async function sendInvite(me: Address, peerInput: string, note?: unknown): Promise<{ status: "sent" | "contact" | "accepted"; peer: Address; invite?: string }> {
   if (!isAddress(peerInput)) throw new HttpError(400, "對方地址錯誤");
   const peer = getAddress(peerInput);
@@ -71,7 +72,7 @@ export async function sendInvite(me: Address, peerInput: string, note?: unknown)
     if (isContact(s, me, peer)) return { status: "contact" as const };
     s.chatInvites ??= {};
     const all = Object.values(s.chatInvites);
-    // 對方也邀請過我（我沒有封鎖對方時）：直接成為聯絡人
+    // Info: (20261211 - Luphia) 對方也邀請過我（我沒有封鎖對方時）：直接成為聯絡人
     const reverse = all.find((x) => x.kind === "user" && x.status === "pending" && lc(x.from) === lc(peer) && lc(x.to) === lc(me));
     if (reverse) {
       reverse.status = "accepted";
@@ -80,10 +81,10 @@ export async function sendInvite(me: Address, peerInput: string, note?: unknown)
       return { status: "accepted" as const, invite: reverse.id };
     }
     const mine = all.filter((x) => x.kind === "user" && lc(x.from) === lc(me));
-    // 被拒絕但還沒到期的邀請，對邀請者來說仍是「等待中」（不透露對方拒絕）
+    // Info: (20261211 - Luphia) 被拒絕但還沒到期的邀請，對邀請者來說仍是「等待中」（不透露對方拒絕）
     if (mine.some((x) => (x.status === "pending" || (x.status === "declined" && x.expiresAt > Date.now())) && lc(x.to) === lc(peer)))
       throw new HttpError(409, "已經送出邀請，等待對方回應");
-    // 冷卻期：被拒絕、取消或到期後 7 天內不能再邀請同一位（不透露是哪一種）
+    // Info: (20261211 - Luphia) 冷卻期：被拒絕、取消或到期後 7 天內不能再邀請同一位（不透露是哪一種）
     if (mine.some((x) => lc(x.to) === lc(peer) && x.status !== "pending" && x.status !== "accepted" && (x.respondedAt ?? 0) > Date.now() - INVITE.cooldownDays * DAY))
       throw new HttpError(429, `暫時無法再邀請這位用戶，請 ${INVITE.cooldownDays} 天後再試`);
     if (mine.filter((x) => x.createdAt > Date.now() - DAY).length >= INVITE.perDay) throw new HttpError(429, `每天最多送出 ${INVITE.perDay} 則邀請`);
@@ -97,7 +98,7 @@ export async function sendInvite(me: Address, peerInput: string, note?: unknown)
   return { ...r, peer };
 }
 
-/** 智能代理的邀請（AGENT_CHAT=1 時由 MCP 工具 invite_chat 呼叫；呼叫端已確認連結有效） */
+/** Info: (20261211 - Luphia) 智能代理的邀請（AGENT_CHAT=1 時由 MCP 工具 invite_chat 呼叫；呼叫端已確認連結有效） */
 export async function sendAgentInvite(agentId: string, account: string, reason: string) {
   if (!agentChatEnabled()) throw new HttpError(403, "「對話」權限尚未開放");
   const note = cleanNote(reason);
@@ -126,7 +127,7 @@ function agentInfo(s: Store, agentId: string) {
   return { id: a.id, name: a.name, company: e?.verified?.name ?? e?.displayName ?? "" };
 }
 
-/** 聊天頁的「邀請」與「可以通話的對象」 */
+/** Info: (20261211 - Luphia) 聊天頁的「邀請」與「可以通話的對象」 */
 export async function chatOverview(me: Address) {
   const s = await read();
   const now = Date.now();
@@ -137,12 +138,12 @@ export async function chatOverview(me: Address) {
     .filter((x) => live(x) && x.to === key && !x.muted && (x.kind === "user" || agentChatEnabled()))
     .sort((a, b) => b.createdAt - a.createdAt)
     .map((x) => ({ id: x.id, kind: x.kind, note: x.note ?? null, createdAt: x.createdAt, expiresAt: x.expiresAt, ...(x.kind === "user" ? { user: person(s, x.from) } : { agent: agentInfo(s, x.from) }) }));
-  // 我送出的：被拒絕的也顯示為等待中，直到到期（拒絕不通知邀請者）
+  // Info: (20261211 - Luphia) 我送出的：被拒絕的也顯示為等待中，直到到期（拒絕不通知邀請者）
   const outgoing = invites
     .filter((x) => (x.status === "pending" || x.status === "declined") && x.expiresAt > now && x.kind === "user" && x.from === key)
     .sort((a, b) => b.createdAt - a.createdAt)
     .map((x) => ({ id: x.id, user: person(s, x.to), note: x.note ?? null, createdAt: x.createdAt, expiresAt: x.expiresAt }));
-  // 聯絡人：邀請同意的＋既有聊天室的對方
+  // Info: (20261211 - Luphia) 聯絡人：邀請同意的＋既有聊天室的對方
   const peers = new Set<string>();
   for (const c of Object.values(s.chatContacts ?? {})) if (c.a === key || c.b === key) peers.add(c.a === key ? c.b : c.a);
   for (const r of Object.values(s.dropHereRooms ?? {})) {
@@ -168,7 +169,7 @@ export async function chatOverview(me: Address) {
   };
 }
 
-/** 同意、拒絕或封鎖。拒絕與封鎖都不通知對方 */
+/** Info: (20261211 - Luphia) 同意、拒絕或封鎖。拒絕與封鎖都不通知對方 */
 export async function respondInvite(me: Address, id: string, action: "accept" | "decline" | "block") {
   const key = lc(me);
   const x = await update((s) => {
@@ -188,7 +189,7 @@ export async function respondInvite(me: Address, id: string, action: "accept" | 
     if (action === "block" && inv.kind === "user") {
       s.chatBlocks ??= {};
       (s.chatBlocks[key] ??= {})[inv.from] = Date.now();
-      // 對方其他等待中的邀請也不再顯示
+      // Info: (20261211 - Luphia) 對方其他等待中的邀請也不再顯示
       for (const y of Object.values(s.chatInvites ?? {})) if (y.kind === "user" && y.from === inv.from && y.to === key && y.status === "pending") y.muted = true;
     }
     return { ...inv };
@@ -204,7 +205,7 @@ export async function respondInvite(me: Address, id: string, action: "accept" | 
 export async function cancelInvite(me: Address, id: string) {
   await update((s) => {
     const inv = s.chatInvites?.[id];
-    // 被拒絕的邀請也可以取消（邀請者看到的是等待中）
+    // Info: (20261211 - Luphia) 被拒絕的邀請也可以取消（邀請者看到的是等待中）
     if (!inv || inv.kind !== "user" || inv.from !== lc(me) || (inv.status !== "pending" && inv.status !== "declined")) throw new HttpError(404, "找不到這則邀請");
     inv.status = "cancelled";
     inv.respondedAt = Date.now();
@@ -222,21 +223,21 @@ export async function unblock(me: Address, peerInput: string) {
   return { ok: true };
 }
 
-/** 開聊天室前的檢查：雙方是聯絡人（或已有聊天室），而且我沒有封鎖對方 */
+/** Info: (20261211 - Luphia) 開聊天室前的檢查：雙方是聯絡人（或已有聊天室），而且我沒有封鎖對方 */
 export async function requireContact(me: Address, peer: Address) {
   const s = await read();
   if (s.chatBlocks?.[lc(me)]?.[lc(peer)]) throw new HttpError(409, "你已封鎖這位用戶，解除封鎖後才能聊天");
   if (!isContact(s, me, peer)) throw new HttpError(409, "請先送出邀請，對方同意後才能聊天");
 }
 
-/** 待回應的邀請數（「聊天」徽章） */
+/** Info: (20261211 - Luphia) 待回應的邀請數（「聊天」徽章） */
 export async function pendingInviteCount(me: Address) {
   const s = await read();
   const now = Date.now();
   return Object.values(s.chatInvites ?? {}).filter((x) => x.to === lc(me) && x.status === "pending" && x.expiresAt > now && !x.muted && (x.kind === "user" || agentChatEnabled())).length;
 }
 
-/** 帳號刪除：邀請、聯絡人與封鎖紀錄一併刪除 */
+/** Info: (20261211 - Luphia) 帳號刪除：邀請、聯絡人與封鎖紀錄一併刪除 */
 export function removeChatData(s: Store, account: string) {
   const key = lc(account);
   let n = 0;

@@ -1,4 +1,4 @@
-// 從 ../contracts/out 重新產生 ABI 與部署 bytecode（修改合約並 forge build 後執行）
+// Info: (20260927 - Luphia) 從 ../contracts/out 重新產生 ABI 與部署 bytecode（修改合約並 forge build 後執行）
 import { readFileSync, writeFileSync } from "fs";
 const OUT = new URL("../../contracts/out/", import.meta.url);
 const names = {
@@ -23,7 +23,7 @@ const names = {
   KeyringValidator2: "KeyringValidator2.sol/KeyringValidator2",
   Erc7739Hasher: "Erc7739Lib.sol/Erc7739Hasher",
 };
-const ts = ["// 由 contracts/out 自動產生，請勿手動編輯", ""];
+const ts = ["// Info: (20261220 - Luphia) 由 contracts/out 自動產生，請勿手動編輯", ""];
 for (const [k, v] of Object.entries(names)) {
   const d = JSON.parse(readFileSync(new URL(`${v}.json`, OUT), "utf8"));
   writeFileSync(new URL(`./artifacts/${k}.json`, import.meta.url), JSON.stringify({ abi: d.abi, bytecode: d.bytecode.object }));

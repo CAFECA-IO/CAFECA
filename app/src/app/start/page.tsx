@@ -15,7 +15,7 @@ import { Button, Notice, Panel, Spinner, errMsg, short, useToast } from "@/compo
 
 const noop = () => () => {};
 
-/** 從深連結（第三方登入、智能代理連結頁、授權頁、區塊鏈智能代理配對頁）過來時，完成後回到原畫面；只接受這些站內路徑 */
+/** Info: (20261211 - Luphia) 從深連結（第三方登入、智能代理連結頁、授權頁、區塊鏈智能代理配對頁）過來時，完成後回到原畫面；只接受這些站內路徑 */
 function dest() {
   const n = new URLSearchParams(window.location.search).get("next");
   return n && /^\/(dl\/|agent\/|oauth\/|borg\/pair$)/.test(n) && !n.startsWith("//") ? n : "/id";
@@ -28,9 +28,9 @@ export default function Onboarding() {
   const known = useSyncExternalStore(noop, () => knownIdentities().length > 0, () => false);
   const [busy, setBusy] = useState<"login" | "create" | null>(null);
   const [progress, setProgress] = useState<string[]>([]);
-  /** 這把 Passkey 在目前網路沒有身分（例如 Boltchain 時期建立的）：可沿用同一把私鑰建立身分 */
+  /** Info: (20261207 - Luphia) 這把 Passkey 在目前網路沒有身分（例如 Boltchain 時期建立的）：可沿用同一把私鑰建立身分 */
   const [orphan, setOrphan] = useState<PasskeyInfo | null>(null);
-  /** Boltchain 時期的原身分地址（同一把根金鑰在本鏈以舊工廠重建） */
+  /** Info: (20261207 - Luphia) Boltchain 時期的原身分地址（同一把根金鑰在本鏈以舊工廠重建） */
   const [legacy, setLegacy] = useState<{ address: Address; data: string[] } | null>(null);
 
   useEffect(() => {
@@ -39,7 +39,7 @@ export default function Onboarding() {
 
   const log = (s: string) => setProgress((p) => [...p, s]);
 
-  /** 此裝置已有 FIDO2 金鑰：直接用它登入 */
+  /** Info: (20260927 - Luphia) 此裝置已有 FIDO2 金鑰：直接用它登入 */
   const login = async () => {
     setBusy("login");
     try {
@@ -50,7 +50,7 @@ export default function Onboarding() {
         setLegacy(found.legacy);
         return;
       }
-      // 伺服器已以資料庫中的金鑰驗證並建立 session（不需要區塊鏈）
+      // Info: (20261207 - Luphia) 伺服器已以資料庫中的金鑰驗證並建立 session（不需要區塊鏈）
       saveWallet({ address: found.address, passkeys: [found.passkey], createdAt: Date.now() });
       await refreshSession();
       toast("已登入", "ok");
@@ -63,6 +63,7 @@ export default function Onboarding() {
   };
 
   /**
+   * Info: (20261208 - Luphia)
    * 建立身分（docs/identity-continuity-plan.md 第 1、4 階段）：
    * 1. 在資料庫登記身分（Passkey 簽章證明持有金鑰；不需要區塊鏈），立即可以登入使用；
    * 2. 錢包合約不在此時部署：第一次送出鏈上操作時由 submitOp 自動附上 initCode 部署。

@@ -16,7 +16,7 @@ let e!: typeof import("../lib/erc7739");
 let verify!: typeof import("./passkey-auth/account-signature").verifyAccountSignature;
 let update!: typeof import("./store").update;
 
-// 由 contracts/src/lib/Erc7739Lib.sol（Erc7739Hasher，chainId 31337）算出的值，確保鏈下與合約一致
+// Info: (20261211 - Luphia) 由 contracts/src/lib/Erc7739Lib.sol（Erc7739Hasher，chainId 31337）算出的值，確保鏈下與合約一致
 const ACCOUNT = "0x1111111111111111111111111111111111111111" as Address;
 test("PersonalSign 與合約一致", () => {
   assert.equal(e.personalSignHash(ACCOUNT, 31337, keccak256(stringToHex("hello"))), "0x2cd3d8c0e199085f705913539e173b2ff81ff41696d939b1ad93060f6c24c91b");
@@ -56,7 +56,7 @@ test("明確模式與不合規的 contentsDescription", () => {
   assert.equal(e.typedSignHash(ACCOUNT, 31337, zeroHash, app, contents, "Mail(Person to)Person(address w)Mail"), null);
 });
 
-// ── 伺服器驗證（verifyAccountSignature） ──
+// Info: (20261211 - Luphia) ── 伺服器驗證（verifyAccountSignature） ──
 
 const b64url = (b: Uint8Array) => Buffer.from(b).toString("base64url");
 const priv = p256.utils.randomPrivateKey();
@@ -114,7 +114,7 @@ for (const [name, account] of [["v3 身分", V3], ["已遷移的第一代身分"
   test(`${name}：ERC-7739 簽章通過，第一代格式與未重雜湊的簽章拒絕`, async () => {
     const ok = e.encode7739(K2, keyId, webauthn(e.personalSignHash(account, 28222, HASH)));
     assert.deepEqual(await verify(account, HASH, ok), { ok: true, keyId, source: "directory" });
-    // 綁定帳戶：同一把金鑰給另一個帳戶簽的不能用
+    // Info: (20261211 - Luphia) 綁定帳戶：同一把金鑰給另一個帳戶簽的不能用
     const other = account === V3 ? MIGRATED : V3;
     assert.equal((await verify(other, HASH, ok)).ok, false);
     assert.deepEqual(await verify(account, HASH, e.encode7739(K2, keyId, webauthn(HASH))), { ok: false, reason: "invalid" });

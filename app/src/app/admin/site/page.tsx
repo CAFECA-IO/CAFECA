@@ -8,7 +8,7 @@ import { Panel, Switch } from "@/components/ui";
 
 type Flags = { testnet: boolean; updatedAt: number | null; updatedBy: string | null };
 
-/** 網站設定（admin）：全站顯示設定。畫面文字不提測試網，是否標示由這裡的緞帶開關決定 */
+/** Info: (20261210 - Luphia) 網站設定（admin）：全站顯示設定。畫面文字不提測試網，是否標示由這裡的緞帶開關決定 */
 export default function SiteSettingsPage() {
   const [data, setData] = useState<Flags | null>(null);
   const [needLogin, setNeedLogin] = useState(false);
@@ -25,6 +25,7 @@ export default function SiteSettingsPage() {
     }
   }, [toast]);
   useEffect(() => {
+    // Deprecated: (20261220 - Luphia) remove eslint-disable
     // eslint-disable-next-line react-hooks/set-state-in-effect
     load();
   }, [load]);

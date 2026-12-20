@@ -10,6 +10,7 @@ import { settleOrders } from "@/server/cards";
 import { update } from "@/server/store";
 
 /**
+ * Info: (20261207 - Luphia)
  * 發卡方：確認 (1) 已完成 L2 KYC (2) 有一筆尚未綁定的申請，然後對卡片公鑰簽署 card attestation。
  * 掛失補發時帶 replacesKeyId：新卡綁定的同時汰換舊卡（舊卡無法再使用）。
  * 實體卡流程中，這一步還會驗證卡片晶片的 FIDO attestation 憑證鏈（測試網以模擬卡代替）；
@@ -18,7 +19,7 @@ import { update } from "@/server/store";
 export const POST = handle(async (req: Request) => {
   const me = await requireSession();
   const { qx, qy, rpIdHash, replacesKeyId } = (await req.json()) as { qx: Hex; qy: Hex; rpIdHash: Hex; replacesKeyId?: Hex };
-  // 以 v2 的有效等級為準：撤銷、暫停、簽章者失效的身分不能購買或綁定實體卡
+  // Info: (20260929 - Luphia) 以 v2 的有效等級為準：撤銷、暫停、簽章者失效的身分不能購買或綁定實體卡
   const level = await effectiveLevel(me);
   if (level < 2) throw new HttpError(403, "需先完成實名驗證才能取得實體卡");
   const replaces = replacesKeyId ?? zeroHash;

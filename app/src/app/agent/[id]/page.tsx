@@ -21,7 +21,7 @@ const DAYS: { v: number | null; label: string }[] = [
   { v: null, label: "不設期限" },
 ];
 
-/** AI Agent 連結頁：用戶從 Agent 的連結或 QR code 開啟，逐項勾選權限後連結 */
+/** Info: (20261209 - Luphia) AI Agent 連結頁：用戶從 Agent 的連結或 QR code 開啟，逐項勾選權限後連結 */
 export default function AgentConnectPage() {
   return (
     <AppShell title="連結智能代理" hideNav>
@@ -60,6 +60,7 @@ function ConnectBody() {
     }
   }, [id]);
   useEffect(() => {
+    // Deprecated: (20261220 - Luphia) remove eslint-disable
     // eslint-disable-next-line react-hooks/set-state-in-effect
     load();
   }, [load]);

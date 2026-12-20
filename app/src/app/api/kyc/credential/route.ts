@@ -4,6 +4,7 @@ import { availableClaims, issueCredential } from "@/server/kyc-credential";
 import { handle, HttpError, requireSession } from "@/server/session";
 
 /**
+ * Info: (20260929 - Luphia)
  * KYC Credential（規格 §16.3）— 只給錢包自己的頁面（登入同意畫面）呼叫。
  *
  * GET  → 使用者自己可提供的 claims 預覽（姓名、證件類型、國籍），讓同意畫面顯示「實際會給出去的內容」
@@ -32,7 +33,7 @@ function originOf(u: unknown): string | null {
   }
 }
 
-/** 要提供資料的帳戶：本人，或本人所屬的法人帳戶（以公司身分登入） */
+/** Info: (20260929 - Luphia) 要提供資料的帳戶：本人，或本人所屬的法人帳戶（以公司身分登入） */
 async function subjectOf(me: Address, account: unknown): Promise<Address> {
   if (account === undefined || account === null || account === "") return me;
   if (typeof account !== "string" || !isAddress(account)) throw new HttpError(400, "account 格式錯誤");

@@ -15,7 +15,7 @@ import { Notice, Spinner, cx, errMsg, short, useToast } from "@/components/ui";
 type Msg = { id: string; from: "owner" | "drone" | "system"; text: string; at: number; alert: boolean; delivered: boolean };
 type Data = { drone: string; status: string; lastSeenAt: number | null; messages: Msg[] };
 
-/** 與自己的 Borg drone 對話：訊息存在 CAFECA，drone 定期來取並回覆 */
+/** Info: (20261210 - Luphia) 與自己的 Borg drone 對話：訊息存在 CAFECA，drone 定期來取並回覆 */
 export default function DroneChatPage() {
   return (
     <AppShell title="區塊鏈智能代理對話" hideNav>
@@ -42,12 +42,13 @@ function Body() {
     }
   }, [drone]);
   useEffect(() => {
+    // Deprecated: (20261220 - Luphia) remove eslint-disable
     // eslint-disable-next-line react-hooks/set-state-in-effect
     load();
     const t = setInterval(() => document.visibilityState === "visible" && load(), 5000);
     return () => clearInterval(t);
   }, [load]);
-  // 第一次載入捲到最底；之後在底部附近時跟著新訊息捲動
+  // Info: (20261210 - Luphia) 第一次載入捲到最底；之後在底部附近時跟著新訊息捲動
   const count = data?.messages.length ?? 0;
   const first = useRef(true);
   useEffect(() => {
@@ -55,7 +56,7 @@ function Body() {
     if (first.current || nearEnd()) scrollToEnd(!first.current);
     first.current = false;
   }, [count]);
-  // 進來即已讀：更新「聊天」徽章
+  // Info: (20261210 - Luphia) 進來即已讀：更新「聊天」徽章
   const { refreshNotices } = useInbox();
   const loaded = !!data;
   useEffect(() => {
@@ -70,7 +71,7 @@ function Body() {
       await api(`/api/borg/drones/${drone}/messages`, { text: t });
       setText("");
       await load();
-      // 自己送出後一律捲到最底部
+      // Info: (20261210 - Luphia) 自己送出後一律捲到最底部
       scrollToEnd();
     } catch (e) {
       toast(errMsg(e), "danger");

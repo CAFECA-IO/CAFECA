@@ -9,6 +9,7 @@ import { keyringFor } from "./keyring-gen";
 import { HttpError } from "./session";
 
 /**
+ * Info: (20261014 - Luphia)
  * BOLT（原生幣）轉帳額度。
  *
  * 新版工廠（IdentityAccountFactory／EntityAccountFactory 帶 nativePerTx／nativeDaily）開戶時就設好平台預設
@@ -44,12 +45,12 @@ export async function nativeStatus(account: Address) {
     spent: l.spent.toString(),
     enabled: l.perTx > 0n || l.daily > 0n,
     defaults: { perTx: d.perTx.toString(), daily: d.daily.toString() },
-    // admin：伺服器代為設定（v2）；self：帳戶自己設定（v1，需要卡片或排程）
+    // Info: (20261004 - Luphia) admin：伺服器代為設定（v2）；self：帳戶自己設定（v1，需要卡片或排程）
     mode: admin ? ("admin" as const) : ("self" as const),
   };
 }
 
-/** v2：由 limitAdmin 為帳戶設定平台預設 BOLT 額度（只在目前為 0 時） */
+/** Info: (20261004 - Luphia) v2：由 limitAdmin 為帳戶設定平台預設 BOLT 額度（只在目前為 0 時） */
 export async function enableNativeDefaults(account: Address) {
   if (!(await limitAdmin())) throw new HttpError(409, "目前的合約版本需要由帳戶自己設定（實體卡確認或排程 72 小時）");
   const kr = await keyringFor(account);
@@ -63,7 +64,7 @@ export async function enableNativeDefaults(account: Address) {
   return rc.transactionHash;
 }
 
-/** bundler 例外：帳戶自己把 BOLT 額度從 0 設為平台預設值（v1）。其他額度變更一律拒絕 */
+/** Info: (20261004 - Luphia) bundler 例外：帳戶自己把 BOLT 額度從 0 設為平台預設值（v1）。其他額度變更一律拒絕 */
 export async function isNativeDefaultInit(account: Address, fn: string, args: readonly unknown[]): Promise<boolean> {
   let token: Address, perTx: bigint, daily: bigint;
   try {

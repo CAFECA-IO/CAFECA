@@ -1,4 +1,5 @@
 /**
+ * Info: (20261214 - Luphia)
  * 在目前的網路重建 Boltchain 時期的身分工廠（docs/identity-continuity-plan.md 第 7 節）
  *
  *   CAFECA_ENV=production npm run legacy:replay -- <舊部署者金鑰檔>
@@ -65,7 +66,7 @@ if (!legacyKey) throw new Error(`${keyFileArg} 沒有 LEGACY_DEPLOYER_PRIVATE_KE
 const legacy = privateKeyToAccount(legacyKey);
 if (getAddress(legacy.address) !== getAddress(legacyCfg.deployer)) throw new Error(`金鑰 ${legacy.address} 不是舊部署者 ${legacyCfg.deployer}`);
 
-// 部署錢包：本環境的金鑰檔；沒有餘額時改用 app/ 下其他有餘額的部署金鑰
+// Info: (20261207 - Luphia) 部署錢包：本環境的金鑰檔；沒有餘額時改用 app/ 下其他有餘額的部署金鑰
 const funderFile = [ENV_FILE, ...["", ".production", ".staging"].map((x) => path.join(ROOT, `.env.deploy${x}`))].find((f) => existsSync(f) && parseEnv(f).DEPLOYER_PRIVATE_KEY);
 if (!funderFile) throw new Error(`找不到部署錢包的金鑰檔（${path.relative(ROOT, ENV_FILE)}）`);
 const funder = privateKeyToAccount(parseEnv(funderFile).DEPLOYER_PRIVATE_KEY as Hex);
@@ -99,7 +100,7 @@ if (!implDone && nonce > legacyCfg.accountImpl.nonce) throw new Error(`舊部署
 if (implDone && factoryDone) {
   console.log("舊工廠與帳戶實作已在本鏈，略過部署");
 } else {
-  // 估算並轉入手續費：空交易（推進 nonce）＋兩筆部署
+  // Info: (20261207 - Luphia) 估算並轉入手續費：空交易（推進 nonce）＋兩筆部署
   const fees = await pub.estimateFeesPerGas();
   const accountData = encodeDeployData({ ...artifact("CafecaAccount"), args: [dep.entryPoint] } as never);
   const native = (k: string, d: string) => parseEther(process.env[k] ?? d);
@@ -107,7 +108,7 @@ if (implDone && factoryDone) {
     legacyCfg.accountImpl.address,
     dep.keyring,
     dep.recovery,
-    // 額度只以 BOLT 計價（與 deploy.ts 的 boltLimits 相同）：defaultToken＝address(0)，nativeDaily＝0
+    // Info: (20261214 - Luphia) 額度只以 BOLT 計價（與 deploy.ts 的 boltLimits 相同）：defaultToken＝address(0)，nativeDaily＝0
     zeroAddress,
     native("NATIVE_DEFAULT_PER_TX", "10"),
     native("NATIVE_DEFAULT_DAILY", "50"),
@@ -132,7 +133,7 @@ if (implDone && factoryDone) {
     while (nonce < n) {
       last = await legacyWallet.sendTransaction({ to: legacy.address, value: 0n, nonce, gas: 21_000n, ...fee });
       nonce++;
-      // 每 10 筆等一次確認，避免節點的交易池對單一帳戶的待處理數量有上限
+      // Info: (20261207 - Luphia) 每 10 筆等一次確認，避免節點的交易池對單一帳戶的待處理數量有上限
       if (nonce % 10 === 0) {
         await pub.waitForTransactionReceipt({ hash: last, timeout: 180_000 });
         process.stdout.write(`  nonce ${nonce}\n`);

@@ -3,6 +3,7 @@ import path from "path";
 import { handle, HttpError, requireSession } from "@/server/session";
 
 /**
+ * Info: (20261209 - Luphia)
  * GET /api/map/tile/<z>/<x>/<y>：聊天位置縮圖用的地圖圖磚（PNG）
  * 由伺服器代為取得並快取 7 天：對方的瀏覽器不直接連到地圖服務，地圖服務看不到是誰在看哪個位置。
  * 來源預設 OpenStreetMap（MAP_TILE_URL 可換成自架或商用圖磚，{z}/{x}/{y} 為佔位）；畫面上需標示來源。
@@ -26,7 +27,7 @@ export const GET = handle(async (_req: Request, { params }: { params: Promise<{ 
   const url = SOURCE().replace("{z}", String(z)).replace("{x}", String(x)).replace("{y}", String(y));
   const r = await fetch(url, { headers: { "user-agent": "CAFECA/1.0 (+https://cafeca.io; contact@cafeca.io)", accept: "image/png" }, signal: AbortSignal.timeout(8000) }).catch(() => null);
   if (!r?.ok) {
-    // 地圖服務暫時無法連線：有舊的快取就先用
+    // Info: (20261209 - Luphia) 地圖服務暫時無法連線：有舊的快取就先用
     if (st) return new Response(new Uint8Array(await fs.readFile(file)), { headers: HEADERS });
     throw new HttpError(502, "地圖暫時無法載入");
   }

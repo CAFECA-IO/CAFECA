@@ -1,4 +1,5 @@
 /**
+ * Info: (20260929 - Luphia)
  * eth_getLogs 分段查詢。
  * Boltchain RPC 每次 eth_getLogs 最多 10,000 個區塊（超過會回 "block range too large (max 10000)"），
  * 所以所有從 DEPLOYMENT.startBlock 起算的事件查詢都要切段。
@@ -22,7 +23,7 @@ function windows(from: bigint, to: bigint, newestFirst: boolean): [bigint, bigin
   return out;
 }
 
-/** 完整掃描 [from, to]（每段 ≤ 10,000 區塊，同時最多 4 段） */
+/** Info: (20260929 - Luphia) 完整掃描 [from, to]（每段 ≤ 10,000 區塊，同時最多 4 段） */
 export async function logsInRange<T>(fetch: (lo: bigint, hi: bigint) => Promise<T[]>, from: bigint, to: bigint): Promise<T[]> {
   const ws = windows(from, to, false);
   const out: T[] = [];
@@ -33,7 +34,7 @@ export async function logsInRange<T>(fetch: (lo: bigint, hi: bigint) => Promise<
   return out;
 }
 
-/** 由新到舊掃描，累積到至少 want 筆（或掃到 from）就停止；適合「最近 N 筆紀錄」 */
+/** Info: (20260929 - Luphia) 由新到舊掃描，累積到至少 want 筆（或掃到 from）就停止；適合「最近 N 筆紀錄」 */
 export async function recentLogs<T>(fetch: (lo: bigint, hi: bigint) => Promise<T[]>, from: bigint, to: bigint, want: number): Promise<T[]> {
   const ws = windows(from, to, true);
   const out: T[] = [];

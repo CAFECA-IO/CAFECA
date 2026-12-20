@@ -7,6 +7,7 @@ import { update } from "@/server/store";
 import { writeAudit } from "@/server/audit";
 
 /**
+ * Info: (20261207 - Luphia)
  * 裝置金鑰變更（資料庫為準，不需要區塊鏈；docs/identity-continuity-plan.md 第 3 階段）
  *   POST { action: "add" | "remove", keyId, expires, signature, key? }
  *   signature：身分現有裝置金鑰對 keyChangeMessage 的 EIP-191 簽章（encode1271 格式）。
@@ -41,7 +42,7 @@ export const POST = handle(async (req: Request) => {
   }
   if (b.action === "remove" && v.keyId.toLowerCase() === b.keyId.toLowerCase()) throw new HttpError(400, "請用另一個裝置移除這個裝置");
 
-  // 防止重放：同一份同意只能用一次
+  // Info: (20261207 - Luphia) 防止重放：同一份同意只能用一次
   await update((s) => {
     s.usedKeyChanges ??= {};
     for (const [h, exp] of Object.entries(s.usedKeyChanges)) if (exp < now) delete s.usedKeyChanges[h];

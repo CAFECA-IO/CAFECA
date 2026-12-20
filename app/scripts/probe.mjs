@@ -1,14 +1,17 @@
 #!/usr/bin/env node
-// 對外連線探測（計畫 R-10）：在 Caloud 預備環境的容器內執行，確認服務需要的外部端點都連得到。
-//   node scripts/probe.mjs            （容器內：docker exec／Caloud 主控台）
-//   npm run probe                      （本機）
-// 任何 HTTP 回應（含 4xx）都算「連得到」；逾時、DNS 失敗、連線被拒才算「被擋」。
-// 結束碼：必要端點全部連得到為 0，否則為 1。
+/**
+ * Info: (20261207 - Luphia)
+ * 對外連線探測（計畫 R-10）：在 Caloud 預備環境的容器內執行，確認服務需要的外部端點都連得到。
+ *   node scripts/probe.mjs            （容器內：docker exec／Caloud 主控台）
+ *   npm run probe                      （本機）
+ * 任何 HTTP 回應（含 4xx）都算「連得到」；逾時、DNS 失敗、連線被拒才算「被擋」。
+ * 結束碼：必要端點全部連得到為 0，否則為 1。
+ */
 
 const RPC = process.env.RPC_URL ?? "https://borg-rpc.caloud.tw";
 const CHAIN_ID = 28222;
 
-/** [名稱, 網址, 是否必要, 選項] */
+/** Info: (20261207 - Luphia) [名稱, 網址, 是否必要, 選項] */
 const TARGETS = [
   ["BorgChain RPC（eth_chainId）", RPC, true, { method: "POST", rpc: true }],
   ["BorgChain 瀏覽器", "https://borg-explorer.caloud.tw/", false],

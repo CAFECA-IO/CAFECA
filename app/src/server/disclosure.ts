@@ -19,6 +19,7 @@ import { read, update, type Disclosure, type RelyingParty, type Store } from "./
 import { SIGNATURE_ERROR, verifyAccountSignature } from "./passkey-auth";
 
 /**
+ * Info: (20260929 - Luphia)
  * 依賴方資料調閱（規格 §16.6 P2、issue #2 §4）
  *
  * 依賴方（例如交易所）平常只拿得到使用者同意提供的 claims；遇到洗錢防制調查、司法機關調閱等情況，
@@ -59,15 +60,15 @@ export const BASIS_LABEL: Record<LegalBasisType, string> = {
   aml: "洗錢防制（客戶審查、可疑交易調查）",
   consent: "當事人同意",
 };
-/** 需要證明對方是自己客戶的依據 */
+/** Info: (20260929 - Luphia) 需要證明對方是自己客戶的依據 */
 const NEEDS_RELATIONSHIP: LegalBasisType[] = ["aml", "consent"];
-/** 可以要求暫緩通知當事人的依據 */
+/** Info: (20260929 - Luphia) 可以要求暫緩通知當事人的依據 */
 const MAY_DEFER: LegalBasisType[] = ["court", "prosecutor", "police"];
 const releaseTtl = () => policy().disclosure.packageDays * 86400_000;
 
 const sha = (s: string) => createHash("sha256").update(s).digest("hex");
 
-// ───────────────────────── 依賴方與 API 金鑰 ─────────────────────────
+// Info: (20260929 - Luphia) ───────────────────────── 依賴方與 API 金鑰 ─────────────────────────
 
 export function originOf(u: string): string | null {
   try {
@@ -144,7 +145,7 @@ export async function setRpActive(by: string, id: string, active: boolean) {
   await writeAudit({ who: by, action: active ? "rp.enable" : "rp.disable", rp: id });
 }
 
-/** Authorization: Bearer cafeca_<id>_<secret> */
+/** Info: (20260929 - Luphia) Authorization: Bearer cafeca_<id>_<secret> */
 export async function requireRp(req: Request): Promise<RelyingParty> {
   const m = /^Bearer\s+(cafeca_(rp[0-9a-f]{12})_[A-Za-z0-9_-]{20,})$/.exec(req.headers.get("authorization") ?? "");
   if (!m) throw new HttpError(401, "缺少依賴方 API 金鑰");
@@ -156,7 +157,7 @@ export async function requireRp(req: Request): Promise<RelyingParty> {
   return r;
 }
 
-// ───────────────────────── 申請 ─────────────────────────
+// Info: (20260929 - Luphia) ───────────────────────── 申請 ─────────────────────────
 
 async function proveRelationship(rp: RelyingParty, account: Address, p: { signIn?: SignInResponse; pairwiseId?: string }): Promise<Disclosure["relationship"]> {
   if (p.signIn) {
@@ -178,7 +179,7 @@ async function proveRelationship(rp: RelyingParty, account: Address, p: { signIn
   }
   if (p.pairwiseId) {
     const rec = Object.entries((await read()).kyc).find(([k]) => k.toLowerCase() === account.toLowerCase())?.[1];
-    // 與 KYC Credential 相同的來源：帳戶的 idHash，或最近一次核准案件的證號 HMAC
+    // Info: (20260929 - Luphia) 與 KYC Credential 相同的來源：帳戶的 idHash，或最近一次核准案件的證號 HMAC
     const approved = (rec?.cases ?? []).filter((x) => x.status === "approved").sort((a, b) => (b.processedAt ?? b.createdAt) - (a.processedAt ?? a.createdAt))[0];
     const idHash = rec?.idHash ?? approved?.fields?.idNumberHash;
     let hit: string | undefined;
@@ -269,7 +270,7 @@ export function rpView(d: Disclosure) {
   };
 }
 
-// ───────────────────────── 當事人同意 ─────────────────────────
+// Info: (20260929 - Luphia) ───────────────────────── 當事人同意 ─────────────────────────
 
 export function consentMessage(d: Disclosure, rpName: string, decision: "approve" | "deny") {
   return [
@@ -293,7 +294,7 @@ export async function decideConsent(me: Address, id: string, decision: "approve"
   }
   const rp = s.relyingParties![d.rp];
   const msg = consentMessage(d, rp.name, decision);
-  // 鏈下驗證（計畫 I-1）：區塊鏈異常時仍可簽署同意
+  // Info: (20261207 - Luphia) 鏈下驗證（計畫 I-1）：區塊鏈異常時仍可簽署同意
   const sigCheck = await verifyAccountSignature(me, hashMessage(msg), signature);
   if (!sigCheck.ok) throw new HttpError(sigCheck.reason === "key-unavailable" ? 503 : 400, sigCheck.reason === "key-unavailable" ? SIGNATURE_ERROR[sigCheck.reason].message : "Passkey 簽章驗證失敗");
   await update((st) => {
@@ -306,7 +307,7 @@ export async function decideConsent(me: Address, id: string, decision: "approve"
   await writeAudit({ who: `user:${me}`, action: decision === "approve" ? "disclosure.consent" : "disclosure.consent.deny", disclosure: id });
 }
 
-/** 逾期未回覆的同意請求自動失效（排程與列表時執行） */
+/** Info: (20260930 - Luphia) 逾期未回覆的同意請求自動失效（排程與列表時執行） */
 export async function sweepDisclosures(now = Date.now()) {
   const expired: string[] = [];
   await update((st) => {
@@ -323,7 +324,7 @@ export async function sweepDisclosures(now = Date.now()) {
   return { expired: expired.length };
 }
 
-// ───────────────────────── 覆核與放行（雙人） ─────────────────────────
+// Info: (20260929 - Luphia) ───────────────────────── 覆核與放行（雙人） ─────────────────────────
 
 export async function approveDisclosure(who: string, id: string, fields: string[], note?: string) {
   const d = (await read()).disclosures?.[id];
@@ -369,9 +370,9 @@ export async function rejectDisclosure(who: string, id: string, reason: string) 
   await writeAudit({ who, action: "disclosure.reject", disclosure: id, reason });
 }
 
-// ───────────────────────── 資料包 ─────────────────────────
+// Info: (20260929 - Luphia) ───────────────────────── 資料包 ─────────────────────────
 
-/** 放行資料包的簽章者（DISCLOSURE_SIGNING_KEY 或 KMS，見 server/keys.ts） */
+/** Info: (20260930 - Luphia) 放行資料包的簽章者（DISCLOSURE_SIGNING_KEY 或 KMS，見 server/keys.ts） */
 async function signingKey() {
   const k = disclosureSigner();
   if (!k) return null;
@@ -380,14 +381,14 @@ async function signingKey() {
   return { k, jwk, kid: "cafeca-disclosure-" + sha(`${jwk.x}.${jwk.y}`).slice(0, 16) };
 }
 
-/** 公開驗章金鑰（/.well-known/cafeca-configuration 的 disclosure.jwks） */
+/** Info: (20260929 - Luphia) 公開驗章金鑰（/.well-known/cafeca-configuration 的 disclosure.jwks） */
 export async function disclosureJwks() {
   const s = await signingKey();
   if (!s) return null;
   return { keys: [{ ...s.jwk, kid: s.kid, alg: "ES256", use: "sig" }] };
 }
 
-/** Compact JWS（ES256）：簽章交給 P256Signer，私鑰不必離開 KMS */
+/** Info: (20260930 - Luphia) Compact JWS（ES256）：簽章交給 P256Signer，私鑰不必離開 KMS */
 async function signJws(payload: unknown) {
   const s = await signingKey();
   if (!s) throw new HttpError(503, "尚未設定 DISCLOSURE_SIGNING_KEY");
@@ -442,7 +443,7 @@ async function collect(s: Store, d: Disclosure, fields: DisclosureField[]) {
   return out;
 }
 
-/** 依賴方下載資料包：JWE(ECDH-ES, A256GCM) 包著 CAFECA 的 JWS(ES256) */
+/** Info: (20260929 - Luphia) 依賴方下載資料包：JWE(ECDH-ES, A256GCM) 包著 CAFECA 的 JWS(ES256) */
 export async function fetchPackage(rp: RelyingParty, id: string) {
   const s = await read();
   const d = s.disclosures?.[id];
@@ -475,7 +476,7 @@ export async function fetchPackage(rp: RelyingParty, id: string) {
   return { ...rpView(d), package: jwe };
 }
 
-// ───────────────────────── 當事人檢視 ─────────────────────────
+// Info: (20260929 - Luphia) ───────────────────────── 當事人檢視 ─────────────────────────
 
 export async function myDisclosures(me: Address) {
   await sweepDisclosures();
@@ -503,7 +504,7 @@ export async function myDisclosures(me: Address) {
     });
 }
 
-// ───────────────────────── 複核後台 ─────────────────────────
+// Info: (20260929 - Luphia) ───────────────────────── 複核後台 ─────────────────────────
 
 export async function adminDisclosures(status: string) {
   await sweepDisclosures();
@@ -520,7 +521,7 @@ export async function adminDisclosures(status: string) {
     }));
 }
 
-/** 複核人員檢視單一申請與將要提供的資料（證件影像只列雜湊，不在這裡顯示）；寫入稽核紀錄 */
+/** Info: (20260929 - Luphia) 複核人員檢視單一申請與將要提供的資料（證件影像只列雜湊，不在這裡顯示）；寫入稽核紀錄 */
 export async function adminDisclosureDetail(who: string, id: string) {
   const s = await read();
   const d = s.disclosures?.[id];

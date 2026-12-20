@@ -1,7 +1,7 @@
 import { inviteInfo, joinStaff, type PasskeyReg } from "@/server/kyc-review";
 import { handle, HttpError } from "@/server/session";
 
-/** 受邀人員加入：GET ?code= 查看邀請；POST { code, passkey } 登記 Passkey 並登入 */
+/** Info: (20260929 - Luphia) 受邀人員加入：GET ?code= 查看邀請；POST { code, passkey } 登記 Passkey 並登入 */
 export const GET = handle(async (req: Request) => {
   const code = new URL(req.url).searchParams.get("code");
   if (!code) throw new HttpError(400, "缺少邀請碼");

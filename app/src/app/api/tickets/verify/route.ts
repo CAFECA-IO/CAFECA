@@ -3,7 +3,7 @@ import { handle, HttpError } from "@/server/session";
 import { read } from "@/server/store";
 import { verifyTicket } from "@/server/tickets";
 
-/** 驗票：確認發行方簽章與持有人（驗票端不需登入） */
+/** Info: (20260927 - Luphia) 驗票：確認發行方簽章與持有人（驗票端不需登入） */
 export const GET = handle(async (req: Request) => {
   const q = new URL(req.url).searchParams;
   const id = q.get("t") ?? "";

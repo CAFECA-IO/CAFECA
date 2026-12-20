@@ -11,6 +11,7 @@ import { useWallet } from "./wallet-provider";
 type Pending = { ch: string; id: string; host: string; title: string };
 
 /**
+ * Info: (20260927 - Luphia)
  * 跨裝置簽章通道：錢包開啟時輪詢中繼信箱，有網站送來的請求就在畫面底部提示。
  * 標題是解密後網站提供的說明；點進去才看到錢包自行解析的實際內容。
  */
@@ -35,7 +36,7 @@ export function ChannelInbox() {
             const req = await open<ChannelRequest>(await channelKey(c), box, "req");
             out.push({ ch: c.id, id: box.id, host: new URL(c.domain).host, title: String(req.description?.title ?? "").slice(0, 60) });
           } catch {
-            /* 解不開：不是這個網站送的，略過 */
+            /* Info: (20260927 - Luphia) 解不開：不是這個網站送的，略過 */
           }
         }
       }

@@ -49,12 +49,12 @@ abstract contract Base is Test {
     address payable internal beneficiary = payable(makeAddr("bundler"));
     uint256 internal issuerPk = 0x1551E7;
     uint256 internal kycPk = 0x4C7C;
-    uint256 internal rootPk = 0x6007; // 平台根金鑰（離線）：授權備援金鑰
-    uint256 internal guardianPk = 0x6A4D; // 此帳戶的平台備援金鑰（HSM）
+    uint256 internal rootPk = 0x6007; // Info: (20260927 - Luphia) 平台根金鑰（離線）：授權備援金鑰
+    uint256 internal guardianPk = 0x6A4D; // Info: (20260927 - Luphia) 此帳戶的平台備援金鑰（HSM）
 
-    uint256 internal constant PHONE = 0xA11CE; // 手機 passkey（DAILY）
-    uint256 internal constant CARD = 0xCA4D; // CAFECA 卡（MASTER）
-    uint256 internal constant NEW_PHONE = 0xB0B; // 新手機
+    uint256 internal constant PHONE = 0xA11CE; // Info: (20260927 - Luphia) 手機 passkey（DAILY）
+    uint256 internal constant CARD = 0xCA4D; // Info: (20260927 - Luphia) CAFECA 卡（MASTER）
+    uint256 internal constant NEW_PHONE = 0xB0B; // Info: (20260927 - Luphia) 新手機
     uint256 internal constant ATTACKER = 0xBAD;
 
     bytes32 internal constant RP = sha256("cafeca.com.tw");
@@ -105,7 +105,7 @@ abstract contract Base is Test {
         vm.stopPrank();
     }
 
-    // ───────────────────────── 帳戶 ─────────────────────────
+    // Info: (20260927 - Luphia) ───────────────────────── 帳戶 ─────────────────────────
 
     function _deployAccount() internal returns (address acct) {
         (bytes32 qx, bytes32 qy) = _pub(PHONE);
@@ -148,7 +148,7 @@ abstract contract Base is Test {
         _handle(op);
     }
 
-    // ───────────────────────── UserOp ─────────────────────────
+    // Info: (20260927 - Luphia) ───────────────────────── UserOp ─────────────────────────
 
     function _exec(address target, uint256 value, bytes memory data) internal pure returns (bytes memory) {
         return abi.encodeCall(IERC7579Execution.execute, (ExecLib.modeSingle(), ExecLib.encodeSingle(target, value, data)));
@@ -185,7 +185,7 @@ abstract contract Base is Test {
         ep.handleOps(ops, beneficiary);
     }
 
-    // ───────────────────────── WebAuthn ─────────────────────────
+    // Info: (20260927 - Luphia) ───────────────────────── WebAuthn ─────────────────────────
 
     function _pub(uint256 pk) internal pure returns (bytes32 qx, bytes32 qy) {
         (uint256 x, uint256 y) = vm.publicKeyP256(pk);

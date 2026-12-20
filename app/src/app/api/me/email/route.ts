@@ -3,6 +3,7 @@ import { mailConfigured } from "@/server/mail";
 import { handle, HttpError, requireSession } from "@/server/session";
 
 /**
+ * Info: (20261208 - Luphia)
  * 聯絡 Email
  * GET → { email, verifiedAt, pending, configured }
  * POST { action: "send", email } → 寄出 6 位數驗證碼

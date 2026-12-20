@@ -16,6 +16,7 @@ import { useWallet } from "@/components/wallet-provider";
 import { Button, Notice, Panel } from "@/components/ui";
 
 /**
+ * Info: (20260927 - Luphia)
  * 深連結入口：https://<host>/dl/<action>?v=1&…（規範見 src/lib/deeplink.ts）
  * 只開啟並預填畫面，任何上鏈操作仍需使用者確認。
  */
@@ -29,6 +30,7 @@ export default function DeeplinkPage() {
     try {
       const l = parseDeeplink(window.location.href, window.location.origin);
       if (l.action === "pay") throw new Error("CAFECA 已不提供付款與轉帳功能");
+      // Deprecated: (20261220 - Luphia) remove eslint-disable
       // eslint-disable-next-line react-hooks/set-state-in-effect
       setLink(l);
     } catch (e) {
@@ -81,7 +83,7 @@ function PairPage({ link }: { link: PairLink }) {
   );
 }
 
-/** 第三方網站登入（規格 §15）：不經 AppShell，popup 視窗也能完整顯示 */
+/** Info: (20260927 - Luphia) 第三方網站登入（規格 §15）：不經 AppShell，popup 視窗也能完整顯示 */
 function AuthPage({ link, hasWallet }: { link: AuthLink; hasWallet: boolean }) {
   const next = typeof window !== "undefined" ? window.location.pathname + window.location.search : "";
   return (
@@ -108,7 +110,7 @@ function AuthPage({ link, hasWallet }: { link: AuthLink; hasWallet: boolean }) {
   );
 }
 
-/** 簽章通道請求（規格 §15.8） */
+/** Info: (20260927 - Luphia) 簽章通道請求（規格 §15.8） */
 function SignPage({ link, hasWallet }: { link: SignLink; hasWallet: boolean }) {
   return (
     <div className="mx-auto min-h-dvh max-w-md space-y-4 px-5 pb-10 pt-8">
@@ -136,7 +138,7 @@ function Standalone({ title, children }: { title: string; children: React.ReactN
   );
 }
 
-/** 驗票端：掃描持有人出示的票券 QR，向發行方確認簽章與持有人 */
+/** Info: (20260927 - Luphia) 驗票端：掃描持有人出示的票券 QR，向發行方確認簽章與持有人 */
 function TicketVerify({ link }: { link: TicketLink }) {
   const [r, setR] = useState<{ valid: boolean; ticket?: { title: string; subtitle: string; venue: string; startsAt: number; seat?: string } } | null>(null);
   useEffect(() => {

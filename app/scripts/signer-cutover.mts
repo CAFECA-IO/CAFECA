@@ -1,4 +1,5 @@
 /**
+ * Info: (20260930 - Luphia)
  * 切換正式 KYC 簽章者（規格 §16.6 P3-A5）
  *
  *   npm run cutover -- prepare            產生下一把簽章金鑰與 pairwise 金鑰（KEY_BACKEND=local 時寫入 .env.local 的 NEXT_*）
@@ -56,7 +57,7 @@ if (cmd === "prepare") {
   const nextBackend = process.env.KEY_BACKEND_NEXT ?? process.env.KEY_BACKEND ?? "local";
   const add: Record<string, string> = {};
   if (nextBackend === "pkcs11") {
-    // 在 HSM 內產生下一把簽章金鑰與 pairwise 金鑰（不可匯出）；資料包簽章金鑰沒有就一併建立
+    // Info: (20261004 - Luphia) 在 HSM 內產生下一把簽章金鑰與 pairwise 金鑰（不可匯出）；資料包簽章金鑰沒有就一併建立
     const { pkcs11Generate } = await import("../src/server/keys-pkcs11");
     const stamp = new Date().toISOString().slice(0, 16).replace(/[-:T]/g, "");
     const want: [string, "secp256k1" | "hmac" | "p256", string][] = [
@@ -114,7 +115,7 @@ const operator = operatorWallet().account!.address;
 const who = `cutover:${operator}`;
 console.log(`舊簽章者 ${oldAddr}\n新簽章者 ${newAddr}\n營運錢包 ${operator}`);
 
-// ───────────────────────── 帳戶分類 ─────────────────────────
+// Info: (20260930 - Luphia) ───────────────────────── 帳戶分類 ─────────────────────────
 const s = await read();
 type Item = { account: Address; kind: "person" | "entity"; why: string };
 const reattest: Item[] = [];
@@ -130,7 +131,7 @@ const candidates: { account: Address; kind: "person" | "entity" }[] = [
 for (const c of candidates) {
   const st = await identityState(c.account);
   if (!st || st.status !== IdentityStatus.ACTIVE || st.level < 2) continue;
-  if (st.signer.toLowerCase() === newAddr.toLowerCase()) continue; // 已重新簽發
+  if (st.signer.toLowerCase() === newAddr.toLowerCase()) continue; // Info: (20260930 - Luphia) 已重新簽發
   if (st.signer.toLowerCase() !== oldAddr.toLowerCase()) {
     reverify.push({ ...c, why: `簽章者 ${st.signer} 不是目前的簽章者` });
     continue;
@@ -153,7 +154,7 @@ console.log(`需要重新驗證（${reverify.length}）`);
 for (const i of reverify) console.log(`  ${i.account} ${i.kind} · ${i.why}`);
 if (cmd === "plan") process.exit(0);
 
-// ───────────────────────── 執行 ─────────────────────────
+// Info: (20260930 - Luphia) ───────────────────────── 執行 ─────────────────────────
 const rpcLocal = /\/\/(localhost|127\.0\.0\.1)[:/]/.test(process.env.RPC_URL ?? "");
 if (flags.includes("--skip-gate")) {
   if (!rpcLocal) throw new Error("--skip-gate 只允許本機 RPC 演練");
@@ -176,13 +177,13 @@ async function governed(address: Address, abi: readonly unknown[], functionName:
   await writeAudit({ who, action: "signer.cutover.tx", step: label, tx: rc.transactionHash });
 }
 
-// 2) 登記新簽章者
+// Info: (20260930 - Luphia) 2) 登記新簽章者
 if (Number(await publicClient.readContract({ address: reg, abi: identityRegistryAbi, functionName: "signerClass", args: [newAddr] })) !== 2)
   await governed(reg, identityRegistryAbi, "setSigner", [newAddr, 2], "v2 登記新簽章者（PRODUCTION）");
 if (!(await publicClient.readContract({ address: v1, abi: attestationRegistryAbi, functionName: "isKycSigner", args: [newAddr] })))
   await governed(v1, attestationRegistryAbi, "setKycSigner", [newAddr, true], "v1 登記新簽章者");
 
-// 3) 重新簽發
+// Info: (20260930 - Luphia) 3) 重新簽發
 for (const i of reattest) {
   const r = await publicClient.readContract({ address: reg, abi: identityRegistryAbi, functionName: "statusOf", args: [i.account] });
   const jurisdiction = hexToString(r[6]).replace(/\0/g, "") || "TW";
@@ -191,7 +192,7 @@ for (const i of reattest) {
   await writeAudit({ who, action: "signer.cutover.reattest", account: i.account, kind: i.kind, nonce: String(out.nonce), tx: out.v2Tx });
 }
 
-// 4) 需要重新驗證
+// Info: (20260930 - Luphia) 4) 需要重新驗證
 const now = Date.now();
 await update((st) => {
   for (const i of reverify) {
@@ -213,13 +214,13 @@ for (const i of reverify) {
 }
 console.log(`✓ 標記 ${reverify.length} 個帳戶需要重新驗證`);
 
-// 5) 移除舊簽章者
+// Info: (20260930 - Luphia) 5) 移除舊簽章者
 if (Number(await publicClient.readContract({ address: reg, abi: identityRegistryAbi, functionName: "signerClass", args: [oldAddr] })) !== 0)
   await governed(reg, identityRegistryAbi, "setSigner", [oldAddr, 0], "v2 移除舊簽章者");
 if (await publicClient.readContract({ address: v1, abi: attestationRegistryAbi, functionName: "isKycSigner", args: [oldAddr] }))
   await governed(v1, attestationRegistryAbi, "setKycSigner", [oldAddr, false], "v1 移除舊簽章者");
 
-// 6) 換金鑰
+// Info: (20260930 - Luphia) 6) 換金鑰
 const nextBackend = process.env.KEY_BACKEND_NEXT ?? process.env.KEY_BACKEND ?? "local";
 const fileVal = (k: string) => readFileSync(ENV_FILE, "utf8").match(new RegExp(`^${k}=(.*)$`, "m"))?.[1];
 const backup = `.env.cutover-${new Date().toISOString().replace(/[:.]/g, "-")}.local`;
@@ -232,7 +233,7 @@ if (nextBackend === "local") {
 } else if (nextBackend === "pkcs11") {
   const signer = fileVal("PKCS11_NEXT_KYC_SIGNER_LABEL"), pairwise = fileVal("PKCS11_NEXT_PAIRWISE_LABEL");
   if (!signer || !pairwise) throw new Error(".env.local 缺少 PKCS11_NEXT_KYC_SIGNER_LABEL／PKCS11_NEXT_PAIRWISE_LABEL");
-  // 金鑰全部改由 HSM 提供；.env.local 的明文金鑰移除（備份檔保留，確認後請安全刪除）
+  // Info: (20261004 - Luphia) 金鑰全部改由 HSM 提供；.env.local 的明文金鑰移除（備份檔保留，確認後請安全刪除）
   setEnvLines({
     KEY_BACKEND: "pkcs11",
     KEY_BACKEND_NEXT: null,

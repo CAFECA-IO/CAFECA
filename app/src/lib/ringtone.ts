@@ -1,10 +1,11 @@
 /**
+ * Info: (20261209 - Luphia)
  * 來電鈴聲「迴聲」（鯨歌概念）：先下沉再揚起的「嗚—喔」，接著三顆氣泡聲，加上海底回音。
  * 以 Web Audio 即時合成，不需要音檔；手機喇叭聽不到太低的音，主音落在約 230–415 Hz，另加一個柔和的高八度泛音。
  * 每次呼叫播放約 1.6 秒（回音尾巴再長一些），來電時每 2.5 秒呼叫一次。
  */
 
-/** 低通＋回音（延遲 0.21 秒、回授 0.38）：讓聲音像在水中 */
+/** Info: (20261209 - Luphia) 低通＋回音（延遲 0.21 秒、回授 0.38）：讓聲音像在水中 */
 function underwater(ctx: AudioContext): AudioNode {
   const out = ctx.createGain();
   out.gain.value = 0.9;
@@ -28,7 +29,7 @@ function underwater(ctx: AudioContext): AudioNode {
   return out;
 }
 
-/** 一段滑音：依序滑過 points（Hz），帶輕微顫音與高八度泛音 */
+/** Info: (20261209 - Luphia) 一段滑音：依序滑過 points（Hz），帶輕微顫音與高八度泛音 */
 function glide(ctx: AudioContext, dest: AudioNode, t: number, dur: number, points: number[], peak: number) {
   const osc = ctx.createOscillator();
   const overtone = ctx.createOscillator();
@@ -62,7 +63,7 @@ function glide(ctx: AudioContext, dest: AudioNode, t: number, dur: number, point
   }
 }
 
-/** 一顆氣泡：短促上揚的高音 */
+/** Info: (20261209 - Luphia) 一顆氣泡：短促上揚的高音 */
 function bubble(ctx: AudioContext, dest: AudioNode, t: number) {
   const o = ctx.createOscillator();
   const g = ctx.createGain();
@@ -77,7 +78,7 @@ function bubble(ctx: AudioContext, dest: AudioNode, t: number) {
   o.stop(t + 0.08);
 }
 
-/** 播放一次鈴聲 */
+/** Info: (20261209 - Luphia) 播放一次鈴聲 */
 export function playWhaleRing(ctx: AudioContext) {
   const dest = underwater(ctx);
   const t = ctx.currentTime + 0.05;

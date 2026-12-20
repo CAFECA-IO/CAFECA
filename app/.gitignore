@@ -1,6 +1,6 @@
-# See https://help.github.com/articles/ignoring-files/ for more about ignoring files.
+# Info: (20260927 - Luphia) See https://help.github.com/articles/ignoring-files/ for more about ignoring files.
 
-# dependencies
+# Info: (20260927 - Luphia) dependencies
 /node_modules
 /.pnp
 .pnp.*
@@ -10,46 +10,46 @@
 !.yarn/releases
 !.yarn/versions
 
-# testing
+# Info: (20260927 - Luphia) testing
 /coverage
 
-# next.js
+# Info: (20260927 - Luphia) next.js
 /.next/
 /out/
 
-# production
+# Info: (20260927 - Luphia) production
 /build
 
-# misc
+# Info: (20260927 - Luphia) misc
 .DS_Store
 *.pem
 
-# debug
+# Info: (20260927 - Luphia) debug
 npm-debug.log*
 yarn-debug.log*
 yarn-error.log*
 .pnpm-debug.log*
 
-# env files (can opt-in for committing if needed)
+# Info: (20260927 - Luphia) env files (can opt-in for committing if needed)
 .env*
 
-# vercel
+# Info: (20260927 - Luphia) vercel
 .vercel
 
-# typescript
+# Info: (20260927 - Luphia) typescript
 *.tsbuildinfo
 next-env.d.ts
 data/
 .env*.local
 
-# KYC 後台模型（npm run fetch-models 下載）
+# Info: (20260929 - Luphia) KYC 後台模型（npm run fetch-models 下載）
 /models/
 
-# 依賴方參考客戶端的私鑰（npm run rp -- keygen）
+# Info: (20260929 - Luphia) 依賴方參考客戶端的私鑰（npm run rp -- keygen）
 rp-key.json
 
-# 部署結果（合約地址）不進 git：每個環境各自部署，結果放在 deployments/<network>.<env>.json，
-# 正式與預備環境以 CAFECA_DEPLOYMENT 環境變數提供（見 src/lib/config.ts）
+# Info: (20261207 - Luphia) 部署結果（合約地址）不進 git：每個環境各自部署，結果放在 deployments/<network>.<env>.json，
+# Info: (20261220 - Luphia) 啟動時優先載入後台合約設定，其次為 CAFECA_DEPLOYMENT 或本機部署檔。
 /deployments/*.json
 !/deployments/networks.json
 !/deployments/legacy-identities.json

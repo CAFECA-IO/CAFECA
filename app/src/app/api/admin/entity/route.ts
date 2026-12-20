@@ -4,7 +4,7 @@ import { audit, requireReviewer } from "@/server/kyc-review";
 import { handle, HttpError } from "@/server/session";
 import { read, update } from "@/server/store";
 
-/** 法人驗證人工複核（代理人申請）：列表、核准、退件 */
+/** Info: (20260929 - Luphia) 法人驗證人工複核（代理人申請）：列表、核准、退件 */
 export const GET = handle(async (req: Request) => {
   const who = await requireReviewer("kyc");
   const status = new URL(req.url).searchParams.get("status") ?? "review";
@@ -24,7 +24,7 @@ export const POST = handle(async (req: Request) => {
   const note = (b.note ?? "").trim().slice(0, 300);
   if (b.decision === "rejected" && !note) throw new HttpError(400, "退件請填寫原因");
   const entity = getAddress(b.entity);
-  // 核准前重新查一次商工登記
+  // Info: (20260929 - Luphia) 核准前重新查一次商工登記
   const cur = (await read()).entities?.[entity.toLowerCase()];
   if (!cur?.application || cur.application.id !== b.id || cur.application.status !== "review") throw new HttpError(409, "案件狀態已改變，請重新整理");
   const fresh = b.decision === "approved" ? await gcisLookup(cur.application.ubn) : cur.application.gcis;

@@ -6,6 +6,7 @@ import { HttpError } from "./session";
 import { read, type AiAgent } from "./store";
 
 /**
+ * Info: (20261209 - Luphia)
  * CAFECA MCP 伺服器（Streamable HTTP，JSON 回應；不開 SSE）
  * 第一期工具：get_agent_profile、get_connect_link、list_connections、notify_user。
  * Agent 沒有任何搜尋用戶的工具：只看得到主動連結它的用戶（以 Agent 專屬的 user_id 識別）。
@@ -88,7 +89,7 @@ export const TOOLS: Tool[] = [
   },
 ];
 
-/** 第二期「對話」：AGENT_CHAT=1 時才列出（等條款公告生效） */
+/** Info: (20261211 - Luphia) 第二期「對話」：AGENT_CHAT=1 時才列出（等條款公告生效） */
 const INVITE_CHAT: Tool = {
   name: "invite_chat",
   title: "邀請對話",
@@ -138,7 +139,7 @@ const LIST_MESSAGES: Tool = {
   annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
 };
 
-/** 第二期「對話」（已公告；AGENT_CHAT=0 時不列出） */
+/** Info: (20261211 - Luphia) 第二期「對話」（已公告；AGENT_CHAT=0 時不列出） */
 export const toolsList = () => (agentChatEnabled() ? [...TOOLS, INVITE_CHAT, SEND_MESSAGE, LIST_MESSAGES] : TOOLS);
 
 type CallResult = { content: { type: string; [k: string]: unknown }[]; structuredContent?: Record<string, unknown>; isError?: boolean };

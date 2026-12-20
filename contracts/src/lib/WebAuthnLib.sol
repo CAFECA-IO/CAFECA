@@ -10,18 +10,18 @@ library WebAuthnLib {
     struct Sig {
         bytes authenticatorData;
         string clientDataJSON;
-        uint256 challengeIndex; // clientDataJSON 中 `"challenge":"` 的起始位置
-        uint256 typeIndex; // clientDataJSON 中 `"type":"webauthn.get"` 的起始位置
+        uint256 challengeIndex; // Info: (20260927 - Luphia) clientDataJSON 中 `"challenge":"` 的起始位置
+        uint256 typeIndex; // Info: (20260927 - Luphia) clientDataJSON 中 `"type":"webauthn.get"` 的起始位置
         bytes32 r;
         bytes32 s;
     }
 
-    bytes1 internal constant FLAG_UP = 0x01; // user present
-    bytes1 internal constant FLAG_UV = 0x04; // user verified（指紋、PIN）
-    bytes1 internal constant FLAG_BE = 0x08; // backup eligible（可同步）
-    bytes1 internal constant FLAG_BS = 0x10; // backup state（已同步）
-    bytes1 internal constant FLAG_AT = 0x40; // attested credential data
-    bytes1 internal constant FLAG_ED = 0x80; // extension data
+    bytes1 internal constant FLAG_UP = 0x01; // Info: (20260927 - Luphia) user present
+    bytes1 internal constant FLAG_UV = 0x04; // Info: (20260927 - Luphia) user verified（指紋、PIN）
+    bytes1 internal constant FLAG_BE = 0x08; // Info: (20260927 - Luphia) backup eligible（可同步）
+    bytes1 internal constant FLAG_BS = 0x10; // Info: (20260927 - Luphia) backup state（已同步）
+    bytes1 internal constant FLAG_AT = 0x40; // Info: (20260927 - Luphia) attested credential data
+    bytes1 internal constant FLAG_ED = 0x80; // Info: (20260927 - Luphia) extension data
 
     /// @dev 固定格式擴充：CBOR map(1) { "ctxd": bstr(32) }
     /// A1 | 64 63 74 78 64 ("ctxd") | 58 20 (bstr len 32)
@@ -49,7 +49,7 @@ library WebAuthnLib {
 
         bytes1 f = ad[32];
         if ((f & FLAG_UP) == 0 || (f & FLAG_UV) == 0) return false;
-        if ((f & FLAG_AT) != 0) return false; // 斷言不應帶 attested credential data
+        if ((f & FLAG_AT) != 0) return false; // Info: (20260927 - Luphia) 斷言不應帶 attested credential data
 
         bytes memory cd = bytes(sig.clientDataJSON);
         if (!_contains(cd, sig.typeIndex, TYPE_GET)) return false;
@@ -72,8 +72,8 @@ library WebAuthnLib {
         if ((ad[32] & FLAG_ED) == 0) return (false, bytes32(0));
         bytes32 word;
         assembly {
-            word := mload(add(ad, 69)) // 32 (length word) + 37
-            ctxd := mload(add(ad, 77)) // 32 + 45
+            word := mload(add(ad, 69)) // Info: (20260927 - Luphia) 32 (length word) + 37
+            ctxd := mload(add(ad, 77)) // Info: (20260927 - Luphia) 32 + 45
         }
         if (bytes8(word) != CTXD_PREFIX) return (false, bytes32(0));
         present = true;

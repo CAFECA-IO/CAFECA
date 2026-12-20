@@ -1,4 +1,5 @@
 /**
+ * Info: (20261207 - Luphia)
  * 腳本共用：
  * - 網路：CAFECA_NETWORK（預設 borgchain），定義在 deployments/networks.json。
  * - 環境：CAFECA_ENV＝development（預設）、staging、production。每個環境部署自己的合約、使用自己的金鑰。
@@ -16,7 +17,7 @@ export type Network = {
   rpc: string;
   explorer: string;
   native: { name: string; symbol: string; decimals: number };
-  /** CafecaCreate3Factory（各鏈相同地址；npm run deploy -- --create3-factory 後寫入） */
+  /** Info: (20261207 - Luphia) CafecaCreate3Factory（各鏈相同地址；npm run deploy -- --create3-factory 後寫入） */
   create3Factory?: string;
 };
 
@@ -40,7 +41,7 @@ if (!ENVIRONMENTS.includes(CAFECA_ENV)) throw new Error(`未知的 CAFECA_ENV：
 export const DEPLOYMENT_FILE = path.join(DIR, `${NETWORK.key}.${CAFECA_ENV}.json`);
 export const ENV_FILE = path.join(process.cwd(), process.env.CAFECA_ENV_FILE ?? (CAFECA_ENV === "development" ? ".env.local" : `.env.deploy.${CAFECA_ENV}`));
 
-/** 目前環境的部署檔（不存在時為 undefined） */
+/** Info: (20261207 - Luphia) 目前環境的部署檔（不存在時為 undefined） */
 export function deploymentFile(): string | undefined {
   return existsSync(DEPLOYMENT_FILE) ? DEPLOYMENT_FILE : undefined;
 }

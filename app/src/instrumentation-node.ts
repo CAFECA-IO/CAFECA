@@ -1,6 +1,6 @@
 import { launchGateProblems } from "./server/mode";
 
-/** 正式模式上線閘門（只在 Node.js runtime 執行，見 instrumentation.ts） */
+/** Info: (20260929 - Luphia) 正式模式上線閘門（只在 Node.js runtime 執行，見 instrumentation.ts） */
 export function checkLaunchGate() {
   if (process.env.CAFECA_MODE !== "production") return;
   const problems = launchGateProblems();

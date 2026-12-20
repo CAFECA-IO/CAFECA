@@ -17,7 +17,7 @@ type S = {
 };
 type Res = { me: string; roles: { key: string; label: string }[]; staff: S[] };
 
-/** 人員管理：邀請、角色、Passkey、停用（admin） */
+/** Info: (20260929 - Luphia) 人員管理：邀請、角色、Passkey、停用（admin） */
 export default function StaffPage() {
   const [data, setData] = useState<Res | null>(null);
   const [needLogin, setNeedLogin] = useState(false);
@@ -38,6 +38,7 @@ export default function StaffPage() {
     }
   }, [toast]);
   useEffect(() => {
+    // Deprecated: (20261220 - Luphia) remove eslint-disable
     // eslint-disable-next-line react-hooks/set-state-in-effect
     load();
   }, [load]);

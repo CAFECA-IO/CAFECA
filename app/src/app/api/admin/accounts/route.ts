@@ -3,6 +3,7 @@ import { requireStaff, whoOf } from "@/server/kyc-review";
 import { handle, HttpError } from "@/server/session";
 
 /**
+ * Info: (20261208 - Luphia)
  * 帳號管理（admin）
  * GET ?status=all|active|inactive|scheduled|deleted&q=<地址或代稱> → 列表
  * GET ?id=<地址> → 帳號詳情（裝置、實名案件、條款同意、聊天、刪除紀錄）
@@ -40,7 +41,7 @@ export const POST = handle(async (req: Request) => {
       return Response.json({ ok: true });
     }
     if (b.action === "delete") return Response.json(await deleteAccount(me, String(b.id ?? ""), String(b.confirm ?? "")));
-    // 本人申請終止（第九條第 1 項）或違規終止（第九條第 2 項）：不需寬限期，但須填寫原因
+    // Info: (20261208 - Luphia) 本人申請終止（第九條第 1 項）或違規終止（第九條第 2 項）：不需寬限期，但須填寫原因
     if (b.action === "terminate") {
       const basis = b.basis === "request" || b.basis === "violation" ? b.basis : null;
       if (!basis) throw new Error("請選擇終止依據");

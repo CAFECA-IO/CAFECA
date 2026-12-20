@@ -1,4 +1,5 @@
 /**
+ * Info: (20260929 - Luphia)
  * HiPKI 跨平台網頁元件（中華電信，工商憑證／自然人憑證共用）
  *
  * 使用者電腦上的元件在 http://localhost:61161 提供服務（Windows 隨 HiCOS 卡片管理工具安裝，macOS／Linux 另有安裝檔，
@@ -26,7 +27,7 @@ export class HipkiError extends Error {
   }
 }
 
-/** 常見錯誤碼（依範例；未列出的顯示原始碼） */
+/** Info: (20260929 - Luphia) 常見錯誤碼（依範例；未列出的顯示原始碼） */
 const MESSAGES: Record<number, string> = {
   0x76000001: "尚未插入讀卡機或工商憑證 IC 卡",
   0x76000031: "PIN 碼錯誤",
@@ -40,7 +41,7 @@ export function hipkiMessage(code: number | undefined, fallback?: string) {
   return MESSAGES[code] ?? `${fallback ?? "工商憑證元件回傳錯誤"}（0x${code.toString(16)}）`;
 }
 
-/** 偵測元件與卡片（元件沒有啟動時回傳 null） */
+/** Info: (20260929 - Luphia) 偵測元件與卡片（元件沒有啟動時回傳 null） */
 export async function hipkiCards(timeoutMs = 3000): Promise<HipkiCard[] | null> {
   try {
     const r = await fetch(`${HIPKI_URL}/pkcs11info?withcert=true`, { signal: AbortSignal.timeout(timeoutMs) });
@@ -65,6 +66,7 @@ function b64utf8(s: string) {
 }
 
 /**
+ * Info: (20260929 - Luphia)
  * 以工商憑證簽署 tbs（PKCS#7、SHA-256、附加內容）。
  * tbs 以 UTF-8 的 base64 傳給元件，避免中文編碼不一致。
  */
@@ -113,7 +115,7 @@ export function hipkiSign(p: { tbs: string; pin: string; timeoutMs?: number }): 
     window.addEventListener("message", onMessage);
     const timer = setTimeout(() => finish(() => reject(new HipkiError("工商憑證簽章逾時，請確認元件已啟動、卡片已插入"))), p.timeoutMs ?? 90_000);
     const watch = setInterval(() => {
-      // 元件送出結果後會自行關閉視窗：稍等一下，讓最後一則訊息先送達
+      // Info: (20260929 - Luphia) 元件送出結果後會自行關閉視窗：稍等一下，讓最後一則訊息先送達
       if (popup.closed) setTimeout(() => finish(() => reject(new HipkiError("簽章視窗已關閉"))), 1000);
     }, 500);
   });

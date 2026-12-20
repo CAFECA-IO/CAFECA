@@ -9,6 +9,7 @@ import { Button, Notice, Panel, errMsg, inputCls, useToast } from "./ui";
 type Status = { email: string | null; verifiedAt: number | null; pending: { email: string; expiresAt: number } | null; configured: boolean };
 
 /**
+ * Info: (20261208 - Luphia)
  * 聯絡 Email（選填）：重要通知（例如久未使用的帳號即將刪除、代稱被變更）寄到這裡。
  * 沒有登記的使用者無法收到事先通知（服務條款第八條）。
  */
@@ -29,6 +30,7 @@ export function EmailPanel() {
     }
   }, []);
   useEffect(() => {
+    // Deprecated: (20261220 - Luphia) remove eslint-disable
     // eslint-disable-next-line react-hooks/set-state-in-effect
     load();
   }, [load]);

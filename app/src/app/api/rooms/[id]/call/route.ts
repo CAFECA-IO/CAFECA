@@ -1,7 +1,7 @@
 import { handle, requireSession } from "@/server/session";
 import { membership, roomApi } from "@/server/drophere";
 
-/** POST：取得 LiveKit 入場憑證 { url, token, identity, maxParticipants }（標頭 x-chat-token） */
+/** Info: (20261208 - Luphia) POST：取得 LiveKit 入場憑證 { url, token, identity, maxParticipants }（標頭 x-chat-token） */
 export const POST = handle(async (req: Request, { params }: { params: Promise<{ id: string }> }) => {
   const me = await requireSession();
   const { id } = await params;

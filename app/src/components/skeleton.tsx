@@ -2,13 +2,14 @@ import type { ReactNode } from "react";
 import { cx } from "./ui";
 
 /**
+ * Info: (20261211 - Luphia)
  * 載入中的 skeleton（形狀與載入後的版面一致，避免畫面跳動）。
  * - 光澤動畫由左到右；使用者偏好減少動態時改為靜態（globals.css 的 .skeleton）
  * - 等待超過 150 毫秒才淡入，載入很快時不會閃一下（.skeleton-wrap）
  * - 外層 role="status"，讀屏念「載入中」
  */
 export function Skeleton({ className }: { className?: string }) {
-  // 沒有指定圓角時用 rounded-md（避免兩個 rounded-* 同時存在時以 CSS 順序決定）
+  // Info: (20261211 - Luphia) 沒有指定圓角時用 rounded-md（避免兩個 rounded-* 同時存在時以 CSS 順序決定）
   return <span aria-hidden className={cx("skeleton block", !/\brounded-/.test(className ?? "") && "rounded-md", className)} />;
 }
 
@@ -21,7 +22,7 @@ function Wrap({ label = "載入中", className, children }: { label?: string; cl
   );
 }
 
-/** 幾行文字；最後一行較短 */
+/** Info: (20261211 - Luphia) 幾行文字；最後一行較短 */
 export function SkeletonText({ lines = 2, className }: { lines?: number; className?: string }) {
   return (
     <span className={cx("block space-y-2", className)}>
@@ -32,7 +33,7 @@ export function SkeletonText({ lines = 2, className }: { lines?: number; classNa
   );
 }
 
-/** 清單：頭像＋兩行文字（聊天、邀請、聯絡人、智能代理、通知）。framed：外加 Panel 的外框 */
+/** Info: (20261211 - Luphia) 清單：頭像＋兩行文字（聊天、邀請、聯絡人、智能代理、通知）。framed：外加 Panel 的外框 */
 export function ListSkeleton({ rows = 4, avatar = true, framed = false, label, className }: { rows?: number; avatar?: boolean; framed?: boolean; label?: string; className?: string }) {
   return (
     <Wrap label={label} className={cx(framed && "rounded-2xl border border-line bg-surface px-4 py-1", className)}>
@@ -51,7 +52,7 @@ export function ListSkeleton({ rows = 4, avatar = true, framed = false, label, c
   );
 }
 
-/** 對話：左右交錯的訊息泡泡 */
+/** Info: (20261211 - Luphia) 對話：左右交錯的訊息泡泡 */
 export function ChatSkeleton({ rows = 6, label = "載入對話中", className }: { rows?: number; label?: string; className?: string }) {
   const widths = ["w-2/3", "w-1/2", "w-3/5", "w-2/5", "w-3/4", "w-1/3"];
   return (
@@ -65,7 +66,7 @@ export function ChatSkeleton({ rows = 6, label = "載入對話中", className }:
   );
 }
 
-/** 卡片：標題＋幾行內容（設定、實名驗證、身分證、票券） */
+/** Info: (20261211 - Luphia) 卡片：標題＋幾行內容（設定、實名驗證、身分證、票券） */
 export function CardSkeleton({ count = 2, lines = 3, label, className }: { count?: number; lines?: number; label?: string; className?: string }) {
   return (
     <Wrap label={label} className={cx("space-y-3", className)}>
@@ -79,7 +80,7 @@ export function CardSkeleton({ count = 2, lines = 3, label, className }: { count
   );
 }
 
-/** 表格與案件清單（管理後台） */
+/** Info: (20261211 - Luphia) 表格與案件清單（管理後台） */
 export function TableSkeleton({ rows = 6, cols = 4, label, className }: { rows?: number; cols?: number; label?: string; className?: string }) {
   return (
     <Wrap label={label} className={cx("overflow-hidden rounded-2xl border border-line bg-surface", className)}>
@@ -99,7 +100,7 @@ export function TableSkeleton({ rows = 6, cols = 4, label, className }: { rows?:
   );
 }
 
-/** 表單與設定頁：標籤＋輸入框 */
+/** Info: (20261211 - Luphia) 表單與設定頁：標籤＋輸入框 */
 export function FormSkeleton({ fields = 4, label, className }: { fields?: number; label?: string; className?: string }) {
   return (
     <Wrap label={label} className={cx("space-y-4 rounded-2xl border border-line bg-surface p-4", className)}>
@@ -114,7 +115,7 @@ export function FormSkeleton({ fields = 4, label, className }: { fields?: number
   );
 }
 
-/** 整頁（App 外框尚未就緒時）：標題列＋兩張卡片，與 AppShell 的版面一致 */
+/** Info: (20261211 - Luphia) 整頁（App 外框尚未就緒時）：標題列＋兩張卡片，與 AppShell 的版面一致 */
 export function PageSkeleton({ label = "載入中" }: { label?: string }) {
   return (
     <div className="min-h-dvh">

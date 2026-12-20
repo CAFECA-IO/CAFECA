@@ -2,6 +2,7 @@ import { cancelInvite, chatOverview, pendingInviteCount, respondInvite, sendInvi
 import { handle, HttpError, requireSession } from "@/server/session";
 
 /**
+ * Info: (20261211 - Luphia)
  * 聊天邀請與聯絡人（服務條款 2027-01 第五條第 4 項）
  * GET → { incoming, outgoing, contacts: { users, agents }, blocked }；?count=1 → { pending }（「聊天」徽章）
  * POST { action: "send", peer, note? } → { status: "sent" | "contact" | "accepted", peer }

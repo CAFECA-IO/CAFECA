@@ -54,6 +54,7 @@ function CardBody() {
   }, [w.address]);
 
   useEffect(() => {
+    // Deprecated: (20261220 - Luphia) remove eslint-disable
     // eslint-disable-next-line react-hooks/set-state-in-effect
     load();
   }, [load, chain.masterMode, chain.level]);
@@ -74,18 +75,18 @@ function CardBody() {
     }
   };
 
-  /** 申請：費用之後以 Apple Pay、Google Pay、LINE Pay 支付（尚未開放）；發卡方確認本人（L2 實名）後製卡寄送 */
+  /** Info: (20261207 - Luphia) 申請：費用之後以 Apple Pay、Google Pay、LINE Pay 支付（尚未開放）；發卡方確認本人（L2 實名）後製卡寄送 */
   const apply = () =>
     wrap("apply", async () => {
       await api("/api/card/order", {});
       toast("已送出申請，卡片製作中", "ok");
     });
 
-  /** 卡片送達：發卡方確認已 KYC＋有申請後簽署卡片證明，再由你送出綁定（補發時同時汰換舊卡） */
+  /** Info: (20261207 - Luphia) 卡片送達：發卡方確認已 KYC＋有申請後簽署卡片證明，再由你送出綁定（補發時同時汰換舊卡） */
   const issueAndBind = () =>
     wrap("card", async () => {
       const replacesKeyId = replacing ? boundCards[0] : undefined;
-      // 補發：此瀏覽器的模擬器換成一張新卡
+      // Info: (20260927 - Luphia) 補發：此瀏覽器的模擬器換成一張新卡
       const info = !replacing && card && !boundCards.includes(card.keyId) ? card : await createCard(holderName.toUpperCase());
       setCard(info);
       const att = await api<{ serialHash: Hex; replacesKeyId: Hex; issuerSig: Hex }>("/api/issuer/card", {

@@ -90,7 +90,7 @@ contract RecoveryValidator is IValidator {
         authority = IGuardianAuthorityRegistry(authority_);
     }
 
-    // ───────────────────────── 模組 ─────────────────────────
+    // Info: (20260927 - Luphia) ───────────────────────── 模組 ─────────────────────────
 
     function onInstall(bytes calldata) external {}
 
@@ -103,10 +103,10 @@ contract RecoveryValidator is IValidator {
     }
 
     function isValidSignatureWithSender(address, bytes32, bytes calldata) external pure returns (bytes4) {
-        return ERC1271_INVALID; // 備援金鑰不能用來做一般簽章（登入、Permit 等）
+        return ERC1271_INVALID; // Info: (20260927 - Luphia) 備援金鑰不能用來做一般簽章（登入、Permit 等）
     }
 
-    // ───────────────────────── 驗證 ─────────────────────────
+    // Info: (20260927 - Luphia) ───────────────────────── 驗證 ─────────────────────────
 
     /// @dev 只允許 execute(single) 呼叫本合約：
     ///      - initiateRecovery / guardianCancel：UserOp.signature = 備援金鑰對 userOpHash 的 ECDSA 簽章
@@ -145,7 +145,7 @@ contract RecoveryValidator is IValidator {
         return _packValidationData(false, 0, escalated ? 0 : st.cooldownUntil);
     }
 
-    // ───────────────────────── 備援金鑰的安裝與輪替 ─────────────────────────
+    // Info: (20260927 - Luphia) ───────────────────────── 備援金鑰的安裝與輪替 ─────────────────────────
 
     /// @notice KYC 通過後由使用者的裝置金鑰送出（msg.sender = 身分帳戶）。只能安裝一次，之後無法由帳戶更換或移除。
     /// @param authoritySig 平台根金鑰對 guardianDigest(account, guardian, nonce) 的簽章，證明這是平台託管的金鑰
@@ -179,7 +179,7 @@ contract RecoveryValidator is IValidator {
         if (err != ECDSA.RecoverError.NoError || !authority.isGuardianAuthority(signer)) revert InvalidAuthority();
     }
 
-    // ───────────────────────── 恢復 ─────────────────────────
+    // Info: (20260927 - Luphia) ───────────────────────── 恢復 ─────────────────────────
 
     /// @notice 備援金鑰發起恢復（msg.sender = 身分帳戶，經本 validator 驗證）
     /// @param escalated 爭議升級：僅在裝置金鑰取消過恢復後的 30 天內，且平台人工複核通過才會使用
@@ -232,7 +232,7 @@ contract RecoveryValidator is IValidator {
         emit RecoveryCancelled(msg.sender, true);
     }
 
-    // ───────────────────────── 查詢 ─────────────────────────
+    // Info: (20260927 - Luphia) ───────────────────────── 查詢 ─────────────────────────
 
     function isPending(address account) external view returns (bool) {
         return pending[account].active;

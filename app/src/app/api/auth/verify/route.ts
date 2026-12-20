@@ -6,7 +6,7 @@ import { createSession, handle, HttpError } from "@/server/session";
 import { loginHash } from "@/server/login";
 import { SIGNATURE_ERROR, verifyAccountSignature } from "@/server/passkey-auth";
 
-/** 登入驗證：以鏈下金鑰目錄驗 Passkey 簽章，區塊鏈異常時照常登入（計畫 I-1） */
+/** Info: (20261207 - Luphia) 登入驗證：以鏈下金鑰目錄驗 Passkey 簽章，區塊鏈異常時照常登入（計畫 I-1） */
 export const POST = handle(async (req: Request) => {
   const { signature } = (await req.json()) as { signature: Hex };
   const jar = await cookies();

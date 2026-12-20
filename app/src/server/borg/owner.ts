@@ -8,6 +8,7 @@ import { read, update, type BorgOwner, type Store } from "../store";
 import { borgConfigDetail, requireBorg } from "./config";
 
 /**
+ * Info: (20261210 - Luphia)
  * 主人合約（contracts/src/borg/CafecaBorgOwner.sol）：每位申請成為 drone 主人的會員一個。
  * 地址以 CREATE2 預先算出：salt＝HMAC(BORG_SECRET, identityId)，鏈上無法反推回 CAFECA 身分；
  * 合約支援工作階段金鑰，但 CAFECA 不連到 drone（drone 自己來取訊息），所以目前不設定。
@@ -35,7 +36,7 @@ export function predictOwner(factory: Address, protocol: Address, salt: Hex, qx:
   return getAddress(getContractAddress({ opcode: "CREATE2", from: factory, salt, bytecode }));
 }
 
-/** 會員的實名狀態：L2 且有證號雜湊（nullifier 的來源） */
+/** Info: (20261210 - Luphia) 會員的實名狀態：L2 且有證號雜湊（nullifier 的來源） */
 export function kycOf(s: Store, account: string) {
   const rec = Object.entries(s.kyc).find(([k]) => lower(k) === lower(account))?.[1];
   const idHash = rec?.idHash ?? rec?.cases?.filter((c) => c.status === "approved").at(-1)?.fields?.idNumberHash;
@@ -49,6 +50,7 @@ export async function ownerOf(account: string): Promise<BorgOwner | null> {
 export type RootKey = { keyId: Hex; qx: Hex; qy: Hex; rpIdHash: Hex };
 
 /**
+ * Info: (20261210 - Luphia)
  * 建立主人合約紀錄（還不部署）：需完成實名 L2；根 Passkey 由呼叫端提供，且已經以 WebAuthn 簽章證明持有
  * （見 relay.ts 的 enableOwner）。已有紀錄時原樣回傳（地址不變）。
  */
@@ -85,7 +87,7 @@ export async function prepareOwner(account: string, k: RootKey): Promise<BorgOwn
   return rec;
 }
 
-/** 公開給前端的主人合約資料 */
+/** Info: (20261210 - Luphia) 公開給前端的主人合約資料 */
 export function publicOwner(r: BorgOwner) {
   return {
     owner: r.owner,

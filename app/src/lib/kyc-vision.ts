@@ -1,18 +1,19 @@
 "use client";
 
 /**
+ * Info: (20260927 - Luphia)
  * KYC 裝置端影像處理（只負責引導與品質，所有判定都會在後台重新驗證）
  * - 證件：引導框四邊的邊緣強度、清晰度、反光
  * - 浮水印：原圖只存在記憶體，上傳前一定先疊浮水印
  * - 臉部：由 MediaPipe 臉部特徵點估計頭部轉向（與鏡像與否無關）
  */
 
-/** 身分證 ID-1 尺寸比例 85.6 × 54 mm */
+/** Info: (20260927 - Luphia) 身分證 ID-1 尺寸比例 85.6 × 54 mm */
 export const ID1_RATIO = 85.6 / 54;
 
 export type Rect = { x: number; y: number; w: number; h: number };
 
-/** 畫面上的引導框（以顯示容器座標）轉換成影片像素座標（video 以 object-cover 顯示） */
+/** Info: (20260927 - Luphia) 畫面上的引導框（以顯示容器座標）轉換成影片像素座標（video 以 object-cover 顯示） */
 export function displayToVideoRect(r: Rect, box: { w: number; h: number }, video: { w: number; h: number }): Rect {
   const scale = Math.max(box.w / video.w, box.h / video.h);
   const ox = (box.w - video.w * scale) / 2;
@@ -21,17 +22,18 @@ export function displayToVideoRect(r: Rect, box: { w: number; h: number }, video
 }
 
 export type DocQuality = {
-  sides: [number, number, number, number]; // 上、右、下、左 的邊緣分數（>1 代表明顯邊緣）
+  sides: [number, number, number, number]; // Info: (20260927 - Luphia) 上、右、下、左 的邊緣分數（>1 代表明顯邊緣）
   aligned: boolean;
   sharpness: number;
-  glare: number; // 過曝像素比例
+  glare: number; // Info: (20260927 - Luphia) 過曝像素比例
   ok: boolean;
   reason: string;
 };
 
-const AW = 320; // 分析用的縮圖寬度
+const AW = 320; // Info: (20260927 - Luphia) 分析用的縮圖寬度
 
 /**
+ * Info: (20260927 - Luphia)
  * 分析一格影像：證件是否對齊引導框
  * 作法：取引導框外加 12% 邊界的區域縮成 320px，計算 Sobel 梯度；
  * 在引導框四邊的窄帶中取「垂直於該邊」的梯度平均，相對於整體平均的倍數即為該邊分數。
@@ -57,7 +59,7 @@ export function analyzeDocFrame(video: HTMLVideoElement, guide: Rect, ctx: Canva
     const v = 0.299 * px[i * 4] + 0.587 * px[i * 4 + 1] + 0.114 * px[i * 4 + 2];
     g[i] = v;
   }
-  // 引導框在縮圖中的位置
+  // Info: (20260927 - Luphia) 引導框在縮圖中的位置
   const gx0 = Math.round((guide.x - sx) * k);
   const gy0 = Math.round((guide.y - sy) * k);
   const gx1 = Math.round((guide.x + guide.w - sx) * k);
@@ -96,7 +98,7 @@ export function analyzeDocFrame(video: HTMLVideoElement, guide: Rect, ctx: Canva
 
   const sideScore = (horizontal: boolean, pos: number, from: number, to: number) => {
     let best = 0;
-    // 容許證件邊緣落在框線附近的窄帶內：取帶內梯度最強的那一條線
+    // Info: (20260927 - Luphia) 容許證件邊緣落在框線附近的窄帶內：取帶內梯度最強的那一條線
     for (let o = -band; o <= band; o++) {
       let s = 0;
       let c = 0;
@@ -131,10 +133,10 @@ export function analyzeDocFrame(video: HTMLVideoElement, guide: Rect, ctx: Canva
   return { sides, aligned, sharpness, glare, ok: !reason, reason: reason || "很好，請保持不動" };
 }
 
-/** 在裝置端計算的翻拍相關特徵（以原圖計算，隨浮水印影像一起上傳） */
+/** Info: (20260927 - Luphia) 在裝置端計算的翻拍相關特徵（以原圖計算，隨浮水印影像一起上傳） */
 export type DocFeatures = { sharpness: number; glare: number; moire: number; width: number; height: number; capturedAt: number };
 
-/** 擷取引導框內的影像、計算特徵、疊上浮水印，回傳只含浮水印版的 JPEG */
+/** Info: (20260927 - Luphia) 擷取引導框內的影像、計算特徵、疊上浮水印，回傳只含浮水印版的 JPEG */
 export async function captureDoc(
   video: HTMLVideoElement,
   guide: Rect,
@@ -156,7 +158,7 @@ export async function captureDoc(
   drawWatermark(ctx, canvas.width, canvas.height, stamp);
 
   const blob = await new Promise<Blob>((res, rej) => canvas.toBlob((b) => (b ? res(b) : rej(new Error("無法產生影像"))), "image/jpeg", 0.9));
-  // 原圖只在這個 canvas 上，疊完浮水印後即不存在未加浮水印的版本
+  // Info: (20260927 - Luphia) 原圖只在這個 canvas 上，疊完浮水印後即不存在未加浮水印的版本
   return { blob, url: URL.createObjectURL(blob), features };
 }
 
@@ -176,7 +178,7 @@ function computeFeatures(ctx: CanvasRenderingContext2D, w: number, h: number): D
       lapQ += lap * lap;
       lapN++;
       if (c > 245) bright++;
-      // 翻拍螢幕常見的高頻週期紋路：相鄰像素交錯差 vs 較大尺度差
+      // Info: (20260927 - Luphia) 翻拍螢幕常見的高頻週期紋路：相鄰像素交錯差 vs 較大尺度差
       hf += Math.abs(lum(x + 1, y) - 2 * c + lum(x - 1, y));
       lf += Math.abs(lum(x + 2, y) - lum(x - 2, y)) + 1;
     }
@@ -185,7 +187,7 @@ function computeFeatures(ctx: CanvasRenderingContext2D, w: number, h: number): D
   return { sharpness: lapQ / lapN - m * m, glare: bright / lapN, moire: hf / lf, width: w, height: h, capturedAt: Date.now() };
 }
 
-/** 浮水印：滿版斜向「僅供 CAFECA 身分驗證使用」＋底部戳記（日期時間、session） */
+/** Info: (20260927 - Luphia) 浮水印：滿版斜向「僅供 CAFECA 身分驗證使用」＋底部戳記（日期時間、session） */
 export function drawWatermark(ctx: CanvasRenderingContext2D, w: number, h: number, stamp: { session: string; side: string }) {
   const text = "僅供 CAFECA 身分驗證使用";
   const fs = Math.round(h * 0.055);
@@ -221,11 +223,12 @@ export function drawWatermark(ctx: CanvasRenderingContext2D, w: number, h: numbe
   ctx.fillText(`${text} · ${stamp.side === "front" ? "正面" : "反面"} · ${when} · ${stamp.session.slice(0, 10).toUpperCase()}`, bh * 0.4, h - bh / 2);
 }
 
-// ───────────────────────── 臉部 ─────────────────────────
+// Info: (20260927 - Luphia) ───────────────────────── 臉部 ─────────────────────────
 
 export type Landmark = { x: number; y: number };
 
 /**
+ * Info: (20260927 - Luphia)
  * 頭部轉向（與鏡像無關，以原始相機影像的特徵點計算）
  * - yaw：鼻尖在左右臉頰之間的位置，偏離 0.5 的量（正值＝使用者往自己的左邊轉）
  * - pitch：鼻尖在額頭與下巴之間的位置（數值變小＝抬頭）

@@ -5,6 +5,7 @@ import { encode1271 } from "./userop";
 import { signWithPasskey, type PasskeyInfo } from "./webauthn";
 
 /**
+ * Info: (20261211 - Luphia)
  * 身分目前使用的 KeyringValidator（第一代，或 ERC-7739 的 keyring2）。
  * 由伺服器判斷（身分種類 v3、或鏈上已安裝 keyring2），每個身分快取在記憶體；遷移步驟完成後呼叫 forgetKeyring。
  */
@@ -36,6 +37,7 @@ export function forgetKeyring(account: Address) {
 export const isKeyring2 = (a: Address) => !!DEPLOYMENT.keyring2 && getAddress(a) === getAddress(DEPLOYMENT.keyring2);
 
 /**
+ * Info: (20261211 - Luphia)
  * 以 Passkey 產生 ERC-1271 簽章（登入挑戰、signMessage、signTypedData、同意書等）。
  * - 第一代：直接簽 hash
  * - keyring2：ERC-7739 重雜湊；給 typed 時走 TypedDataSign（巢狀 EIP-712），否則 PersonalSign
@@ -64,5 +66,5 @@ export async function sign1271(
   return { signature: encode7739(keyring, keyId, sig, parts ?? undefined), keyId };
 }
 
-/** 與 keyring 配對的 RecoveryValidator（第二代 keyring 用第二代 recovery） */
+/** Info: (20261211 - Luphia) 與 keyring 配對的 RecoveryValidator（第二代 keyring 用第二代 recovery） */
 export const recoveryFor = (keyring: Address): Address => (isKeyring2(keyring) && DEPLOYMENT.recovery2 ? DEPLOYMENT.recovery2 : DEPLOYMENT.recovery);

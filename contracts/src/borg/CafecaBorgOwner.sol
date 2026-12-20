@@ -91,7 +91,7 @@ contract CafecaBorgOwner {
         _;
     }
 
-    // ───────────────────────── 管理（只能經 execute 呼叫自己） ─────────────────────────
+    // Info: (20261210 - Luphia) ───────────────────────── 管理（只能經 execute 呼叫自己） ─────────────────────────
 
     function addPasskey(bytes32 qx, bytes32 qy, bytes32 rpIdHash) external onlySelf {
         _addPasskey(qx, qy, rpIdHash);
@@ -122,13 +122,13 @@ contract CafecaBorgOwner {
         emit PasskeyAdded(id, qx, qy, rpIdHash);
     }
 
-    // ───────────────────────── ERC-1271 ─────────────────────────
+    // Info: (20261210 - Luphia) ───────────────────────── ERC-1271 ─────────────────────────
 
     function isValidSignature(bytes32 hash, bytes calldata sig) external view returns (bytes4) {
         return _valid(hash, sig, true) ? MAGIC : bytes4(0xffffffff);
     }
 
-    // ───────────────────────── 執行（Passkey 簽章、任何人代送） ─────────────────────────
+    // Info: (20261210 - Luphia) ───────────────────────── 執行（Passkey 簽章、任何人代送） ─────────────────────────
 
     /// @notice Passkey 要簽的摘要
     function executeDigest(address target, uint256 value, bytes calldata data, uint256 n, uint64 deadline)
@@ -184,12 +184,12 @@ contract CafecaBorgOwner {
         bytes calldata args = data[4:];
         if (sel == IBorgProtocol.fund.selector) {
             _requireOwned(abi.decode(args, (address)));
-            return; // value 可以大於 0：撥給自己的 drone
+            return; // Info: (20261210 - Luphia) value 可以大於 0：撥給自己的 drone
         }
         if (value != 0) revert NotAllowed();
         if (sel == IBorgProtocol.transferFrom.selector) {
             (address drone, address to,) = abi.decode(args, (address, address, uint256));
-            if (to != address(this)) revert NotAllowed(); // 只能收回到這個合約
+            if (to != address(this)) revert NotAllowed(); // Info: (20261210 - Luphia) 只能收回到這個合約
             _requireOwned(drone);
             return;
         }
@@ -213,7 +213,7 @@ contract CafecaBorgOwner {
         if (owner != address(this)) revert NotOwnedDrone(drone);
     }
 
-    // ───────────────────────── 驗章 ─────────────────────────
+    // Info: (20261210 - Luphia) ───────────────────────── 驗章 ─────────────────────────
 
     function _valid(bytes32 hash, bytes calldata sig, bool sessionOk) internal view returns (bool) {
         if (sig.length < 64) return false;

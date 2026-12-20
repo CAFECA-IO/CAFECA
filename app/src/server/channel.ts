@@ -5,7 +5,7 @@ import { prepareUserOp, sendUserOp } from "./bundler";
 import { signerOf } from "./chain";
 import { HttpError } from "./session";
 
-/** 以通道操作者金鑰（AI 代理或發卡處理商）送出通道子帳戶的 UserOp */
+/** Info: (20260927 - Luphia) 以通道操作者金鑰（AI 代理或發卡處理商）送出通道子帳戶的 UserOp */
 export async function channelExec(channel: Address, callData: Hex, operatorKey: Hex) {
   const { userOp, userOpHash } = await prepareUserOp({
     sender: channel,

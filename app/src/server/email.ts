@@ -9,6 +9,7 @@ import { HttpError } from "./session";
 import { read, update } from "./store";
 
 /**
+ * Info: (20261208 - Luphia)
  * 聯絡 Email（選填）：以 6 位數驗證碼確認後保存，用於重要通知（例如久未使用的帳號即將刪除、代稱被管理者變更）。
  * - 驗證碼只存雜湊，10 分鐘有效，最多嘗試 5 次；每 60 秒最多寄一次、每小時最多 5 次
  * - 稽核紀錄只記遮罩後的 Email
@@ -42,7 +43,7 @@ export async function emailStatus(me: Address) {
   };
 }
 
-/** 已驗證的 Email（寄通知用） */
+/** Info: (20261208 - Luphia) 已驗證的 Email（寄通知用） */
 export async function verifiedEmailOf(account: string): Promise<string | null> {
   return (await read()).emails?.[account.toLowerCase()]?.email ?? null;
 }
@@ -68,7 +69,7 @@ export async function sendEmailCode(me: Address, raw: string) {
       text: `你的 CAFECA 驗證碼是：${code}\n\n請在 10 分鐘內於 CAFECA App 輸入，完成聯絡 Email 登記。\n如果不是你本人操作，請忽略這封信。`,
     });
   } catch (e) {
-    // 沒寄出去：撤回這組驗證碼（不計入寄送次數）
+    // Info: (20261208 - Luphia) 沒寄出去：撤回這組驗證碼（不計入寄送次數）
     await update((s) => {
       const p = s.emailCodes?.[k];
       if (p?.exp === now + CODE_TTL) delete s.emailCodes![k];
@@ -111,6 +112,7 @@ export async function removeEmail(me: Address) {
 }
 
 /**
+ * Info: (20261210 - Luphia)
  * CAFECA 的系統通知：放進小鈴鐺，並寄到已驗證的 Email（有登記時）。
  * 沒有登記或寄送失敗時回傳原因（不丟錯，不影響主流程）。
  * bell: false 只寄 Email（例如帳號刪除後的最後通知，帳號已經不在了）。

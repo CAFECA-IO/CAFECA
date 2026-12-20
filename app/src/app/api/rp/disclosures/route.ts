@@ -2,6 +2,7 @@ import { createDisclosure, fetchPackage, requireRp, rpDisclosures } from "@/serv
 import { handle } from "@/server/session";
 
 /**
+ * Info: (20260929 - Luphia)
  * 依賴方資料調閱 API（伺服器對伺服器，Authorization: Bearer cafeca_rp…）
  * POST { account, fields[], legalBasis{type, ref, text}, reason, caseRef?, deferNoticeUntil?, signIn? | pairwiseId? } → 建立申請
  * GET ?id= → 狀態；放行後附 package（JWE，7 天內可下載）

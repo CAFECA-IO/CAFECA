@@ -14,7 +14,7 @@ import { TermsGate } from "./terms-gate";
 import { PasskeyIcon, ScanIcon } from "./icons";
 import { Badge, Button, cx, Notice, errMsg, useToast } from "./ui";
 
-/** match：哪些路徑屬於這個分頁（設定分頁涵蓋實名、裝置、卡片、公司） */
+/** Info: (20261207 - Luphia) match：哪些路徑屬於這個分頁（設定分頁涵蓋實名、裝置、卡片、公司） */
 type Tab = { href: string; label: string; icon: string; match: string[] };
 const LEFT: Tab[] = [
   { href: "/id", label: "我", icon: "M3 5h18v14H3zM7 10a2 2 0 104 0 2 2 0 10-4 0M5.5 16c.6-1.6 1.9-2.5 3.5-2.5s2.9.9 3.5 2.5M14 9h5M14 12h5", match: ["/id"] },
@@ -26,7 +26,7 @@ const RIGHT: Tab[] = [
 ];
 const isActive = (t: Tab, path: string | null) => !!path && t.match.some((m) => path === m || path.startsWith(m + "/"));
 
-/** 登入後的 App 使用深紫夜色主題（html.app-dark），離開 App 內頁時移除 */
+/** Info: (20260927 - Luphia) 登入後的 App 使用深紫夜色主題（html.app-dark），離開 App 內頁時移除 */
 function useAppTheme() {
   useEffect(() => {
     document.documentElement.classList.add("app-dark");
@@ -44,9 +44,9 @@ export function AppShell({
   children: ReactNode;
   title: string;
   requireSession?: boolean;
-  /** 隱藏下方選單（例如進入聊天室時） */
+  /** Info: (20261210 - Luphia) 隱藏下方選單（例如進入聊天室時） */
   hideNav?: boolean;
-  /** 隱藏上方標題列（聊天室改以自己的置頂列取代；需解鎖時仍顯示） */
+  /** Info: (20261210 - Luphia) 隱藏上方標題列（聊天室改以自己的置頂列取代；需解鎖時仍顯示） */
   hideHeader?: boolean;
 }) {
   const { wallet, hydrated, session, chain, unlock, logout } = useWallet();
@@ -55,12 +55,12 @@ export function AppShell({
   const toast = useToast();
   const confirm = useConfirm();
   const { unread: roomUnread, agentUnread } = useInbox();
-  // 「聊天」徽章：一般用戶的未讀＋智能代理的未讀
+  // Info: (20261210 - Luphia) 「聊天」徽章：一般用戶的未讀＋智能代理的未讀
   const unread = roomUnread + agentUnread;
   useAppTheme();
 
   useEffect(() => {
-    // 智能代理連結頁、授權頁與區塊鏈智能代理配對頁：登入後回到原畫面（配對頁的 code 另存在 sessionStorage）
+    // Info: (20261211 - Luphia) 智能代理連結頁、授權頁與區塊鏈智能代理配對頁：登入後回到原畫面（配對頁的 code 另存在 sessionStorage）
     if (hydrated && !wallet) router.replace(path && /^\/(agent|oauth|borg\/pair)(\/|$)/.test(path) ? `/start?next=${encodeURIComponent(window.location.pathname + window.location.search)}` : "/start");
   }, [hydrated, wallet, router, path]);
 
@@ -150,7 +150,7 @@ export function AppShell({
 
       {!hideNav && (
       <nav className="fixed inset-x-0 bottom-0 z-40 mx-auto max-w-md">
-        {/* 與上方標題列相同的毛玻璃；上緣以漸層遮罩讓捲到選單後方的內容逐漸模糊 */}
+        {/* Info: (20261208 - Luphia) 與上方標題列相同的毛玻璃；上緣以漸層遮罩讓捲到選單後方的內容逐漸模糊 */}
         <div aria-hidden className="pointer-events-none absolute inset-x-0 bottom-full h-8 backdrop-blur-md [mask-image:linear-gradient(to_top,black,transparent)]" />
         <div className="relative grid grid-cols-5 items-end pb-[env(safe-area-inset-bottom)] backdrop-blur-md">
           {LEFT.map((t) => (

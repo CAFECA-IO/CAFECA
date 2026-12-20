@@ -25,6 +25,7 @@ const STATE: Record<Info["state"], { label: string; tone: "ok" | "warn" | "dange
 };
 
 /**
+ * Info: (20261208 - Luphia)
  * 代稱管理（admin）：查詢代稱或地址、變更或移除違反規範的代稱、平台保留與釋出。
  * 所有操作都要填寫原因、寫入稽核紀錄，並以 Email 通知當事人（有登記時）。
  */
@@ -46,9 +47,10 @@ export default function HandlesPage() {
       else toast.error(e);
     }
   }, [toast]);
-  // 由帳號詳情連過來：?q=<地址>
+  // Info: (20261208 - Luphia) 由帳號詳情連過來：?q=<地址>
   useEffect(() => {
     const init = new URLSearchParams(window.location.search).get("q") ?? "";
+    // Deprecated: (20261220 - Luphia) remove eslint-disable
     // eslint-disable-next-line react-hooks/set-state-in-effect
     setQ(init);
     load(init);
@@ -56,7 +58,7 @@ export default function HandlesPage() {
 
   if (needLogin) return <AdminLogin title="代稱管理" onDone={() => load(q)} />;
 
-  /** 每個操作都先開確認對話框填寫原因（寫入稽核紀錄並通知當事人） */
+  /** Info: (20261210 - Luphia) 每個操作都先開確認對話框填寫原因（寫入稽核紀錄並通知當事人） */
   const act = async (
     ask: { title: string; body: string; confirmLabel: string; danger?: boolean },
     body: Record<string, unknown>,

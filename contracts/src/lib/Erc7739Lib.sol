@@ -92,7 +92,7 @@ library Erc7739Lib {
         uint256 nameEnd;
         uint256 typeEnd;
         if (d[n - 1] == ")") {
-            // 隱含模式：contentsName＝第一個「(」之前
+            // Info: (20261211 - Luphia) 隱含模式：contentsName＝第一個「(」之前
             uint256 i;
             while (i < n && d[i] != "(") i++;
             if (i == n) return ("", "");
@@ -100,7 +100,7 @@ library Erc7739Lib {
             nameEnd = i;
             typeEnd = n;
         } else {
-            // 明確模式：contentsName＝最後一個「)」之後
+            // Info: (20261211 - Luphia) 明確模式：contentsName＝最後一個「)」之後
             uint256 i = n;
             while (i > 0 && d[i - 1] != ")") i--;
             if (i == 0) return ("", "");
@@ -119,7 +119,7 @@ library Erc7739Lib {
         for (uint256 j = 0; j < typeEnd; j++) t[j] = d[j];
         bytes memory nm = new bytes(nameEnd - nameStart);
         for (uint256 j = nameStart; j < nameEnd; j++) nm[j - nameStart] = d[j];
-        // 隱含模式下 contentsType 必須以 contentsName( 開頭（上面已保證）；明確模式要求 contentsType 也以它開頭
+        // Info: (20261211 - Luphia) 隱含模式下 contentsType 必須以 contentsName( 開頭（上面已保證）；明確模式要求 contentsType 也以它開頭
         if (d[n - 1] != ")") {
             if (t.length <= nm.length) return ("", "");
             for (uint256 j = 0; j < nm.length; j++) if (t[j] != nm[j]) return ("", "");

@@ -12,6 +12,7 @@ import { useWallet } from "@/components/wallet-provider";
 import { Button, Notice, Panel, errMsg, useToast } from "@/components/ui";
 
 /**
+ * Info: (20261211 - Luphia)
  * 區塊鏈智能代理配對頁（方式 B：掃 drone 上的 QR code；Borg 配對規格第 2 版 §5.1）
  * QR 網址：/borg/pair#p=<pair>&c=<code>。# 之後的內容不會送到伺服器；
  * 未登入時先存到這個分頁的 sessionStorage，登入後回到這頁再送出（不放進登入網址）。
@@ -27,15 +28,15 @@ function captureHash() {
     try {
       sessionStorage.setItem(KEY, JSON.stringify({ p, c }));
     } catch {
-      /* 無法暫存時，登入後需要重新掃描 */
+      /* Info: (20261211 - Luphia) 無法暫存時，登入後需要重新掃描 */
     }
-    // 不讓 code 留在網址列與瀏覽紀錄
+    // Info: (20261211 - Luphia) 不讓 code 留在網址列與瀏覽紀錄
     window.history.replaceState(null, "", window.location.pathname);
   }
 }
 
 export default function PairPage() {
-  // 在任何 effect（包括 AppShell 的登入轉址）之前保存 # 之後的配對資料
+  // Info: (20261211 - Luphia) 在任何 effect（包括 AppShell 的登入轉址）之前保存 # 之後的配對資料
   useState(() => {
     captureHash();
     return null;
@@ -78,6 +79,7 @@ function Body() {
     }
   }, []);
   useEffect(() => {
+    // Deprecated: (20261220 - Luphia) remove eslint-disable
     // eslint-disable-next-line react-hooks/set-state-in-effect
     load();
     const t = setInterval(() => setNow(Date.now()), 1000);

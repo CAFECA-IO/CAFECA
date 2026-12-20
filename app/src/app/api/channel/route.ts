@@ -1,6 +1,7 @@
 import { MAX_PENDING, type Box } from "@/lib/channel";
 
 /**
+ * Info: (20260927 - Luphia)
  * 簽章通道中繼信箱（規格 §15.8）：只轉存端對端加密後的 Box，讀不到內容。
  * 通道 id 為 128-bit 隨機值，只有網站與使用者的錢包知道。資料放在記憶體，10 分鐘後自動清除。
  *

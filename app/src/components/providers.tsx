@@ -14,7 +14,7 @@ export function Providers({ children }: { children: ReactNode }) {
       <WalletProvider>
         <CardProvider>
           <InboxProvider>
-            {/* 確認對話框（會員端與管理後台共用；不用 window.confirm） */}
+            {/* Info: (20261211 - Luphia) 確認對話框（會員端與管理後台共用；不用 window.confirm） */}
             <ConfirmProvider>
               {children}
               <ChannelInbox />

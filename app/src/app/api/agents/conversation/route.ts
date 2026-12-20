@@ -2,6 +2,7 @@ import { agentConversation, readAgentMessages, readNotices, userSendToAgent } fr
 import { handle, HttpError, requireSession } from "@/server/session";
 
 /**
+ * Info: (20261211 - Luphia)
  * 與一個智能代理的對話頁（第二期「對話」權限）
  * GET ?agent= → { agent, canReply, items }：通知與訊息依時間排列（讀取後標為已讀）
  * POST { agent, text } → 用戶回覆智能代理（需要「對話」權限）

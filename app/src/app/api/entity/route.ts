@@ -4,6 +4,7 @@ import { hasEntity, myEntities, registerEntity } from "@/server/entity";
 import { handle, HttpError, requireSession } from "@/server/session";
 
 /**
+ * Info: (20260929 - Luphia)
  * 法人帳戶（規格 §16.4）
  * GET  → 我所屬的法人帳戶與驗證狀態
  * POST { entity, displayName? } → 登記錢包剛建立的法人帳戶（鏈上確認呼叫者是成員）

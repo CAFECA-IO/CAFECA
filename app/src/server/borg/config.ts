@@ -4,6 +4,7 @@ import { HttpError } from "../session";
 import { read, type BorgSettings } from "../store";
 
 /**
+ * Info: (20261210 - Luphia)
  * Borg drone 的主人（ADR-15，docs/architecture.md 6.1）：設定與功能開關。
  *
  * 這是「鏈不承載身分」的唯一例外，所有鏈上操作都在 server/borg；登入、session、身分、實名模組不得引用這裡。
@@ -29,7 +30,7 @@ function pick<T>(env: T | undefined, admin: T | undefined, def: T): { value: T; 
   return { value: def, source: "default" };
 }
 
-/** 設定值與來源（後台顯示用） */
+/** Info: (20261210 - Luphia) 設定值與來源（後台顯示用） */
 export async function borgConfigDetail(settings?: BorgSettings) {
   const a = settings ?? (await read()).borgSettings ?? {};
   const enabledEnv = envStr("BORG_ENABLED");

@@ -2,6 +2,7 @@ import { MODEL_FILES, ort, session, warp, type Rgb } from "./runtime";
 import type { Face } from "./face";
 
 /**
+ * Info: (20260929 - Luphia)
  * MediaPipe 臉部 478 點（與裝置端 face_landmarker.task 同一份權重，轉成 ONNX）。
  * 頭部轉向的算法與裝置端 src/lib/kyc-vision.ts headPose 相同，避免判定不一致。
  */
@@ -11,7 +12,7 @@ async function runCrop(img: Rgb, cx: number, cy: number, size: number, roll: num
   const s = await session(MODEL_FILES.landmarks);
   const cos = Math.cos(roll), sin = Math.sin(roll);
   const k = size / 256;
-  // crop(u,v) → 原圖：以 (cx,cy) 為中心、旋轉 roll
+  // Info: (20260929 - Luphia) crop(u,v) → 原圖：以 (cx,cy) 為中心、旋轉 roll
   const m: [number, number, number, number, number, number] = [
     k * cos, -k * sin, cx - k * 128 * cos + k * 128 * sin,
     k * sin, k * cos, cy - k * 128 * sin - k * 128 * cos,
@@ -30,7 +31,7 @@ async function runCrop(img: Rgb, cx: number, cy: number, size: number, roll: num
   return { pts, presence: 1 / (1 + Math.exp(-logit)) };
 }
 
-/** 由 YuNet 的框開始，再以第一輪的點修正一次（MediaPipe 追蹤的做法） */
+/** Info: (20260929 - Luphia) 由 YuNet 的框開始，再以第一輪的點修正一次（MediaPipe 追蹤的做法） */
 export async function faceLandmarks(img: Rgb, face: Face) {
   const [x, y, w, h] = face.box;
   const [le, re] = face.kps;
@@ -45,7 +46,7 @@ export async function faceLandmarks(img: Rgb, face: Face) {
 
 const d = (a: Pt, b: Pt) => Math.hypot(a.x - b.x, a.y - b.y);
 
-/** 與裝置端相同的頭部轉向定義 */
+/** Info: (20260929 - Luphia) 與裝置端相同的頭部轉向定義 */
 export function headPose(lm: Pt[]) {
   const nose = lm[1], cheekA = lm[234], cheekB = lm[454], top = lm[10], chin = lm[152];
   const yaw = (nose.x - cheekA.x) / (cheekB.x - cheekA.x || 1e-6) - 0.5;
@@ -53,14 +54,14 @@ export function headPose(lm: Pt[]) {
   return { yaw, pitch };
 }
 
-/** 眼睛張開程度（上下眼瞼距離／眼寬，兩眼平均）；閉眼時明顯下降 */
+/** Info: (20260929 - Luphia) 眼睛張開程度（上下眼瞼距離／眼寬，兩眼平均）；閉眼時明顯下降 */
 export function eyeOpenness(lm: Pt[]) {
   const a = d(lm[159], lm[145]) / (d(lm[33], lm[133]) || 1e-6);
   const b = d(lm[386], lm[374]) / (d(lm[362], lm[263]) || 1e-6);
   return (a + b) / 2;
 }
 
-/** 嘴巴張開程度（內唇上下距離／臉高） */
+/** Info: (20260929 - Luphia) 嘴巴張開程度（內唇上下距離／臉高） */
 export function mouthOpenness(lm: Pt[]) {
   return d(lm[13], lm[14]) / (d(lm[10], lm[152]) || 1e-6);
 }

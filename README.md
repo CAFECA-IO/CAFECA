@@ -10,6 +10,8 @@
 
 快速開始請見各目錄的 README。從 GitHub 匯入 [Caloud 部署](docs/caloud.md) 時，使用儲存庫根目錄，對外服務選 `app`，連接埠填 `10002`。
 
+開發與送審請參考[註解與 PR 規範](CONTRIBUTING.md)。
+
 ## 功能
 
 | 功能 | 說明 | 文件 |
@@ -21,7 +23,7 @@
 | 智能代理 | 已驗證公司登記的 AI Agent，以 MCP（OAuth 2.1）在用戶同意後傳送通知；通知顯示在聊天的「智能代理」區 | `/agent-docs`、服務條款第六條之一 |
 | 區塊鏈智能代理 | CAFECA 擔任 Borg drone 的主人身分發行者：主人合約（ERC-1271）、配對（輸入主人地址或掃 QR）、對話與撥 nanite | [drone 收件匣與配對](docs/borg-drone-inbox.md)、ADR-15 |
 | 系統通知 | 小鈴鐺只放 CAFECA 的系統通知（帳號、代稱、實名驗證、區塊鏈智能代理的加入請求） | — |
-| 管理後台 | `/admin`：KYC、法人、資料調閱、帳號、代稱、智能代理、區塊鏈智能代理、網站設定（測試網緞帶）、稽核 | [後台設計規範](docs/admin-design.md) |
+| 管理後台 | `/admin`：KYC、法人、資料調閱、帳號、代稱、智能代理、區塊鏈智能代理、網站設定、BorgChain 合約地址、稽核 | [後台設計規範](docs/admin-design.md)、[合約地址設定與復原](docs/caloud.md#管理後台設定合約地址) |
 
 ## 開發狀態與待開發功能
 

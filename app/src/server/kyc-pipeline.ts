@@ -6,6 +6,7 @@ import { kycIdHash } from "./kyc";
 import { read, type KycCase } from "./store";
 
 /**
+ * Info: (20260929 - Luphia)
  * 後台 KYC 驗證流程（團隊自建，規格 §14.3、§14.6）。全部在本機推論，影像不離開伺服器。
  *
  *   ocr          PP-OCRv5 擷取姓名、出生年月日、性別、發證日期、統一編號（檢查碼）、住址
@@ -21,18 +22,19 @@ import { read, type KycCase } from "./store";
  *       其餘 → review（人工複核，/admin/kyc）。
  */
 
-/** 只供開發／E2E：略過模型、全部放行（正式環境不得開啟） */
+/** Info: (20260929 - Luphia) 只供開發／E2E：略過模型、全部放行（正式環境不得開啟） */
 export const PROTOTYPE_AUTO_APPROVE = process.env.KYC_PROTOTYPE_AUTO_APPROVE === "1";
 /**
+ * Info: (20260929 - Luphia)
  * 高信心案件自動通過。預設關閉：門檻還沒有以真實（經同意的）樣本校準前，所有案件都先轉人工複核，
  * 複核紀錄與分數會成為校準資料。校準完成後設 KYC_AUTO_APPROVE=1。
  */
 const AUTO_APPROVE = process.env.KYC_AUTO_APPROVE === "1";
-/** 自動通過的人臉相似度門檻（高於 SFace 的同一人門檻，留安全邊際） */
+/** Info: (20260929 - Luphia) 自動通過的人臉相似度門檻（高於 SFace 的同一人門檻，留安全邊際） */
 const AUTO_FACE = Number(process.env.KYC_AUTO_FACE ?? 0.45);
-/** 念數字只差一碼時，若其餘活體與人臉比對都通過即接受（KYC_SPEECH_PARTIAL_OK=0 可關閉） */
+/** Info: (20261020 - Luphia) 念數字只差一碼時，若其餘活體與人臉比對都通過即接受（KYC_SPEECH_PARTIAL_OK=0 可關閉） */
 const SPEECH_PARTIAL_OK = process.env.KYC_SPEECH_PARTIAL_OK !== "0";
-/** 低於此值視為明確不是同一人 */
+/** Info: (20260929 - Luphia) 低於此值視為明確不是同一人 */
 const REJECT_FACE = 0.15;
 
 export function caseDir(account: string, id: string) {
@@ -42,7 +44,7 @@ export function caseDir(account: string, id: string) {
 type OcrDump = { text: string; score: number; box: number[] }[];
 type CaseFile = KycCase & { code?: string; challengeActions?: string[]; embeddings?: { id?: number[]; video?: number[] }; ocr?: { front: OcrDump; back: OcrDump; zoom?: OcrDump } };
 
-/** 複核後台讀取 OCR 診斷資料 */
+/** Info: (20261020 - Luphia) 複核後台讀取 OCR 診斷資料 */
 export async function readOcr(account: string, id: string) {
   return (await readCaseFile(account, id)).ocr ?? null;
 }
@@ -72,7 +74,7 @@ export async function runPipeline(c: KycCase, account: string): Promise<KycCase>
     return { ...c, checks, status: "approved", decidedBy: "prototype", processedAt: Date.now() };
   }
 
-  // 模型與原生模組（onnxruntime-node、sharp）只在真正要驗證時才載入
+  // Info: (20260929 - Luphia) 模型與原生模組（onnxruntime-node、sharp）只在真正要驗證時才載入
   const [{ consistency, findTwIds, maskOcr, parseBack, parseFront }, { cosine, detectFaces, embedFace, largest, SFACE_SAME }, { checkLiveness }, { ffmpegAvailable }, { readText }, { decodeImage, missingModels, warp }] =
     await Promise.all([import("./kyc-ml/fields"), import("./kyc-ml/face"), import("./kyc-ml/liveness"), import("./kyc-ml/media"), import("./kyc-ml/ocr"), import("./kyc-ml/runtime")]);
 
@@ -85,7 +87,7 @@ export async function runPipeline(c: KycCase, account: string): Promise<KycCase>
   const dir = caseDir(account, c.id);
   const meta = await readCaseFile(account, c.id);
 
-  // 1. 證件 OCR
+  // Info: (20260929 - Luphia) 1. 證件 OCR
   const frontImg = await decodeImage(await fs.readFile(path.join(dir, c.files.front)));
   const backImg = await decodeImage(await fs.readFile(path.join(dir, c.files.back)));
   const frontLines = await readText(frontImg);
@@ -93,7 +95,7 @@ export async function runPipeline(c: KycCase, account: string): Promise<KycCase>
   const f: IdFields = { ...parseFront(frontLines), ...parseBack(backLines) };
   let zoomLines: typeof frontLines = [];
   if (!f.idNumber) {
-    // 統一編號在正面右下角，常被反光或浮水印干擾：裁出右下區域放大兩倍再讀一次
+    // Info: (20261020 - Luphia) 統一編號在正面右下角，常被反光或浮水印干擾：裁出右下區域放大兩倍再讀一次
     const x0 = Math.round(frontImg.width * 0.5), y0 = Math.round(frontImg.height * 0.55);
     const w = frontImg.width - x0, h = frontImg.height - y0;
     zoomLines = await readText(warp(frontImg, w * 2, h * 2, [0.5, 0, x0, 0, 0.5, y0]));
@@ -103,19 +105,19 @@ export async function runPipeline(c: KycCase, account: string): Promise<KycCase>
       f.docType = /[12]/.test(found[0][1]) ? "national_id" : "resident_permit";
     }
   }
-  // 診斷用：OCR 原始文字（統一編號與長數字已遮罩）存進案件檔，保存期限到期時一併清除
+  // Info: (20261020 - Luphia) 診斷用：OCR 原始文字（統一編號與長數字已遮罩）存進案件檔，保存期限到期時一併清除
   await writeOcr(account, c.id, { front: maskOcr(frontLines), back: maskOcr(backLines), zoom: zoomLines.length ? maskOcr(zoomLines) : undefined });
   const cons = consistency(f);
   checks.ocr = { ok: !!(f.idNumber && f.name && f.birthday), detail: f.idNumber ? `擷取到姓名、出生日期與統一編號（${f.idNumber.slice(0, 1)}*******${f.idNumber.slice(-2)}）` : "無法擷取統一編號" };
   checks.fields = { ok: cons.ok, detail: cons.ok ? "檢查碼、性別與日期合理" : cons.issues.join("；") };
   checks.backSide = { ok: !!(f.address || f.birthplace), detail: f.address || f.birthplace ? "反面欄位可辨識" : "反面欄位無法辨識（可能不是身分證反面）" };
 
-  // 2. 證件人像
+  // Info: (20260929 - Luphia) 2. 證件人像
   const idFace = largest(await detectFaces(frontImg, 0.6));
   checks.idFace = { ok: !!idFace, detail: idFace ? "證件正面找到人像" : "證件正面找不到人像" };
   const idEmb = idFace ? await embedFace(frontImg, idFace) : null;
 
-  // 3. 活體重檢＋語音
+  // Info: (20260929 - Luphia) 3. 活體重檢＋語音
   const live = await checkLiveness(path.join(dir, c.files.face), c.actions, meta.challengeActions ?? c.actions.map((a) => a.action), meta.code ?? "");
   const okActions = live.actions.filter((a) => a.ok).length;
   checks.liveness = {
@@ -125,14 +127,14 @@ export async function runPipeline(c: KycCase, account: string): Promise<KycCase>
   checks.singleFace = { ok: live.multiFaceRatio < 0.1, detail: live.multiFaceRatio < 0.1 ? "影片中只有一張臉" : `${Math.round(live.multiFaceRatio * 100)}% 的影格出現多張臉` };
   const speechPartial = live.speech?.match === "partial";
 
-  // 4. 人臉比對
+  // Info: (20260929 - Luphia) 4. 人臉比對
   const videoEmb = live.best ? await embedFace(live.best.img, live.best.face) : null;
   const sim = idEmb && videoEmb ? cosine(idEmb, videoEmb) : null;
   checks.faceMatch = {
     ok: sim !== null && sim >= AUTO_FACE,
     detail: sim === null ? "無法比對（證件或影片找不到臉）" : sim >= AUTO_FACE ? "影片與證件照為同一人" : sim >= SFACE_SAME ? "相似度偏低，需人工確認" : "影片與證件照不像同一人",
   };
-  // 念數字：語音模型會聽錯個別數字。4 碼中錯 1 碼時，其餘活體動作全部確認、單一人臉且人臉比對通過，才視為通過
+  // Info: (20261020 - Luphia) 念數字：語音模型會聽錯個別數字。4 碼中錯 1 碼時，其餘活體動作全部確認、單一人臉且人臉比對通過，才視為通過
   const partialOk = SPEECH_PARTIAL_OK && speechPartial && checks.liveness.ok && checks.singleFace.ok && checks.faceMatch.ok;
   checks.speech = {
     ok: live.speech?.match === "exact" || partialOk,
@@ -145,14 +147,14 @@ export async function runPipeline(c: KycCase, account: string): Promise<KycCase>
           : "聽不到或數字不符",
   };
 
-  // 5. 同一證號是否已屬於其他身分
+  // Info: (20260929 - Luphia) 5. 同一證號是否已屬於其他身分
   const idHash = f.idNumber ? kycIdHash(f.idNumber) : undefined;
   const others = idHash
     ? Object.entries((await read()).kyc).filter(([a, r]) => a.toLowerCase() !== account.toLowerCase() && r.idHash === idHash && r.level >= 2).map(([a]) => a)
     : [];
   checks.duplicate = { ok: others.length === 0, detail: others.length ? `此統一編號已綁定其他 CAFECA 身分（${others.length} 個）` : "統一編號未綁定其他身分" };
 
-  // 6. 翻拍特徵（僅記錄）
+  // Info: (20260929 - Luphia) 6. 翻拍特徵（僅記錄）
   const df = (c.docFeatures ?? {}) as { front?: { glare?: number; moire?: number; sharpness?: number } };
   scores.glare = df.front?.glare ?? null;
   scores.moire = df.front?.moire ?? null;
@@ -193,6 +195,7 @@ export async function runPipeline(c: KycCase, account: string): Promise<KycCase>
 }
 
 /**
+ * Info: (20260929 - Luphia)
  * 恢復身分：新案件與開戶案件是否為同一人。
  * 兩個條件都要成立：統一編號 HMAC 相同、兩段影片（或證件照）的人臉相似度 ≥ AUTO_FACE。
  */

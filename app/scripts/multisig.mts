@@ -1,4 +1,5 @@
 /**
+ * Info: (20261004 - Luphia)
  * 治理權移交多簽（規格 §16.6 P3-A2）
  *
  *   npm run multisig -- deploy --owners 0xA,0xB,0xC --threshold 2

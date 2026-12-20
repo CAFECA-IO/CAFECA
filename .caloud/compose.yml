@@ -1,5 +1,5 @@
-# Caloud「匯入專案」以儲存庫根目錄為基準。對外服務 app:10002。
-# 執行期專案變數自動注入 app，勿把合約、私鑰或密碼放入 build args。
+# Info: (20261220 - Luphia) Caloud「匯入專案」以儲存庫根目錄為基準。對外服務 app:10002。
+# Info: (20261220 - Luphia) 執行期專案變數自動注入 app，勿把合約、私鑰或密碼放入 build args。
 services:
   app:
     build: ./app
@@ -12,7 +12,7 @@ services:
     volumes:
       - app-data:/app/data
 
-  # 只讓排程取得共用密鑰。驗證環境不執行同步、清除或上鏈。
+  # Info: (20261220 - Luphia) 只讓排程取得共用密鑰。驗證環境不執行同步、清除或上鏈。
   cron:
     image: curlimages/curl:8.11.1
     depends_on:

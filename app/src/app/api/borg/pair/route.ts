@@ -4,6 +4,7 @@ import { handle, HttpError, requireSession } from "@/server/session";
 import type { Hex } from "viem";
 
 /**
+ * Info: (20261211 - Luphia)
  * 會員端的配對（Borg 配對規格第 2 版 §5）
  * GET → { requests }：方式 A 的加入請求（設定 → 區塊鏈智能代理）
  * POST { action: "open", pair, code? } → 配對資料（方式 B 第一次要帶 QR 的 code，比對後綁定這位會員）

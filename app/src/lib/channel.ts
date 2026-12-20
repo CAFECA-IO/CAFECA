@@ -1,6 +1,7 @@
 import { getAddress, hashTypedData, isAddress, isHex, type Address, type Hex, type TypedDataDefinition } from "viem";
 
 /**
+ * Info: (20260927 - Luphia)
  * 簽章通道（規格 §15.8）— 協定、端對端加密與錢包端防護。
  *
  * 通道只是傳遞管道，不是授權：每一筆請求都要附上說明，由使用者在錢包確認後才簽。
@@ -21,7 +22,7 @@ export type ChannelRequest = {
   id: string;
   method: ChannelMethod;
   params: { message?: string; typedData?: TypedDataDefinition; calls?: ChannelCall[] };
-  /** 必填：告訴使用者這次要簽什麼、為什麼 */
+  /** Info: (20260927 - Luphia) 必填：告訴使用者這次要簽什麼、為什麼 */
   description: { title: string; detail?: string };
   iat: number;
   exp: number;
@@ -31,10 +32,10 @@ export type ChannelResult = { signature: Hex } | { txHash: Hex; success: boolean
 export type ChannelErrorCode = "rejected" | "invalid_request" | "failed" | "channel_closed";
 export type ChannelResponse = { v: 1; id: string; result?: ChannelResult; error?: ChannelErrorCode; message?: string };
 
-/** 在中繼或 postMessage 上傳遞的密文 */
+/** Info: (20260927 - Luphia) 在中繼或 postMessage 上傳遞的密文 */
 export type Box = { v: 1; ch: string; id: string; iv: string; ct: string };
 
-// ───────────────────────── 編碼 ─────────────────────────
+// Info: (20260927 - Luphia) ───────────────────────── 編碼 ─────────────────────────
 
 export function b64u(bytes: Uint8Array): string {
   let s = "";
@@ -53,7 +54,7 @@ export function randomId(bytes = 16): string {
 
 const enc = new TextEncoder();
 
-// ───────────────────────── 金鑰與加密 ─────────────────────────
+// Info: (20260927 - Luphia) ───────────────────────── 金鑰與加密 ─────────────────────────
 
 export async function generateChannelKey(extractable: boolean): Promise<CryptoKeyPair> {
   return crypto.subtle.generateKey({ name: "ECDH", namedCurve: "P-256" }, extractable, ["deriveBits"]) as Promise<CryptoKeyPair>;
@@ -76,7 +77,7 @@ export async function deriveChannelKey(myPriv: CryptoKey, peerPub: string, chann
   );
 }
 
-/** dir 放進 AAD：請求與回應互不可替換，也不能被搬到別的通道或別的請求 id */
+/** Info: (20260927 - Luphia) dir 放進 AAD：請求與回應互不可替換，也不能被搬到別的通道或別的請求 id */
 const aad = (ch: string, id: string, dir: "req" | "res") => enc.encode(`${ch}|${id}|${dir}`);
 
 export async function seal(key: CryptoKey, ch: string, id: string, dir: "req" | "res", obj: unknown): Promise<Box> {
@@ -98,7 +99,7 @@ export async function open<T>(key: CryptoKey, box: Box, dir: "req" | "res"): Pro
   }
 }
 
-// ───────────────────────── 驗證請求 ─────────────────────────
+// Info: (20260927 - Luphia) ───────────────────────── 驗證請求 ─────────────────────────
 
 export function validateRequest(r: ChannelRequest, boxId: string, now = Math.floor(Date.now() / 1000)): ChannelRequest {
   if (!r || r.v !== CHANNEL_VERSION) throw new Error("不支援的通道協定版本");
@@ -125,13 +126,13 @@ export function validateRequest(r: ChannelRequest, boxId: string, now = Math.flo
   return r;
 }
 
-// ───────────────────────── 錢包端防護（網站無法關閉） ─────────────────────────
+// Info: (20260927 - Luphia) ───────────────────────── 錢包端防護（網站無法關閉） ─────────────────────────
 
 export type GuardContext = { account: Address; chainId: number; protectedContracts: Address[] };
 
 const low = (a: string) => a.toLowerCase();
 
-/** EIP-712：拒絕可被挪用成登入或 UserOp 的結構，回傳需要顯示的警示 */
+/** Info: (20260927 - Luphia) EIP-712：拒絕可被挪用成登入或 UserOp 的結構，回傳需要顯示的警示 */
 export function guardTypedData(td: TypedDataDefinition, g: GuardContext): { hash: Hex; warnings: string[] } {
   let hash: Hex;
   try {
@@ -156,7 +157,7 @@ export function guardTypedData(td: TypedDataDefinition, g: GuardContext): { hash
   return { hash, warnings };
 }
 
-/** send_calls：不可操作帳戶本身與 CAFECA 模組（金鑰、恢復、通道、裝置目錄…） */
+/** Info: (20260927 - Luphia) send_calls：不可操作帳戶本身與 CAFECA 模組（金鑰、恢復、通道、裝置目錄…） */
 export function guardCalls(calls: ChannelCall[], g: GuardContext) {
   for (const c of calls) {
     const to = low(c.to);
@@ -165,5 +166,5 @@ export function guardCalls(calls: ChannelCall[], g: GuardContext) {
   }
 }
 
-/** 鏈上 previewAssessment 解析出的操作種類：只允許轉帳（1）、授權（2）、一般合約呼叫（0） */
+/** Info: (20260927 - Luphia) 鏈上 previewAssessment 解析出的操作種類：只允許轉帳（1）、授權（2）、一般合約呼叫（0） */
 export const ALLOWED_SUMMARY_KINDS = [0, 1, 2];

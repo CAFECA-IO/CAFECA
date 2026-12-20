@@ -5,7 +5,7 @@ import { ownerBalance } from "@/server/borg/relay";
 import { handle, requireSession } from "@/server/session";
 import { read } from "@/server/store";
 
-/** GET：Borg drone 功能狀態、我的主人合約與 drone（功能關閉時 enabled: false） */
+/** Info: (20261210 - Luphia) GET：Borg drone 功能狀態、我的主人合約與 drone（功能關閉時 enabled: false） */
 export const GET = handle(async () => {
   const me = await requireSession();
   const cfg = await borgConfig();

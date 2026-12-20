@@ -4,6 +4,7 @@ import { promises as fs } from "fs";
 import path from "path";
 
 /**
+ * Info: (20260929 - Luphia)
  * 稽核紀錄（規格 §16.6 P2）：append-only、hash-chained。
  *
  * 每筆紀錄 = { seq, at, who, action, …detail, prev, hash }，hash = SHA-256(prev ‖ 其餘欄位的正規化 JSON)。
@@ -14,7 +15,7 @@ import path from "path";
  */
 
 const FILE = () => path.join(/*turbopackIgnore: true*/ process.cwd(), "data", "audit", "audit.jsonl");
-/** 舊版（P0-b）的未串接紀錄，保留供查閱 */
+/** Info: (20260929 - Luphia) 舊版（P0-b）的未串接紀錄，保留供查閱 */
 export const LEGACY_FILE = () => path.join(/*turbopackIgnore: true*/ process.cwd(), "data", "kyc", "review-log.jsonl");
 
 export type AuditEntry = { seq: number; at: string; who: string; action: string; prev: string; hash: string; [k: string]: unknown };
@@ -35,7 +36,7 @@ function hashOf(e: Omit<AuditEntry, "hash">): string {
   return createHash("sha256").update(String(e.prev)).update(canonical(e)).digest("hex");
 }
 
-/** 最後一筆的快取；檔案大小改變（例如 npm run cutover 等其他程序寫入）時重新讀取 */
+/** Info: (20260930 - Luphia) 最後一筆的快取；檔案大小改變（例如 npm run cutover 等其他程序寫入）時重新讀取 */
 let tail: { seq: number; hash: string; size: number } | null = null;
 let lock: Promise<unknown> = Promise.resolve();
 
@@ -56,11 +57,11 @@ async function loadTail() {
   return tail;
 }
 
-/** 寫入一筆稽核紀錄（序列化，確保 hash 鏈不分岔） */
+/** Info: (20260929 - Luphia) 寫入一筆稽核紀錄（序列化，確保 hash 鏈不分岔） */
 export function writeAudit(e: { who: string; action: string; [k: string]: unknown }): Promise<AuditEntry> {
   const run = async () => {
     const t = await loadTail();
-    // seq／at／prev／hash 是紀錄本身的欄位；呼叫端傳入同名欄位時改名保存，避免覆寫而讓 hash 鏈失效
+    // Info: (20261004 - Luphia) seq／at／prev／hash 是紀錄本身的欄位；呼叫端傳入同名欄位時改名保存，避免覆寫而讓 hash 鏈失效
     const detail = JSON.parse(JSON.stringify(e)) as Record<string, unknown>;
     for (const k of ["seq", "at", "prev", "hash"]) {
       if (!(k in detail)) continue;
@@ -80,7 +81,7 @@ export function writeAudit(e: { who: string; action: string; [k: string]: unknow
   return next;
 }
 
-/** 全部紀錄（依序） */
+/** Info: (20260930 - Luphia) 全部紀錄（依序） */
 export const readAuditEntries = () => readAll();
 
 export async function verifyAudit(): Promise<{ ok: boolean; count: number; head: string; brokenAt?: number; reason?: string }> {

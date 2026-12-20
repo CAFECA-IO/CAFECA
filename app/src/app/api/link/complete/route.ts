@@ -8,6 +8,7 @@ import { read, update } from "@/server/store";
 import { activeKeysOf } from "@/server/passkey-auth/identities";
 
 /**
+ * Info: (20261207 - Luphia)
  * 既有裝置同意加入後回填身分地址。不需信任呼叫者：伺服器查資料庫的身分金鑰（其次查鏈上），
  * 只有這把公鑰確實是該身分的裝置金鑰時才接受。
  */
@@ -17,7 +18,7 @@ export const POST = handle(async (req: Request) => {
   const p = (await read()).pairings[b.id];
   if (!p) throw new HttpError(404, "找不到配對請求");
   const keyId = keccak256(encodeAbiParameters([{ type: "bytes32" }, { type: "bytes32" }], [p.qx as Hex, p.qy as Hex]));
-  // 資料庫為準（第 3 階段）：已由既有裝置同意加入就成立；否則才查鏈上（只走鏈上流程的身分）
+  // Info: (20261207 - Luphia) 資料庫為準（第 3 階段）：已由既有裝置同意加入就成立；否則才查鏈上（只走鏈上流程的身分）
   const inDb = !!(await activeKeysOf(getAddress(b.address)))[keyId.toLowerCase()];
   if (!inDb) {
     const k = await publicClient

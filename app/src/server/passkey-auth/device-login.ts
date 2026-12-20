@@ -9,6 +9,7 @@ import { directoryOf } from "./key-directory";
 import { identitiesOfKey, isKeyRevoked } from "./identities";
 
 /**
+ * Info: (20261207 - Luphia)
  * 以此裝置的 Passkey 登入（不讀區塊鏈）：
  * 由 WebAuthn 簽章還原公鑰，到資料庫（鏈下金鑰目錄＋本機事件索引）找身分。
  * ECDSA 還原會得到兩個候選公鑰；資料庫只認得其中一個時即可確定，否則請使用者再簽一次、取兩次的交集。
@@ -16,9 +17,9 @@ import { identitiesOfKey, isKeyRevoked } from "./identities";
 
 export type DeviceAssertion = {
   credentialId: string;
-  authenticatorData: string; // base64url
-  clientDataJSON: string; // base64url
-  signature: string; // base64url（DER）
+  authenticatorData: string; // Info: (20261207 - Luphia) base64url
+  clientDataJSON: string; // Info: (20261207 - Luphia) base64url
+  signature: string; // Info: (20261207 - Luphia) base64url（DER）
 };
 
 export type RecoveredKey = { qx: Hex; qy: Hex; keyId: Hex };
@@ -40,7 +41,7 @@ export function expectedOrigin(req: Request): string | null {
   return req.headers.get("origin") ?? pub ?? null;
 }
 
-/** 驗證斷言格式、挑戰、來源、使用者驗證，並還原候選公鑰（每個候選都能驗過這個簽章） */
+/** Info: (20261207 - Luphia) 驗證斷言格式、挑戰、來源、使用者驗證，並還原候選公鑰（每個候選都能驗過這個簽章） */
 export function recoverFromAssertion(a: DeviceAssertion, challenge: string, origin: string) {
   const auth = b64(a.authenticatorData);
   const cdRaw = b64(a.clientDataJSON);
@@ -60,7 +61,7 @@ export function recoverFromAssertion(a: DeviceAssertion, challenge: string, orig
       if (!p256.verify(sig.toCompactRawBytes(), digest, pt.toRawBytes(false), { lowS: false })) continue;
       keys.push({ qx, qy, keyId: keyIdOf(qx, qy) });
     } catch {
-      /* 這個還原位元沒有對應的點 */
+      /* Info: (20261207 - Luphia) 這個還原位元沒有對應的點 */
     }
   }
   return {
@@ -70,10 +71,10 @@ export function recoverFromAssertion(a: DeviceAssertion, challenge: string, orig
   };
 }
 
-/** 在資料庫找擁有這把金鑰的身分：鏈下金鑰目錄優先，再查本機事件索引（都不連區塊鏈） */
+/** Info: (20261207 - Luphia) 在資料庫找擁有這把金鑰的身分：鏈下金鑰目錄優先，再查本機事件索引（都不連區塊鏈） */
 export async function accountsForKey(k: RecoveredKey): Promise<Address[]> {
   const out = new Set<string>();
-  // 身分登記（資料庫為準）優先
+  // Info: (20261207 - Luphia) 身分登記（資料庫為準）優先
   for (const a of await identitiesOfKey(k.keyId, k.qx, k.qy)) out.add(getAddress(a));
   if (out.size) return [...out] as Address[];
   const dir = directoryOf(await read());
@@ -82,7 +83,7 @@ export async function accountsForKey(k: RecoveredKey): Promise<Address[]> {
     if (e && e.qx.toLowerCase() === k.qx.toLowerCase() && e.qy.toLowerCase() === k.qy.toLowerCase()) out.add(getAddress(account));
   }
   for (const a of await accountsOfKey(k.keyId).catch(() => [] as Address[])) out.add(getAddress(a));
-  // 使用者已在資料庫移除的金鑰（鏈上尚未同步）不能再登入
+  // Info: (20261207 - Luphia) 使用者已在資料庫移除的金鑰（鏈上尚未同步）不能再登入
   const ok: Address[] = [];
   for (const a of out) if (!(await isKeyRevoked(a as Address, k.keyId))) ok.push(a as Address);
   return ok;

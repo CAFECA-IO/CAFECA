@@ -4,9 +4,9 @@ import { useEffect, useState, type ReactNode } from "react";
 import QRCode from "qrcode";
 import { cx } from "./ui";
 
-/** 身分證與票券共用：直式翻面卡片、QR code、卡面欄位 */
+/** Info: (20261207 - Luphia) 身分證與票券共用：直式翻面卡片、QR code、卡面欄位 */
 
-/** 直式卡片，點擊或按鈕觸發 3D 翻轉到背面 */
+/** Info: (20261207 - Luphia) 直式卡片，點擊或按鈕觸發 3D 翻轉到背面 */
 export function FlipCard({ front, back, flipped, onFlip, label }: { front: ReactNode; back: ReactNode; flipped: boolean; onFlip: () => void; label: string }) {
   return (
     <div className="flip h-full">

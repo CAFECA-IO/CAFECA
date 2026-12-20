@@ -49,6 +49,7 @@ function CompanyBody() {
     setOpen((o) => o ?? r.entities[0]?.entity ?? null);
   }, []);
   useEffect(() => {
+    // Deprecated: (20261220 - Luphia) remove eslint-disable
     // eslint-disable-next-line react-hooks/set-state-in-effect
     load();
   }, [load]);
@@ -131,6 +132,7 @@ function EntityCard({ e, open, onToggle, onChanged }: { e: Entity; open: boolean
     setMembers(m?.members ?? []);
   }, [e.entity]);
   useEffect(() => {
+    // Deprecated: (20261220 - Luphia) remove eslint-disable
     // eslint-disable-next-line react-hooks/set-state-in-effect
     if (open) refresh();
   }, [open, refresh]);
@@ -179,7 +181,7 @@ function EntityCard({ e, open, onToggle, onChanged }: { e: Entity; open: boolean
       toast(<span>{role === ROLE.NONE ? "已移除成員" : "已變更角色"} <TxLink hash={res.txHash} /></span>, "ok");
     })();
 
-  // 工商憑證綁定（P1.5）：桌機上的 HiPKI 跨平台網頁元件＋讀卡機
+  // Info: (20260929 - Luphia) 工商憑證綁定（P1.5）：桌機上的 HiPKI 跨平台網頁元件＋讀卡機
   const [cards, setCards] = useState<HipkiCard[] | null | undefined>(undefined);
   const [pin, setPin] = useState("");
   const [tbs, setTbs] = useState<string | null>(null);

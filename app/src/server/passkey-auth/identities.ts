@@ -5,6 +5,7 @@ import { DEPLOYMENT } from "@/lib/config";
 import { read, update, type IdentityKey, type IdentityRecord } from "../store";
 
 /**
+ * Info: (20261207 - Luphia)
  * 身分登記（資料庫為準，不需要區塊鏈；docs/identity-continuity-plan.md 第 1 階段）
  *
  * identityId＝CREATE2(工廠, keccak256(abi.encode(qx, qy)), 帳戶實作的 EIP-1167 clone)：
@@ -35,7 +36,7 @@ export async function activeKeysOf(id: Address): Promise<Record<string, Identity
   return Object.fromEntries(Object.entries(all).filter(([, k]) => !k.revokedAt));
 }
 
-/** 擁有這把金鑰（有效）的身分 */
+/** Info: (20261207 - Luphia) 擁有這把金鑰（有效）的身分 */
 export async function identitiesOfKey(keyId: Hex, qx?: Hex, qy?: Hex): Promise<Address[]> {
   const s = await read();
   const out: Address[] = [];
@@ -48,7 +49,7 @@ export async function identitiesOfKey(keyId: Hex, qx?: Hex, qy?: Hex): Promise<A
   return out;
 }
 
-/** 登記身分與根金鑰（冪等）；呼叫端必須已驗證使用者持有這把金鑰 */
+/** Info: (20261207 - Luphia) 登記身分與根金鑰（冪等）；呼叫端必須已驗證使用者持有這把金鑰 */
 export async function registerIdentity(p: {
   kind: "v2" | "legacy" | "v3";
   qx: Hex;
@@ -73,13 +74,13 @@ export async function registerIdentity(p: {
   return id;
 }
 
-/** 由鏈上同步：把錢包 Keyring 的金鑰補進資料庫（既有身分、鏈上先發生的變更） */
+/** Info: (20261207 - Luphia) 由鏈上同步：把錢包 Keyring 的金鑰補進資料庫（既有身分、鏈上先發生的變更） */
 export async function upsertKeyFromChain(account: Address, keyId: Hex, k: { qx: Hex; qy: Hex; rpIdHash: Hex; keyClass: number; addedAt: number }) {
   await update((s) => {
     const id = account.toLowerCase();
     s.identities ??= {};
     s.identityKeys ??= {};
-    // 已刪除的帳號：不再從鏈上補回金鑰（鏈上的錢包合約無法刪除）
+    // Info: (20261208 - Luphia) 已刪除的帳號：不再從鏈上補回金鑰（鏈上的錢包合約無法刪除）
     if (s.identities[id]?.closedAt) return;
     if (!s.identities[id]) {
       const isRootV2 = identityIdFor("v2", k.qx, k.qy)?.toLowerCase() === id;
@@ -98,7 +99,7 @@ export async function upsertKeyFromChain(account: Address, keyId: Hex, k: { qx: 
     if (!cur) keys[keyId.toLowerCase()] = { qx: k.qx, qy: k.qy, rpIdHash: k.rpIdHash, keyClass: k.keyClass, addedAt: k.addedAt * 1000, source: "chain" };
     else {
       cur.keyClass = k.keyClass;
-      // 使用者在資料庫移除的金鑰，鏈上還在時維持移除（等待同步）；只有因鏈上移除而失效的才恢復
+      // Info: (20261207 - Luphia) 使用者在資料庫移除的金鑰，鏈上還在時維持移除（等待同步）；只有因鏈上移除而失效的才恢復
       if (cur.revokedAt && cur.revokedBy !== "user") {
         delete cur.revokedAt;
         delete cur.revokedBy;
@@ -107,7 +108,7 @@ export async function upsertKeyFromChain(account: Address, keyId: Hex, k: { qx: 
   });
 }
 
-/** 由鏈上同步：金鑰在鏈上被移除 */
+/** Info: (20261207 - Luphia) 由鏈上同步：金鑰在鏈上被移除 */
 export async function revokeKeyFromChain(account: Address, keyId?: Hex) {
   await update((s) => {
     const keys = s.identityKeys?.[account.toLowerCase()];
@@ -122,12 +123,13 @@ export async function revokeKeyFromChain(account: Address, keyId?: Hex) {
   });
 }
 
-/** 資料庫已移除這把金鑰（不論鏈上是否還在） */
+/** Info: (20261207 - Luphia) 資料庫已移除這把金鑰（不論鏈上是否還在） */
 export async function isKeyRevoked(account: Address, keyId: Hex): Promise<boolean> {
   return !!(await read()).identityKeys?.[account.toLowerCase()]?.[keyId.toLowerCase()]?.revokedAt;
 }
 
 /**
+ * Info: (20261207 - Luphia)
  * 以現有裝置金鑰的同意新增或移除裝置（資料庫為準，立即生效；錢包合約之後同步）。
  * 與鏈上權限一致或更嚴格：持有實體卡（MASTER）的身分，裝置變更必須走鏈上流程（需要卡片確認）；
  * 只能移除裝置金鑰（DAILY），且至少保留一把有效金鑰。

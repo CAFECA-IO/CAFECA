@@ -3,7 +3,7 @@ import { authorizeGuardian, currentGuardian, guardianAddress } from "@/server/gu
 import { handle, HttpError, requireSession } from "@/server/session";
 import { read } from "@/server/store";
 
-/** 已完成 KYC 但備援金鑰尚未安裝（例如上次送出失敗）：重新取得平台授權 */
+/** Info: (20260927 - Luphia) 已完成 KYC 但備援金鑰尚未安裝（例如上次送出失敗）：重新取得平台授權 */
 export const POST = handle(async () => {
   const me = await requireSession();
   const rec = (await read()).kyc[me];

@@ -13,10 +13,10 @@ type ChainState = {
   bolt: bigint;
   masterMode: boolean;
   level: number;
-  /** v2 身分狀態（IdentityStatus）；舊部署沒有 v2 時為 null */
+  /** Info: (20260929 - Luphia) v2 身分狀態（IdentityStatus）；舊部署沒有 v2 時為 null */
   identityStatus: number | null;
   recoveryPending: boolean;
-  /** 平台備援金鑰（KYC 通過後安裝；零地址＝尚未啟用） */
+  /** Info: (20260927 - Luphia) 平台備援金鑰（KYC 通過後安裝；零地址＝尚未啟用） */
   guardian: Address | null;
   loaded: boolean;
 };
@@ -30,9 +30,9 @@ type Ctx = {
   refresh: () => Promise<void>;
   refreshSession: () => Promise<void>;
   unlock: () => Promise<void>;
-  /** 登出此裝置：清除 session 與本機錢包資料（金鑰仍在裝置上，之後可直接以 Passkey 登入） */
+  /** Info: (20260927 - Luphia) 登出此裝置：清除 session 與本機錢包資料（金鑰仍在裝置上，之後可直接以 Passkey 登入） */
   logout: () => Promise<void>;
-  /** 餘額預設隱藏；顯示只在本次開啟期間有效，重新整理或重新開啟後又會隱藏 */
+  /** Info: (20260927 - Luphia) 餘額預設隱藏；顯示只在本次開啟期間有效，重新整理或重新開啟後又會隱藏 */
   showBalance: boolean;
   setShowBalance: (v: boolean) => void;
 };
@@ -89,7 +89,7 @@ export function WalletProvider({ children }: { children: ReactNode }) {
       const [code, st, att, pending, guardian] = await Promise.all([
         publicClient.getCode({ address: a }),
         publicClient.readContract({ address: kr, abi: keyringValidatorAbi, functionName: "accountState", args: [a] }),
-        // 有 v2 時以 v2 的有效等級為準（撤銷、暫停都會降為 0）
+        // Info: (20260929 - Luphia) 有 v2 時以 v2 的有效等級為準（撤銷、暫停都會降為 0）
         DEPLOYMENT.identityRegistry
           ? publicClient
               .readContract({ address: DEPLOYMENT.identityRegistry, abi: identityRegistryAbi, functionName: "statusOf", args: [a] })
@@ -134,12 +134,14 @@ export function WalletProvider({ children }: { children: ReactNode }) {
   }, []);
 
   useEffect(() => {
-    // 首次載入時同步伺服器 session 與鏈上狀態（外部系統同步）
+    // Info: (20260927 - Luphia) 首次載入時同步伺服器 session 與鏈上狀態（外部系統同步）
+    // Deprecated: (20261220 - Luphia) remove eslint-disable
     // eslint-disable-next-line react-hooks/set-state-in-effect
     refreshSession();
   }, [refreshSession]);
 
   useEffect(() => {
+    // Deprecated: (20261220 - Luphia) remove eslint-disable
     // eslint-disable-next-line react-hooks/set-state-in-effect
     refresh();
     const t = setInterval(refresh, 15_000);

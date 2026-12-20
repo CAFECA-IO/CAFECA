@@ -32,7 +32,7 @@ const STATUS: Record<Item["status"], { t: string; tone: "warn" | "ok" | "danger"
   rejected: { t: "未提供", tone: "danger" },
 };
 
-/** 資料調閱紀錄：依賴方或司法機關向 CAFECA 調閱我的實名資料；「當事人同意」類要我用 Passkey 回覆 */
+/** Info: (20260929 - Luphia) 資料調閱紀錄：依賴方或司法機關向 CAFECA 調閱我的實名資料；「當事人同意」類要我用 Passkey 回覆 */
 export function DisclosurePanel({ w }: { w: LocalWallet }) {
   const toast = useToast();
   const [list, setList] = useState<Item[] | null>(null);
@@ -46,6 +46,7 @@ export function DisclosurePanel({ w }: { w: LocalWallet }) {
     }
   }, []);
   useEffect(() => {
+    // Deprecated: (20261220 - Luphia) remove eslint-disable
     // eslint-disable-next-line react-hooks/set-state-in-effect
     load();
   }, [load]);

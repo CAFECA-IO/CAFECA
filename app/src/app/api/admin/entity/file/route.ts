@@ -6,7 +6,7 @@ import { audit, requireReviewer } from "@/server/kyc-review";
 import { handle, HttpError } from "@/server/session";
 import { read } from "@/server/store";
 
-/** 複核人員檢視授權書；每次檢視都寫入稽核紀錄 */
+/** Info: (20260929 - Luphia) 複核人員檢視授權書；每次檢視都寫入稽核紀錄 */
 export const GET = handle(async (req: Request) => {
   const who = await requireReviewer("kyc");
   const q = new URL(req.url).searchParams;

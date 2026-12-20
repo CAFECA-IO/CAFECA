@@ -5,6 +5,7 @@ import { borgConfig } from "./config";
 import { relayerAccount } from "./keys";
 
 /**
+ * Info: (20261210 - Luphia)
  * BorgChain 用戶端（只給 server/borg 使用；ADR-15）。
  * 代送錢包只付主人合約的部署與代送手續費，與存證用的上鏈錢包分開。
  */
@@ -33,6 +34,7 @@ export async function borgRelayer() {
 }
 
 /**
+ * Info: (20261210 - Luphia)
  * 把 viem 的鏈上錯誤轉成簡短的中文訊息（完整內容只寫到伺服器 log）。
  * admin：可以說明代送錢包的狀況；member：不透露營運錢包細節。
  */

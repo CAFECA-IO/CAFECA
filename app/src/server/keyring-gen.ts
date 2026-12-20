@@ -6,6 +6,7 @@ import { publicClient } from "./chain";
 import { read, update } from "./store";
 
 /**
+ * Info: (20261211 - Luphia)
  * 身分目前使用的 KeyringValidator（docs/erc7739-deploy.md）：
  * - 沒有部署 keyring2：一律第一代
  * - 身分種類 v3（factory3 建立）：keyring2
@@ -31,7 +32,7 @@ export async function keyringFor(account: Address): Promise<Address> {
   return DEPLOYMENT.keyring;
 }
 
-/** 觀察到第一代身分已安裝 keyring2（索引器或錢包回報後確認鏈上狀態） */
+/** Info: (20261211 - Luphia) 觀察到第一代身分已安裝 keyring2（索引器或錢包回報後確認鏈上狀態） */
 export async function markKeyring2(account: Address) {
   await update((s) => {
     const id = s.identities?.[account.toLowerCase()];
@@ -41,13 +42,13 @@ export async function markKeyring2(account: Address) {
 
 export const isKeyring2 = (a: string) => !!DEPLOYMENT.keyring2 && getAddress(a) === getAddress(DEPLOYMENT.keyring2);
 
-/** 與身分的 keyring 配對的 RecoveryValidator */
+/** Info: (20261211 - Luphia) 與身分的 keyring 配對的 RecoveryValidator */
 export async function recoveryFor(account: Address): Promise<Address> {
   const k = await keyringFor(account);
   return isKeyring2(k) && DEPLOYMENT.recovery2 ? DEPLOYMENT.recovery2 : DEPLOYMENT.recovery;
 }
 
-/** 清除「尚未遷移」的快取（升級步驟完成後立即重新判斷） */
+/** Info: (20261211 - Luphia) 清除「尚未遷移」的快取（升級步驟完成後立即重新判斷） */
 export function forgetKeyringCheck(account: Address) {
   checked.delete(account.toLowerCase());
 }

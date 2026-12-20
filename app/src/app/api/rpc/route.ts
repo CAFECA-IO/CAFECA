@@ -1,6 +1,7 @@
 import { env } from "@/server/env";
 
 /**
+ * Info: (20260929 - Luphia)
  * 唯讀 RPC 代理（測試網 RPC 只在內部網路可達）。
  * 同時是 /.well-known/cafeca-configuration 公布給依賴方的公開 RPC：只允許讀取類方法，開放 CORS。
  */

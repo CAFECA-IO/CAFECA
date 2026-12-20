@@ -4,6 +4,7 @@ import { getAddress, isAddress, recoverAddress, type Address, type Hex } from "v
 import { HttpError } from "../session";
 
 /**
+ * Info: (20261210 - Luphia)
  * drone 呼叫 CAFECA 的簽章（ADR-15；格式沿用 Borg docs/spec/rpc.md 的請求簽章，只換掉網域字串）：
  *   message = H("cafeca-drone-v1", method, H(params_json), ts(u64 LE), nonce)
  * H 為「每段前置 u64 LE 長度」的 SHA-256（borg_types::sha256_parts）；params_json 為 serde_json 的輸出
@@ -16,7 +17,7 @@ const MAX_SKEW = 300;
 
 export type DroneAuth = { addr: string; ts: number; nonce: string; sig: string };
 
-/** serde_json（未開 preserve_order）的序列化：鍵排序、緊湊 */
+/** Info: (20261210 - Luphia) serde_json（未開 preserve_order）的序列化：鍵排序、緊湊 */
 export function canonicalJson(v: unknown): string {
   if (v === null || typeof v !== "object") return JSON.stringify(v);
   if (Array.isArray(v)) return `[${v.map(canonicalJson).join(",")}]`;
@@ -48,7 +49,7 @@ export function droneMessage(method: string, params: unknown, ts: number, nonce:
 
 const g = globalThis as unknown as { cafecaDroneNonces?: Map<string, number> };
 
-/** 驗證簽章、時間窗與 nonce；回傳 drone 地址 */
+/** Info: (20261210 - Luphia) 驗證簽章、時間窗與 nonce；回傳 drone 地址 */
 export async function verifyDrone(method: string, params: unknown, auth: DroneAuth | undefined): Promise<Address> {
   if (!auth || typeof auth !== "object") throw new HttpError(401, "缺少 auth");
   const { addr, ts, nonce, sig } = auth;

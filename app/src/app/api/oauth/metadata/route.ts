@@ -1,6 +1,7 @@
 import { publicOrigin } from "@/server/origin";
 
 /**
+ * Info: (20261209 - Luphia)
  * GET /.well-known/oauth-authorization-server（next.config rewrite 到這裡；RFC 8414）
  * AI Agent 的 OAuth 2.1 授權伺服器中繼資料。Agent 由公司帳戶在 CAFECA 登記，取得 client_id 與 client_secret。
  */

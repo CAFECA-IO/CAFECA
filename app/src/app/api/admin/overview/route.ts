@@ -4,7 +4,7 @@ import { requireStaff, whoOf } from "@/server/kyc-review";
 import { handle } from "@/server/session";
 import { read } from "@/server/store";
 
-/** 管理後台總覽：依角色回傳待辦數量與帳號概況 */
+/** Info: (20261208 - Luphia) 管理後台總覽：依角色回傳待辦數量與帳號概況 */
 export const GET = handle(async () => {
   const me = await requireStaff();
   const has = (...r: string[]) => r.some((x) => me.roles.includes(x as never));

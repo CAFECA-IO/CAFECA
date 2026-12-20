@@ -15,6 +15,7 @@ import { Badge, Button, Notice, Panel, TxLink, errMsg, useToast } from "@/compon
 import { CardSkeleton } from "@/components/skeleton";
 
 /**
+ * Info: (20261211 - Luphia)
  * 安全性升級（ERC-7739）：第一代身分改用第二代 KeyringValidator。
  * 升級後，你在其他網站簽的內容都綁定這個身分，無法被挪到其他帳戶或其他用途；裝置也不能簽代幣授權（Permit）。
  */
@@ -25,7 +26,7 @@ export function UpgradePanel() {
   const w = wallet!;
   const [st, setSt] = useState<UpgradeStatus | null>(null);
   const [failed, setFailed] = useState(false);
-  /** 讀到狀態的時間（算剩幾小時用） */
+  /** Info: (20261211 - Luphia) 讀到狀態的時間（算剩幾小時用） */
   const [loadedAt, setLoadedAt] = useState(0);
   const [busy, setBusy] = useState<string | null>(null);
 
@@ -41,7 +42,7 @@ export function UpgradePanel() {
   useEffect(() => {
     load();
   }, [load]);
-  // 從設定頁的「安全性升級」進來（/security#upgrade）：載入後捲到這裡
+  // Info: (20261211 - Luphia) 從設定頁的「安全性升級」進來（/security#upgrade）：載入後捲到這裡
   const loaded = !!st;
   useEffect(() => {
     if (loaded && window.location.hash === "#upgrade") document.getElementById("upgrade")?.scrollIntoView({ behavior: "smooth", block: "start" });

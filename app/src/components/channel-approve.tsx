@@ -21,6 +21,7 @@ type State =
 const METHOD_LABEL = { sign_message: "簽署訊息", sign_typed_data: "簽署結構化資料（EIP-712）", send_calls: "鏈上交易（已停用）" } as const;
 
 /**
+ * Info: (20260927 - Luphia)
  * 簽章通道請求確認（規格 §15.8）
  * - 彈出視窗：通知 opener 已就緒，接收同源（通道網域）送來的密文
  * - 中繼：從 /api/channel 讀取密文
@@ -37,10 +38,11 @@ export function ChannelApprove({ channelId, requestId }: { channelId: string; re
   const mode = requestId ? "relay" : "popup";
   const now = useNow();
 
-  // 取得並解開請求
+  // Info: (20260927 - Luphia) 取得並解開請求
   useEffect(() => {
     if (!rec) {
       if (mode === "popup" && window.opener) (window.opener as Window).postMessage({ type: "cafeca:channel-closed", v: 1, ch: channelId }, "*");
+      // Deprecated: (20261220 - Luphia) remove eslint-disable
       // eslint-disable-next-line react-hooks/set-state-in-effect
       setSt({ phase: "error", message: "找不到這個簽章通道：可能已過期、已關閉，或是在另一台裝置上開啟的。" });
       return;
@@ -102,7 +104,7 @@ export function ChannelApprove({ channelId, requestId }: { channelId: string; re
     setErr(null);
     try {
       if (req.method === "send_calls" || !a.hash) throw new Error("CAFECA 已不提供鏈上交易與轉帳");
-      // ERC-7739：signTypedData 走巢狀 EIP-712（要與審查時的 hash 相同），signMessage 走 PersonalSign
+      // Info: (20261211 - Luphia) ERC-7739：signTypedData 走巢狀 EIP-712（要與審查時的 hash 相同），signMessage 走 PersonalSign
       const typed = req.method === "sign_typed_data" ? (req.params.typedData as unknown as TypedDataDefinition) : undefined;
       if (typed && hashTypedData(typed) !== a.hash) throw new Error("簽署內容與審查時不同");
       const { signature } = await sign1271(w, typed ? { typed } : { hash: a.hash });
@@ -195,7 +197,7 @@ async function analyze(req: ChannelRequest, account: `0x${string}`): Promise<Ana
   const g = guardContext(account);
   if (req.method === "sign_message") return { hash: hashMessage(req.params.message!), warnings: [] };
   if (req.method === "sign_typed_data") return guardTypedData(req.params.typedData!, g);
-  // 鏈上交易（send_calls）已停用：CAFECA 不再提供轉帳與代為送出交易
+  // Info: (20261207 - Luphia) 鏈上交易（send_calls）已停用：CAFECA 不再提供轉帳與代為送出交易
   return { warnings: [], blocked: "CAFECA 已不提供鏈上交易與轉帳，無法執行這個請求。請拒絕並回到網站。" };
 }
 

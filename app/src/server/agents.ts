@@ -9,6 +9,7 @@ import { HttpError } from "./session";
 import { read, update, type AgentScope, type AiAgent, type AiAgentConnection, type AiAgentMessage, type AiAgentNotice, type Store } from "./store";
 
 /**
+ * Info: (20261209 - Luphia)
  * AI Agent（MCP 第一期：Agent 身分與聯絡）
  *
  * - Agent 只能由已驗證的公司帳戶（法人帳戶的管理者）登記，公司即為負責人；登記與使用都不收費。
@@ -19,9 +20,9 @@ import { read, update, type AgentScope, type AiAgent, type AiAgentConnection, ty
  * - 每個 Agent 動作寫入 hash-chained 稽核紀錄。
  */
 
-// ───────────────────────── 常數與設定 ─────────────────────────
+// Info: (20261209 - Luphia) ───────────────────────── 常數與設定 ─────────────────────────
 
-/** 目前開放的權限：傳送通知；「對話」第二期（已公告，AGENT_CHAT=0 可關閉） */
+/** Info: (20261211 - Luphia) 目前開放的權限：傳送通知；「對話」第二期（已公告，AGENT_CHAT=0 可關閉） */
 export const AVAILABLE_SCOPES: AgentScope[] = process.env.AGENT_CHAT === "0" ? ["notify"] : ["notify", "chat"];
 export const ALL_SCOPES: AgentScope[] = ["notify", "chat", "info", "sign"];
 export const SCOPE_LABEL: Record<AgentScope, { name: string; desc: string }> = {
@@ -35,13 +36,13 @@ const num = (name: string, d: number) => {
   const v = Number(process.env[name]);
   return Number.isFinite(v) && v > 0 ? v : d;
 };
-/** 配額（可以環境變數調整；見 MCP 規劃文件「配額」） */
+/** Info: (20261209 - Luphia) 配額（可以環境變數調整；見 MCP 規劃文件「配額」） */
 export const QUOTA = {
   notifyPerUserHour: () => num("AGENT_NOTIFY_PER_USER_HOUR", 2),
   notifyPerUserDay: () => num("AGENT_NOTIFY_PER_USER_DAY", 5),
   notifyPerAgentDay: () => num("AGENT_NOTIFY_PER_AGENT_DAY", 10_000),
   callsPerMinute: () => num("AGENT_CALLS_PER_MINUTE", 120),
-  /** 對話：智能代理每位用戶每小時／每日最多幾則；用戶每小時最多傳幾則 */
+  /** Info: (20261211 - Luphia) 對話：智能代理每位用戶每小時／每日最多幾則；用戶每小時最多傳幾則 */
   chatPerUserHour: () => num("AGENT_CHAT_PER_USER_HOUR", 30),
   chatPerUserDay: () => num("AGENT_CHAT_PER_USER_DAY", 200),
   userChatPerHour: () => num("AGENT_USER_CHAT_PER_HOUR", 60),
@@ -49,7 +50,7 @@ export const QUOTA = {
   titleMax: 60,
   bodyMax: 500,
   agentsPerEntity: () => num("AGENT_MAX_PER_ENTITY", 10),
-  /** 7 天內幾位不同用戶檢舉即自動暫停 */
+  /** Info: (20261209 - Luphia) 7 天內幾位不同用戶檢舉即自動暫停 */
   reportsToSuspend: () => num("AGENT_REPORTS_TO_SUSPEND", 3),
 };
 export const ACCESS_TOKEN_TTL = 3600;
@@ -59,7 +60,7 @@ const NOTICE_KEEP = 180 * 24 * 3600 * 1000;
 const HOUR = 3600 * 1000;
 const DAY = 24 * HOUR;
 
-/** 名稱不能冒用平台或與人的代稱混淆 */
+/** Info: (20261209 - Luphia) 名稱不能冒用平台或與人的代稱混淆 */
 const RESERVED = /cafeca|卡菲卡|官方|客服|official|admin|system|support|管理員|系統|staff/i;
 
 const sha256 = (s: string) => createHash("sha256").update(s).digest("hex");
@@ -73,7 +74,7 @@ function eqHash(a: string, b: string) {
   return x.length === y.length && timingSafeEqual(x, y);
 }
 
-/** 用戶在某個 Agent 的專屬代號：HMAC(金鑰, agentId ‖ 帳戶)，不同 Agent 無法比對是否為同一人 */
+/** Info: (20261209 - Luphia) 用戶在某個 Agent 的專屬代號：HMAC(金鑰, agentId ‖ 帳戶)，不同 Agent 無法比對是否為同一人 */
 function subOf(agentId: string, account: string) {
   const key = process.env.AGENT_PAIRWISE_KEY || `${env.sessionSecret()}:agent-pairwise`;
   return "u_" + b64url(createHmac("sha256", key).update(`${agentId}|${lower(account)}`).digest()).slice(0, 22);
@@ -81,9 +82,9 @@ function subOf(agentId: string, account: string) {
 
 const tokenKey = () => new TextEncoder().encode(createHash("sha256").update(`${env.sessionSecret()}:agent-access-token`).digest("hex"));
 
-// ───────────────────────── 公司帳戶與 Agent 登記 ─────────────────────────
+// Info: (20261209 - Luphia) ───────────────────────── 公司帳戶與 Agent 登記 ─────────────────────────
 
-/** 公司帳戶是否可以負責 Agent：已通過驗證、每日監控沒有暫停或撤銷 */
+/** Info: (20261209 - Luphia) 公司帳戶是否可以負責 Agent：已通過驗證、每日監控沒有暫停或撤銷 */
 export function entityUsable(s: Store, entity: string) {
   const r = s.entities?.[lower(entity)];
   return !!r?.verified && !["suspended", "revoked"].includes(r.monitor?.status ?? "ok");
@@ -156,7 +157,7 @@ export function publicAgent(s: Store, a: AiAgent) {
   };
 }
 
-/** 公司後台看到的 Agent（含 redirect_uri 與用量，不含 secret） */
+/** Info: (20261209 - Luphia) 公司後台看到的 Agent（含 redirect_uri 與用量，不含 secret） */
 function companyAgent(s: Store, a: AiAgent) {
   const now = Date.now();
   const conns = Object.values(s.aiAgentConnections ?? {}).filter((c) => c.agentId === a.id);
@@ -255,14 +256,14 @@ export async function rotateAgentSecret(me: Address, agentId: string) {
     const a = s.aiAgents![agentId];
     a.secretHash = sha256(secret);
     a.secretRotatedAt = Date.now();
-    // 舊 secret 換到的 refresh token 一併失效
+    // Info: (20261209 - Luphia) 舊 secret 換到的 refresh token 一併失效
     for (const [k, g] of Object.entries(s.aiAgentGrants ?? {})) if (g.agentId === agentId) delete s.aiAgentGrants![k];
   });
   await writeAudit({ who: me, action: "agent.rotate-secret", agent: agentId });
   return { clientSecret: secret };
 }
 
-/** 刪除 Agent：所有用戶的授權失效，Agent 憑證立即無效 */
+/** Info: (20261209 - Luphia) 刪除 Agent：所有用戶的授權失效，Agent 憑證立即無效 */
 export async function deleteAgent(me: Address, agentId: string) {
   await ownAgent(me, agentId);
   await update((s) => {
@@ -276,7 +277,7 @@ export async function deleteAgent(me: Address, agentId: string) {
   await writeAudit({ who: me, action: "agent.delete", agent: agentId });
 }
 
-/** 管理者暫停或恢復 Agent */
+/** Info: (20261209 - Luphia) 管理者暫停或恢復 Agent */
 export async function staffSetAgentStatus(by: string, agentId: string, status: "active" | "suspended", reason: string) {
   const out = await update((s) => {
     const a = s.aiAgents?.[agentId];
@@ -301,7 +302,7 @@ export async function staffAgents() {
     }));
 }
 
-// ───────────────────────── OAuth 2.1 ─────────────────────────
+// Info: (20261209 - Luphia) ───────────────────────── OAuth 2.1 ─────────────────────────
 
 export class OAuthError extends Error {
   constructor(
@@ -313,7 +314,7 @@ export class OAuthError extends Error {
   }
 }
 
-/** 驗證 client（client_secret_basic 或 client_secret_post） */
+/** Info: (20261209 - Luphia) 驗證 client（client_secret_basic 或 client_secret_post） */
 export async function authenticateClient(clientId: string, secret: string): Promise<AiAgent> {
   const s = await read();
   const a = s.aiAgents?.[clientId];
@@ -361,7 +362,7 @@ function prune(s: Store) {
   for (const [k, g] of Object.entries(s.aiAgentGrants ?? {})) if (g.exp < now || g.used) delete s.aiAgentGrants![k];
 }
 
-/** /mcp 的存取權杖：簽章、受眾、Agent 狀態（撤銷與暫停立即生效） */
+/** Info: (20261209 - Luphia) /mcp 的存取權杖：簽章、受眾、Agent 狀態（撤銷與暫停立即生效） */
 export async function verifyAccessToken(token: string, resource: string): Promise<AiAgent> {
   let sub: string;
   try {
@@ -381,7 +382,7 @@ export async function verifyAccessToken(token: string, resource: string): Promis
   return a;
 }
 
-/** 授權碼流程：redirect_uri 必須與登記的完全相同；本機迴路位址可換 port（RFC 8252） */
+/** Info: (20261209 - Luphia) 授權碼流程：redirect_uri 必須與登記的完全相同；本機迴路位址可換 port（RFC 8252） */
 export function redirectAllowed(a: AiAgent, uri: string) {
   if (a.redirectUris.includes(uri)) return true;
   try {
@@ -398,7 +399,7 @@ export function redirectAllowed(a: AiAgent, uri: string) {
 
 export type AuthorizeParams = { client_id: string; redirect_uri: string; response_type: string; code_challenge: string; code_challenge_method: string; state?: string; scope?: string; resource?: string };
 
-/** 檢查授權請求；回傳 Agent 與是否可以導回（redirect_uri 合法） */
+/** Info: (20261209 - Luphia) 檢查授權請求；回傳 Agent 與是否可以導回（redirect_uri 合法） */
 export async function checkAuthorize(p: AuthorizeParams, mcpResource: string) {
   const s = await read();
   const a = s.aiAgents?.[p.client_id];
@@ -423,7 +424,7 @@ export function redirectWith(uri: string, params: Record<string, string | undefi
   return u.toString();
 }
 
-/** 公司管理者核准授權碼請求 */
+/** Info: (20261209 - Luphia) 公司管理者核准授權碼請求 */
 export async function approveAuthorize(me: Address, p: AuthorizeParams, mcpResource: string, approve: boolean) {
   const { agent, error } = await checkAuthorize(p, mcpResource);
   if (error) return { redirect: redirectWith(p.redirect_uri, { ...error, state: p.state }) };
@@ -483,10 +484,10 @@ export async function revokeToken(agent: AiAgent, token: string) {
   });
 }
 
-// ───────────────────────── 呼叫頻率 ─────────────────────────
+// Info: (20261209 - Luphia) ───────────────────────── 呼叫頻率 ─────────────────────────
 
 const g = globalThis as unknown as { cafecaAgentCalls?: Map<string, number[]> };
-/** 每個 Agent 每分鐘的 MCP 呼叫數；超過時回傳需等待的秒數 */
+/** Info: (20261209 - Luphia) 每個 Agent 每分鐘的 MCP 呼叫數；超過時回傳需等待的秒數 */
 export function callRateLimit(agentId: string): number | null {
   g.cafecaAgentCalls ??= new Map();
   const now = Date.now();
@@ -500,13 +501,13 @@ export function callRateLimit(agentId: string): number | null {
   return null;
 }
 
-// ───────────────────────── 用戶連結 ─────────────────────────
+// Info: (20261209 - Luphia) ───────────────────────── 用戶連結 ─────────────────────────
 
 const connActive = (c: AiAgentConnection, now = Date.now()) => !c.revokedAt && !c.blockedAt && (c.expiresAt === null || c.expiresAt > now);
 const connStatus = (c: AiAgentConnection, now = Date.now()) =>
   c.blockedAt || c.revokedAt ? "revoked" : c.expiresAt !== null && c.expiresAt <= now ? "expired" : "active";
 
-/** 連結頁：Agent 公開資料與我目前的授權 */
+/** Info: (20261209 - Luphia) 連結頁：Agent 公開資料與我目前的授權 */
 export async function connectInfo(agentId: string, me: Address | null) {
   const s = await read();
   const a = s.aiAgents?.[agentId];
@@ -602,7 +603,7 @@ export async function changeConnection(me: Address, agentId: string, action: "re
     const now = Date.now();
     let c = s.aiAgentConnections[key];
     if (!c && (action === "block" || action === "report")) {
-      // 沒連結過也可以封鎖或檢舉（例如從別人轉傳的連結頁）
+      // Info: (20261209 - Luphia) 沒連結過也可以封鎖或檢舉（例如從別人轉傳的連結頁）
       c = s.aiAgentConnections[key] = { agentId, account: lower(me), sub: subOf(agentId, me), scopes: [], shareHandle: false, emailImportant: false, createdAt: now, updatedAt: now, expiresAt: null, revokedAt: now };
     }
     if (!c) throw new HttpError(404, "你沒有連結這個智能代理");
@@ -636,7 +637,7 @@ export async function changeConnection(me: Address, agentId: string, action: "re
   return result.connection;
 }
 
-// ───────────────────────── MCP 工具的實作 ─────────────────────────
+// Info: (20261209 - Luphia) ───────────────────────── MCP 工具的實作 ─────────────────────────
 
 export function connectLink(origin: string, agentId: string, ref?: string) {
   if (ref !== undefined && !REF_RE.test(ref)) throw new HttpError(400, "ref 只能使用英數字與 . _ ~ -，最長 128 字");
@@ -699,7 +700,7 @@ export async function notifyUser(agent: AiAgent, p: { user_id: string; title: st
     try {
       u = new URL(url);
     } catch {
-      /* 下方處理 */
+      /* Info: (20261209 - Luphia) 下方處理 */
     }
     if (!u || u.protocol !== "https:" || url.length > 500) throw new HttpError(400, "url 需為 https:// 開頭、最長 500 字");
   }
@@ -754,7 +755,7 @@ export async function notifyUser(agent: AiAgent, p: { user_id: string; title: st
   };
 }
 
-// ───────────────────────── 用戶收件匣 ─────────────────────────
+// Info: (20261209 - Luphia) ───────────────────────── 用戶收件匣 ─────────────────────────
 
 export async function myNotices(me: Address, limit = 50, agentId?: string) {
   const s = await read();
@@ -796,6 +797,7 @@ export async function readNotices(me: Address, ids: string[] | "all", agentId?: 
 }
 
 /**
+ * Info: (20261211 - Luphia)
  * 邀請已連結的用戶開啟「對話」（第二期權限；AGENT_CHAT=1 才開放，預設關閉，等條款公告生效）。
  * 智能代理必須在登記時申請「對話」權限；用戶在聊天頁的「邀請」區同意後才會取得。
  */
@@ -811,7 +813,7 @@ export async function inviteChat(agent: AiAgent, p: { user_id: string; reason: s
   return { status: "sent", ...(await sendAgentInvite(agent.id, c.account, reason)) };
 }
 
-/** 聊天頁的智能代理清單：每個傳過通知的智能代理一列（最後一則、未讀數） */
+/** Info: (20261210 - Luphia) 聊天頁的智能代理清單：每個傳過通知的智能代理一列（最後一則、未讀數） */
 export async function agentThreads(me: Address) {
   const s = await read();
   const by = new Map<string, { last: { title: string; at: number }; unread: number }>();
@@ -835,7 +837,7 @@ export async function agentThreads(me: Address) {
     .sort((x, y) => y.last.at - x.last.at);
 }
 
-// ───────────────────────── 對話（第二期「對話」權限） ─────────────────────────
+// Info: (20261211 - Luphia) ───────────────────────── 對話（第二期「對話」權限） ─────────────────────────
 
 const MSG_KEEP = NOTICE_KEEP;
 const cleanText = (v: unknown) => (typeof v === "string" ? v.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, "").trim() : "");
@@ -850,7 +852,7 @@ function nextSeq(s: Store, agentId: string) {
   return s.aiAgentMsgSeq[agentId];
 }
 
-/** 智能代理傳訊息給用戶（MCP send_message；需要用戶授權「對話」） */
+/** Info: (20261211 - Luphia) 智能代理傳訊息給用戶（MCP send_message；需要用戶授權「對話」） */
 export async function agentSendMessage(agent: AiAgent, p: { user_id: string; text: string }) {
   const text = cleanText(p.text);
   if (!text) throw new HttpError(400, "text 不能空白");
@@ -875,6 +877,7 @@ export async function agentSendMessage(agent: AiAgent, p: { user_id: string; tex
 }
 
 /**
+ * Info: (20261211 - Luphia)
  * 智能代理讀取用戶傳來的訊息（MCP list_messages）：since＝上次回傳的 next_seq；
  * 只列出用戶傳的訊息（user_id 為這位用戶在這個智能代理的專屬代號），取走後標為已送達。
  */
@@ -901,7 +904,7 @@ export async function agentListMessages(agent: AiAgent, p: { since?: number; use
   });
 }
 
-/** 用戶的對話頁：通知與訊息依時間排列；能不能回覆（有「對話」權限且連結有效） */
+/** Info: (20261211 - Luphia) 用戶的對話頁：通知與訊息依時間排列；能不能回覆（有「對話」權限且連結有效） */
 export async function agentConversation(me: Address, agentId: string, limit = 200) {
   const s = await read();
   const key = lower(me);
@@ -921,7 +924,7 @@ export async function agentConversation(me: Address, agentId: string, limit = 20
   };
 }
 
-/** 用戶回覆智能代理 */
+/** Info: (20261211 - Luphia) 用戶回覆智能代理 */
 export async function userSendToAgent(me: Address, agentId: string, textInput: unknown) {
   const text = cleanText(textInput);
   if (!text) throw new HttpError(400, "訊息不能是空的");
@@ -942,7 +945,7 @@ export async function userSendToAgent(me: Address, agentId: string, textInput: u
   return r;
 }
 
-/** 開啟對話頁：智能代理傳來的訊息標為已讀 */
+/** Info: (20261211 - Luphia) 開啟對話頁：智能代理傳來的訊息標為已讀 */
 export async function readAgentMessages(me: Address, agentId: string) {
   return update((s) => {
     let n = 0;
@@ -955,7 +958,7 @@ export async function readAgentMessages(me: Address, agentId: string) {
   });
 }
 
-/** 帳號刪除時清掉這位用戶的 Agent 授權與通知 */
+/** Info: (20261209 - Luphia) 帳號刪除時清掉這位用戶的 Agent 授權與通知 */
 export function removeAgentData(s: Store, account: string) {
   const key = lower(account);
   let n = 0;

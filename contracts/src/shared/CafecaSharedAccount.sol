@@ -66,7 +66,7 @@ contract CafecaSharedAccount is EIP712 {
     error CallFailed(bytes reason);
 
     constructor() EIP712("CafecaSharedAccount", "1") {
-        _initialized = true; // 實作合約本身不能被初始化
+        _initialized = true; // Info: (20261215 - Luphia) 實作合約本身不能被初始化
     }
 
     /// @notice 由工廠在建立 clone 的同一筆交易呼叫
@@ -89,7 +89,7 @@ contract CafecaSharedAccount is EIP712 {
         _;
     }
 
-    // ───────────────────────── 查詢 ─────────────────────────
+    // Info: (20261215 - Luphia) ───────────────────────── 查詢 ─────────────────────────
 
     function owners() external view returns (address[] memory) {
         return _owners;
@@ -117,7 +117,7 @@ contract CafecaSharedAccount is EIP712 {
         return keccak256(abi.encode(to, keccak256(data)));
     }
 
-    // ───────────────────────── 執行 ─────────────────────────
+    // Info: (20261215 - Luphia) ───────────────────────── 執行 ─────────────────────────
 
     /// @param sigs 至少 threshold 位成員的簽章，依成員地址遞增排列
     function execute(address to, uint256 value, bytes calldata data, uint256 deadline, Sig[] calldata sigs)
@@ -161,7 +161,7 @@ contract CafecaSharedAccount is EIP712 {
         return ret;
     }
 
-    // ───────────────────────── 設定（只能經由 execute，達門檻） ─────────────────────────
+    // Info: (20261215 - Luphia) ───────────────────────── 設定（只能經由 execute，達門檻） ─────────────────────────
 
     function addOwner(address o, uint256 newThreshold) external onlySelf {
         if (_owners.length >= MAX_OWNERS) revert TooManyOwners();

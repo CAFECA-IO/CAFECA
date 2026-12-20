@@ -4,6 +4,7 @@ import { DROPHERE, membership } from "@/server/drophere";
 export const dynamic = "force-dynamic";
 
 /**
+ * Info: (20261208 - Luphia)
  * GET ?token=<聊天 token>&msg=<最後收到的訊息 seq>：轉送 DropHere 的房間事件串流（Server-Sent Events）。
  * EventSource 自動重連時帶的 Last-Event-ID 轉成 last=，補送中斷期間的事件。
  */
@@ -27,7 +28,7 @@ export const GET = handle(async (req: Request, { params }: { params: Promise<{ i
   }).catch(() => null);
   if (!upstream) throw new HttpError(502, "無法連線到 DropHere");
   if (!upstream.ok || !upstream.body) {
-    // 401：聊天 token 過期；EventSource 收到非 200 會停止重連，由前端重新 join
+    // Info: (20261208 - Luphia) 401：聊天 token 過期；EventSource 收到非 200 會停止重連，由前端重新 join
     return new Response(null, { status: upstream.status === 404 ? 404 : 401 });
   }
   return new Response(upstream.body, {

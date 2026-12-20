@@ -1,6 +1,7 @@
 import "server-only";
 
 /**
+ * Info: (20261209 - Luphia)
  * 對外網址：PUBLIC_ORIGIN 優先；沒有設定時依反向代理的 X-Forwarded-Host／X-Forwarded-Proto 推算，
  * 避免部署在代理後方時公布成 http://localhost:10002。
  */

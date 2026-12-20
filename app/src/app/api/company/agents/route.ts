@@ -2,6 +2,7 @@ import { companyAgents, registerAgent } from "@/server/agents";
 import { handle, HttpError, requireSession } from "@/server/session";
 
 /**
+ * Info: (20261209 - Luphia)
  * 公司帳戶的 AI Agent（只限法人帳戶的管理者）
  * GET ?entity=<法人地址> → 公司是否可登記、Agent 清單
  * POST { entity, name, purpose, homepage?, redirectUris?, scopes } → 登記；回應含 clientSecret（只顯示這一次）

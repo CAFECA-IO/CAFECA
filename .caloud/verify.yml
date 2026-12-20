@@ -1,4 +1,4 @@
-# Caloud 在獨立沙箱中從儲存庫根目錄執行。測試不需 KYC 模型或簽章裝置。
+# Info: (20261220 - Luphia) Caloud 在獨立沙箱中從儲存庫根目錄執行。測試不需 KYC 模型或簽章裝置。
 test:
   image: node:24.22.1-bookworm-slim
   setup: cd app && npm ci --ignore-scripts --no-audit --no-fund

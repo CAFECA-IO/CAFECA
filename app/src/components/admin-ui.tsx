@@ -9,19 +9,20 @@ import { CardSkeleton, FormSkeleton, ListSkeleton, TableSkeleton } from "./skele
 import { Button, Panel, cx, errMsg, inputCls } from "./ui";
 
 /**
+ * Info: (20261210 - Luphia)
  * 管理後台共用元件（設計規範見 docs/admin-design.md）。
  * 每一頁都用 AdminPage 作外框；區塊用 AdminSection 或 Panel；操作結果與錯誤用 useToast；
  * 會改變資料、影響使用者或無法復原的操作一律先經 useConfirm 的確認對話框，不使用 window.confirm／prompt。
  */
 
-// ───────────────────────── 頁面外框 ─────────────────────────
+// Info: (20261210 - Luphia) ───────────────────────── 頁面外框 ─────────────────────────
 
 const WIDTH = {
-  /** 表單、設定 */
+  /** Info: (20261210 - Luphia) 表單、設定 */
   narrow: "max-w-3xl",
-  /** 一般頁面 */
+  /** Info: (20261210 - Luphia) 一般頁面 */
   default: "max-w-5xl",
-  /** 清單＋詳情、寬表格 */
+  /** Info: (20261210 - Luphia) 清單＋詳情、寬表格 */
   wide: "max-w-7xl",
 } as const;
 
@@ -34,11 +35,11 @@ export function AdminPage({
   children,
 }: {
   title: string;
-  /** 一句話說明這頁做什麼，或依據的條款 */
+  /** Info: (20261210 - Luphia) 一句話說明這頁做什麼，或依據的條款 */
   description?: ReactNode;
-  /** 右上角的次要資訊，例如「複核人：…」 */
+  /** Info: (20261210 - Luphia) 右上角的次要資訊，例如「複核人：…」 */
   meta?: ReactNode;
-  /** 右上角的操作：篩選、重新整理、新增 */
+  /** Info: (20261210 - Luphia) 右上角的操作：篩選、重新整理、新增 */
   actions?: ReactNode;
   width?: keyof typeof WIDTH;
   children: ReactNode;
@@ -62,7 +63,7 @@ export function AdminPage({
   );
 }
 
-/** 頁內的區塊標題（同一頁的分組） */
+/** Info: (20261210 - Luphia) 頁內的區塊標題（同一頁的分組） */
 export function AdminSection({ title, description, action, children }: { title: string; description?: ReactNode; action?: ReactNode; children: ReactNode }) {
   return (
     <section className="space-y-2">
@@ -78,7 +79,7 @@ export function AdminSection({ title, description, action, children }: { title: 
   );
 }
 
-/** 載入中：依版面選 skeleton（list：案件或卡片清單；table：表格；form：設定頁；cards：多張卡片） */
+/** Info: (20261211 - Luphia) 載入中：依版面選 skeleton（list：案件或卡片清單；table：表格；form：設定頁；cards：多張卡片） */
 export function AdminLoading({ variant = "list", rows }: { variant?: "list" | "table" | "form" | "cards"; rows?: number }) {
   if (variant === "table") return <TableSkeleton rows={rows ?? 6} />;
   if (variant === "form") return <FormSkeleton fields={rows ?? 4} />;
@@ -86,12 +87,12 @@ export function AdminLoading({ variant = "list", rows }: { variant?: "list" | "t
   return <ListSkeleton rows={rows ?? 4} avatar={false} />;
 }
 
-/** 空狀態：放在 Panel 或區塊內的精簡版（靜態插圖＋文字） */
+/** Info: (20261211 - Luphia) 空狀態：放在 Panel 或區塊內的精簡版（靜態插圖＋文字） */
 export function AdminEmpty({ children, art = "list", description }: { children: string; art?: EmptyArtKind; description?: ReactNode }) {
   return <EmptyState compact art={art} title={children} description={description} />;
 }
 
-/** 檢查項目的狀態圓點 */
+/** Info: (20261210 - Luphia) 檢查項目的狀態圓點 */
 export function StatusDot({ ok }: { ok: boolean | null }) {
   return (
     <span
@@ -106,7 +107,7 @@ export function StatusDot({ ok }: { ok: boolean | null }) {
   );
 }
 
-/** 統計數字。`compact` 用在側欄的小方格 */
+/** Info: (20261210 - Luphia) 統計數字。`compact` 用在側欄的小方格 */
 export function AdminStat({ label, value, href, sub, compact }: { label: string; value: number | string; href?: string; sub?: string; compact?: boolean }) {
   const v = typeof value === "number" ? value.toLocaleString("zh-TW") : value;
   const body = compact ? (
@@ -124,7 +125,7 @@ export function AdminStat({ label, value, href, sub, compact }: { label: string;
   return href ? <Link href={href}>{body}</Link> : body;
 }
 
-/** 可複製的公開值（地址、tx hash）。不可用於任何機密值 */
+/** Info: (20261210 - Luphia) 可複製的公開值（地址、tx hash）。不可用於任何機密值 */
 export function CopyValue({ value, copy }: { value: string; copy?: string }) {
   const [copied, setCopied] = useState(false);
   return (
@@ -145,19 +146,19 @@ export function CopyValue({ value, copy }: { value: string; copy?: string }) {
   );
 }
 
-// ───────────────────────── 確認對話框 ─────────────────────────
+// Info: (20261210 - Luphia) ───────────────────────── 確認對話框 ─────────────────────────
 
 export type ConfirmOptions = {
   title: string;
-  /** 會發生什麼事、影響誰、能否復原 */
+  /** Info: (20261210 - Luphia) 會發生什麼事、影響誰、能否復原 */
   body?: ReactNode;
   confirmLabel?: string;
   cancelLabel?: string;
-  /** danger：刪除、退件、停用、暫停、更換金鑰等 */
+  /** Info: (20261210 - Luphia) danger：刪除、退件、停用、暫停、更換金鑰等 */
   tone?: "default" | "danger";
-  /** 需要輸入這段文字才能確認（無法復原的操作） */
+  /** Info: (20261210 - Luphia) 需要輸入這段文字才能確認（無法復原的操作） */
   requireText?: string;
-  /** 需要填寫的欄位（例如原因）；確認後回傳填寫的內容 */
+  /** Info: (20261210 - Luphia) 需要填寫的欄位（例如原因）；確認後回傳填寫的內容 */
   input?: { label: string; placeholder?: string; minLength?: number; multiline?: boolean; initial?: string };
 };
 
@@ -165,6 +166,7 @@ type Pending = ConfirmOptions & { resolve: (v: string | false) => void };
 const ConfirmCtx = createContext<((o: ConfirmOptions) => Promise<string | false>) | null>(null);
 
 /**
+ * Info: (20261210 - Luphia)
  * 確認對話框：`const confirm = useConfirm(); const ok = await confirm({...})`
  * 取消時回傳 false；確認時回傳 input 的內容（沒有 input 時為空字串，所以請以 `=== false` 判斷取消）。
  */
@@ -204,14 +206,14 @@ function ConfirmDialog({ o, onClose }: { o: Pending; onClose: (v: string | false
     const prev = document.activeElement as HTMLElement | null;
     if (first.current) first.current.focus();
     else box.current?.focus();
-    // capture：先於頁面自己的 Escape（例如抽屜）處理，並阻止往下傳
+    // Info: (20261210 - Luphia) capture：先於頁面自己的 Escape（例如抽屜）處理，並阻止往下傳
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
         e.stopPropagation();
         onClose(false);
       }
       if (e.key === "Tab" && box.current) {
-        // 焦點留在對話框內
+        // Info: (20261210 - Luphia) 焦點留在對話框內
         const els = box.current.querySelectorAll<HTMLElement>("button, input, textarea");
         const list = [...els].filter((x) => !x.hasAttribute("disabled"));
         if (!list.length) return;
@@ -313,7 +315,7 @@ function ConfirmDialog({ o, onClose }: { o: Pending; onClose: (v: string | false
   );
 }
 
-// ───────────────────────── Toast ─────────────────────────
+// Info: (20261210 - Luphia) ───────────────────────── Toast ─────────────────────────
 
 type ToastTone = "ok" | "danger" | "info";
 type ToastItem = { id: number; tone: ToastTone; text: string };
@@ -321,6 +323,7 @@ type ToastApi = { ok: (text: string) => void; error: (e: unknown) => void; info:
 const ToastCtx = createContext<ToastApi | null>(null);
 
 /**
+ * Info: (20261210 - Luphia)
  * 操作結果與錯誤訊息：`const toast = useToast(); toast.ok("已儲存"); toast.error(e)`。
  * 成功 4 秒、錯誤 10 秒後自動關閉，滑鼠停留時暫停；一次最多 4 則。
  * 必須留在畫面上的內容（只顯示一次的金鑰、邀請連結、檢查結果）不要用 toast，改用頁面上的 Notice。

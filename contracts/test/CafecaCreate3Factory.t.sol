@@ -34,7 +34,7 @@ contract CafecaCreate3FactoryTest is Test {
         assertEq(Box(got).peer(), address(0xBEEF));
     }
 
-    /// 循環依賴：A 的建構子需要 B 的地址、B 需要 A；以預測地址先部署 A 再部署 B
+    /// Info: (20261207 - Luphia) 循環依賴：A 的建構子需要 B 的地址、B 需要 A；以預測地址先部署 A 再部署 B
     function test_circularReferences() public {
         CafecaCreate3Factory f = _factory();
         bytes32 sa = keccak256("A");
@@ -49,7 +49,7 @@ contract CafecaCreate3FactoryTest is Test {
         assertEq(Box(b).peer(), a);
     }
 
-    /// 換鏈：工廠由專用金鑰在 nonce 0 部署 → 每條鏈地址相同；部署地址只取決於（工廠、部署者、salt），
+    /// Info: (20261207 - Luphia) 換鏈：工廠由專用金鑰在 nonce 0 部署 → 每條鏈地址相同；部署地址只取決於（工廠、部署者、salt），
     /// 與建構子參數無關 → 每條鏈上 CAFECA 合約地址相同
     function test_sameAddressAcrossChains() public {
         bytes32 salt = keccak256("CAFECA_V2/IdentityAccountFactory");
@@ -62,7 +62,7 @@ contract CafecaCreate3FactoryTest is Test {
         address onChainA = f1.deploy(salt, abi.encodePacked(type(Box).creationCode, abi.encode(uint256(1), address(1))));
         vm.revertToState(snap);
 
-        // 另一條鏈：同一個工廠地址、不同的建構子參數
+        // Info: (20261207 - Luphia) 另一條鏈：同一個工廠地址、不同的建構子參數
         vm.chainId(28222);
         vm.prank(deployer);
         address onChainB = f1.deploy(salt, abi.encodePacked(type(Box).creationCode, abi.encode(uint256(99), address(2))));

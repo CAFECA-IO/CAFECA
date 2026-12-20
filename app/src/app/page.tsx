@@ -42,7 +42,7 @@ export default function Landing() {
       </header>
 
       <main>
-        {/* ── Hero ── */}
+        {/* Info: (20260927 - Luphia) ── Hero ── */}
         <section className="mx-auto grid max-w-6xl items-center gap-10 px-4 pb-16 pt-12 sm:px-6 md:grid-cols-[1.1fr_0.9fr] md:pt-20">
           <div>
             <p className="text-gradient text-sm font-semibold tracking-[0.2em]">CAFECA 數位身分證</p>
@@ -74,7 +74,7 @@ export default function Landing() {
           </div>
         </section>
 
-        {/* ── 是什麼 ── */}
+        {/* Info: (20260927 - Luphia) ── 是什麼 ── */}
         <Section id="what" eyebrow="是什麼" title="數位身分證是一把鑰匙、一份證明，也是一張通行證">
           <div className="grid gap-4 md:grid-cols-3">
             <Feature
@@ -114,7 +114,7 @@ export default function Landing() {
           </div>
         </Section>
 
-        {/* ── 為什麼需要 ── */}
+        {/* Info: (20260927 - Luphia) ── 為什麼需要 ── */}
         <Section id="why" eyebrow="為什麼需要" title="網路上的「你」，太容易被偷走、被冒用、被過度蒐集" tone="alt">
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
             <Problem
@@ -136,7 +136,7 @@ export default function Landing() {
           </div>
         </Section>
 
-        {/* ── 怎麼使用 ── */}
+        {/* Info: (20260927 - Luphia) ── 怎麼使用 ── */}
         <Section id="how" eyebrow="怎麼使用" title="一個身分，用在生活的每個地方">
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
             <UseCase n="01" title="聊天、視訊與檔案分享" body="以 @代稱 或掃描身分 QR 開始聊天；訊息、位置、視訊通話與檔案分享透過 DropHere CAFECA Room 傳送。" />
@@ -148,7 +148,7 @@ export default function Landing() {
           </div>
         </Section>
 
-        {/* ── 三種金鑰 ── */}
+        {/* Info: (20260927 - Luphia) ── 三種金鑰 ── */}
         <Section
           id="keys"
           eyebrow="安全設計"
@@ -198,7 +198,7 @@ export default function Landing() {
           </div>
         </Section>
 
-        {/* ── 開始 ── */}
+        {/* Info: (20260927 - Luphia) ── 開始 ── */}
         <Section id="start" eyebrow="開始使用" title="三個步驟，由淺入深">
           <ol className="grid gap-4 md:grid-cols-3">
             <Step
@@ -225,7 +225,7 @@ export default function Landing() {
           </div>
         </Section>
 
-        {/* ── FAQ ── */}
+        {/* Info: (20260927 - Luphia) ── FAQ ── */}
         <Section id="faq" eyebrow="常見問題" title="如果……怎麼辦？" tone="alt">
           <div className="mx-auto max-w-3xl divide-y divide-line rounded-2xl border border-line bg-surface">
             <Faq q="手機掉了怎麼辦？">
@@ -264,7 +264,7 @@ export default function Landing() {
   );
 }
 
-// ───────────────────────── 版面元件 ─────────────────────────
+// Info: (20260927 - Luphia) ───────────────────────── 版面元件 ─────────────────────────
 
 function Section({
   id,

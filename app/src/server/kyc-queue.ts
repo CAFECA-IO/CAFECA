@@ -13,6 +13,7 @@ import { read, update, type KycCase } from "./store";
 import { addSystemNotice } from "./system-notices";
 
 /**
+ * Info: (20260929 - Luphia)
  * KYC 驗證工作佇列：收件後立刻回應，驗證在背景依序執行（模型推論約 10–30 秒）。
  * 伺服器重啟後，狀態仍為 pending／processing 的案件會重新排入。
  */
@@ -37,7 +38,7 @@ export async function saveCase(account: string, c: KycCase, patch?: (rec: NonNul
     patch?.(rec);
     return before;
   });
-  // 系統通知（小鈴鐺）：審核結果確定時通知會員
+  // Info: (20261210 - Luphia) 系統通知（小鈴鐺）：審核結果確定時通知會員
   if (prev !== c.status && (c.status === "approved" || c.status === "rejected")) {
     const recover = c.purpose === "recover";
     await addSystemNotice(
@@ -100,6 +101,7 @@ async function drain() {
 }
 
 /**
+ * Info: (20260929 - Luphia)
  * 核准後的鏈上動作（自動通過與人工核准共用）：
  * - onboard：寫入 L2（v1＋v2），記錄統一編號 HMAC；平台備援金鑰的授權在使用者查詢結果時產生
  * - recover：確認與開戶時是同一人後，以平台備援金鑰發起 initiateRecovery
@@ -117,10 +119,10 @@ export async function finalize(account: string, id: string, reviewer?: string) {
       });
       return;
     }
-    // recover
+    // Info: (20260929 - Luphia) recover
     const s = await read();
     const rec = s.kyc[keyOf(s, account)!];
-    // 比對對象：目前依據的核准案件（最新一筆、尚未因保存期限清除；可能是開戶或上一次恢復）
+    // Info: (20260930 - Luphia) 比對對象：目前依據的核准案件（最新一筆、尚未因保存期限清除；可能是開戶或上一次恢復）
     const onboard = (rec.cases ?? []).filter((x) => x.status === "approved" && !x.purgedAt && x.id !== c.id).sort((a, b) => (b.processedAt ?? b.createdAt) - (a.processedAt ?? a.createdAt))[0];
     if (!onboard) throw new Error("找不到開戶時的實名紀錄");
     if (!reviewer) {
@@ -151,7 +153,7 @@ export async function finalize(account: string, id: string, reviewer?: string) {
   }
 }
 
-/** 給使用者看的案件狀態（不含分數與欄位） */
+/** Info: (20260929 - Luphia) 給使用者看的案件狀態（不含分數與欄位） */
 export function publicView(c: KycCase) {
   const reasons = Object.values(c.checks).filter((x) => !x.ok).map((x) => x.detail);
   return {
@@ -161,7 +163,7 @@ export function publicView(c: KycCase) {
     createdAt: c.createdAt,
     reasons: c.status === "rejected" ? reasons.slice(0, 3) : [],
     result: c.result ?? null,
-    /** 使用者送出的內容（證件以 /api/kyc/file 取得，只能看自己的；臉部影片不提供給使用者端） */
+    /** Info: (20260929 - Luphia) 使用者送出的內容（證件以 /api/kyc/file 取得，只能看自己的；臉部影片不提供給使用者端） */
     submitted: { actions: c.actions.map((x) => x.action) },
     processedAt: c.processedAt ?? null,
     reviewedAt: c.review?.at ?? null,

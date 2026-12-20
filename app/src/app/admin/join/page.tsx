@@ -6,7 +6,7 @@ import { Suspense, useEffect, useState } from "react";
 import { adminCall, newStaffPasskey } from "@/components/admin-login";
 import { Button, Notice, Panel, errMsg } from "@/components/ui";
 
-/** 受邀人員加入：在自己的裝置建立管理後台 Passkey */
+/** Info: (20260929 - Luphia) 受邀人員加入：在自己的裝置建立管理後台 Passkey */
 export default function JoinPage() {
   return (
     <Suspense fallback={null}>

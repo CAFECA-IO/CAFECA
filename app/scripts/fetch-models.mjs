@@ -1,5 +1,8 @@
-// 把 MediaPipe 的 wasm 與臉部模型放到 public/mediapipe（自架，KYC 期間不向第三方 CDN 取檔）
-// 由 npm install（postinstall）自動執行；離線時略過，之後可手動執行 npm run fetch-models
+/**
+ * Info: (20260927 - Luphia)
+ * 把 MediaPipe 的 wasm 與臉部模型放到 public/mediapipe（自架，KYC 期間不向第三方 CDN 取檔）
+ * 由 npm install（postinstall）自動執行；離線時略過，之後可手動執行 npm run fetch-models
+ */
 import { cpSync, existsSync, mkdirSync, writeFileSync } from "fs";
 import path from "path";
 
@@ -25,12 +28,15 @@ if (!existsSync(model)) {
   }
 }
 
-// ───────────────────────── KYC 後台模型（伺服器端，規格 §14.6） ─────────────────────────
-// 放在 models/kyc（不進 git、不對外提供）。來源皆為 Hugging Face 上 Apache-2.0 授權的權重：
-// - YuNet 人臉偵測、SFace 人臉特徵（OpenCV Zoo）
-// - MediaPipe 臉部 478 點（與裝置端同一份權重，轉成 ONNX）
-// - PP-OCRv5 文字偵測與辨識（繁簡中文）
-// - Whisper base（語音辨識，核對念出的數字）
+/**
+ * Info: (20260929 - Luphia)
+ * ───────────────────────── KYC 後台模型（伺服器端，規格 §14.6） ─────────────────────────
+ * 放在 models/kyc（不進 git、不對外提供）。來源皆為 Hugging Face 上 Apache-2.0 授權的權重：
+ * - YuNet 人臉偵測、SFace 人臉特徵（OpenCV Zoo）
+ * - MediaPipe 臉部 478 點（與裝置端同一份權重，轉成 ONNX）
+ * - PP-OCRv5 文字偵測與辨識（繁簡中文）
+ * - Whisper base（語音辨識，核對念出的數字）
+ */
 const kyc = path.join(root, "models", "kyc");
 const HF = "https://huggingface.co";
 const FILES = [
@@ -62,7 +68,7 @@ if (process.env.KYC_SKIP_MODELS === "1") {
       console.warn(`無法下載 ${name}（${e.message}）`);
     }
   }
-  // PP-OCRv5 字典：從 inference.yml 的 character_dict 取出
+  // Info: (20260929 - Luphia) PP-OCRv5 字典：從 inference.yml 的 character_dict 取出
   const yml = path.join(kyc, "ppocrv5_rec.yml");
   const dict = path.join(kyc, "ppocrv5_dict.txt");
   if (existsSync(yml) && !existsSync(dict)) {

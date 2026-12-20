@@ -3,6 +3,7 @@ import nodemailer, { type Transporter } from "nodemailer";
 import { HttpError } from "./session";
 
 /**
+ * Info: (20261208 - Luphia)
  * 寄信（SMTP）：SMTP_URL 例 smtps://user:pass@smtp.example.com:465；MAIL_FROM 例 "CAFECA <no-reply@cafeca.io>"。
  * 未設定 SMTP_URL 時：開發環境把信件內容印在伺服器 log；正式環境回 503（不假裝寄出）。
  */

@@ -2,6 +2,7 @@ import { inviteStaff, listStaff, manageStaff, requireStaff, ROLE_LABEL, ROLES, w
 import { handle } from "@/server/session";
 
 /**
+ * Info: (20260929 - Luphia)
  * 人員管理（admin）
  * GET → 人員列表
  * POST { action: "invite", name, roles[] } → 邀請碼（只顯示一次）

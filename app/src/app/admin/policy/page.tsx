@@ -17,7 +17,7 @@ type Res = {
   pending: { account: string; caseId: string; why: string; days: number }[];
 };
 
-/** 調閱時限與保存期限：目前生效的數值（草案或法遵定案）、即將清除的案件 */
+/** Info: (20260930 - Luphia) 調閱時限與保存期限：目前生效的數值（草案或法遵定案）、即將清除的案件 */
 export default function PolicyPage() {
   const [data, setData] = useState<Res | null>(null);
   const [needLogin, setNeedLogin] = useState(false);
@@ -33,6 +33,7 @@ export default function PolicyPage() {
     }
   }, [toast]);
   useEffect(() => {
+    // Deprecated: (20261220 - Luphia) remove eslint-disable
     // eslint-disable-next-line react-hooks/set-state-in-effect
     load();
   }, [load]);

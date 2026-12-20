@@ -1,29 +1,29 @@
 #!/usr/bin/env bash
-# CAFECA 錢包伺服器部署（在跑 cafeca.io 的那台伺服器、app 目錄下執行）
+# Info: (20260929 - Luphia) CAFECA 錢包伺服器部署（在跑 cafeca.io 的那台伺服器、app 目錄下執行）
 #
-#   PUBLIC_ORIGIN=https://cafeca.io npm run deploy:server
+# Info: (20260929 - Luphia)   PUBLIC_ORIGIN=https://cafeca.io npm run deploy:server
 #
-# 依序：安裝 ffmpeg → 更新程式 → npm install（含 KYC 模型）→ 補齊 .env.local →
-#       （需要時）增量部署 IdentityRegistry v2 → 建置 → 重新啟動 → 排程 /api/identity/sync → 檢查
-# 每一步都可以重複執行；已完成的步驟會自動略過。
+# Info: (20260929 - Luphia) 依序：安裝 ffmpeg → 更新程式 → npm install（含 KYC 模型）→ 補齊 .env.local →
+# Info: (20260929 - Luphia)       （需要時）增量部署 IdentityRegistry v2 → 建置 → 重新啟動 → 排程 /api/identity/sync → 檢查
+# Info: (20260929 - Luphia) 每一步都可以重複執行；已完成的步驟會自動略過。
 #
-# 選項（環境變數）
-#   PUBLIC_ORIGIN      對外網址，例 https://cafeca.io（第一次必填，之後從 .env.local 讀）
-#   SKIP_PULL=1        不執行 git pull
-#   SKIP_IDENTITY=1    不自動執行 npm run deploy -- --identity
-#   SKIP_ENTITY=1      不自動執行 npm run deploy -- --entity（法人帳戶合約）
-#   SKIP_CRON=1        不建立 /api/identity/sync 的 crontab
-#   SKIP_ANCHOR=1      不部署稽核紀錄上鏈合約 AuditAnchor
-#   DEPLOY_ERC7739=1   部署 ERC-7739 世代（KeyringValidator2 等，docs/erc7739-deploy.md）；預設不部署，需明確開啟
-#   PM2_NAME=cafeca    以 pm2 管理時的程序名稱（預設 cafeca）
-#   SYSTEMD_UNIT=xxx   以 systemd 管理時的服務名稱（設定後改用 systemctl restart）
-#   PORT=10002         npm start 的埠（與 package.json 一致）
+# Info: (20260929 - Luphia) 選項（環境變數）
+# Info: (20260929 - Luphia)   PUBLIC_ORIGIN      對外網址，例 https://cafeca.io（第一次必填，之後從 .env.local 讀）
+# Info: (20260929 - Luphia)   SKIP_PULL=1        不執行 git pull
+# Info: (20260929 - Luphia)   SKIP_IDENTITY=1    不自動執行 npm run deploy -- --identity
+# Info: (20260929 - Luphia)   SKIP_ENTITY=1      不自動執行 npm run deploy -- --entity（法人帳戶合約）
+# Info: (20260929 - Luphia)   SKIP_CRON=1        不建立 /api/identity/sync 的 crontab
+# Info: (20260930 - Luphia)   SKIP_ANCHOR=1      不部署稽核紀錄上鏈合約 AuditAnchor
+# Info: (20261211 - Luphia)   DEPLOY_ERC7739=1   部署 ERC-7739 世代（KeyringValidator2 等，docs/erc7739-deploy.md）；預設不部署，需明確開啟
+# Info: (20260929 - Luphia)   PM2_NAME=cafeca    以 pm2 管理時的程序名稱（預設 cafeca）
+# Info: (20260929 - Luphia)   SYSTEMD_UNIT=xxx   以 systemd 管理時的服務名稱（設定後改用 systemctl restart）
+# Info: (20260929 - Luphia)   PORT=10002         npm start 的埠（與 package.json 一致）
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
 APP_DIR="$(pwd)"
 ENV_FILE="$APP_DIR/.env.local"
-# 這台伺服器是正式環境，金鑰沿用 .env.local（npm run deploy 依 CAFECA_ENV／CAFECA_ENV_FILE 決定金鑰檔與部署檔）
+# Info: (20261207 - Luphia) 這台伺服器是正式環境，金鑰沿用 .env.local（npm run deploy 依 CAFECA_ENV／CAFECA_ENV_FILE 決定金鑰檔與部署檔）
 export CAFECA_ENV="${CAFECA_ENV:-production}"
 export CAFECA_ENV_FILE="${CAFECA_ENV_FILE:-.env.local}"
 PM2_NAME="${PM2_NAME:-cafeca}"
@@ -47,7 +47,7 @@ env_set() {
   fi
 }
 
-# ───────────────────────── 1. ffmpeg ─────────────────────────
+# Info: (20260929 - Luphia) ───────────────────────── 1. ffmpeg ─────────────────────────
 step "ffmpeg（KYC 解碼臉部影片與音訊）"
 if command -v ffmpeg >/dev/null; then
   ok "已安裝：$(ffmpeg -version | head -1)"
@@ -62,7 +62,7 @@ else
   ok "已安裝：$(ffmpeg -version | head -1)"
 fi
 
-# ───────────────────────── 2. 程式碼 ─────────────────────────
+# Info: (20260929 - Luphia) ───────────────────────── 2. 程式碼 ─────────────────────────
 step "更新程式碼"
 if [ "${SKIP_PULL:-}" = "1" ]; then
   warn "SKIP_PULL=1，略過 git pull"
@@ -76,11 +76,11 @@ else
   warn "不是 git 目錄，略過"
 fi
 
-# ───────────────────────── 3. 相依套件與模型 ─────────────────────────
+# Info: (20260929 - Luphia) ───────────────────────── 3. 相依套件與模型 ─────────────────────────
 step "npm install（postinstall 會下載 MediaPipe 與 KYC 模型，約 140 MB）"
 want_node="$(tr -d ' \n' < "$APP_DIR/../.nvmrc" 2>/dev/null || echo 24.22.1)"
 if [ "$(node -v 2>/dev/null)" != "v$want_node" ]; then
-  # 有 nvm 時自動安裝並切換到指定版本
+  # Info: (20261022 - Luphia) 有 nvm 時自動安裝並切換到指定版本
   if [ -s "${NVM_DIR:-$HOME/.nvm}/nvm.sh" ]; then
     # shellcheck disable=SC1091
     . "${NVM_DIR:-$HOME/.nvm}/nvm.sh"
@@ -97,7 +97,7 @@ for f in face_detection_yunet_2023mar.onnx face_recognition_sface_2021dec.onnx f
 done
 [ "$missing" = 0 ] && ok "KYC 模型齊全" || warn "模型不齊：後台驗證會把案件全部轉人工。請確認伺服器可連 huggingface.co 後重跑 npm run fetch-models"
 
-# ───────────────────────── 4. .env.local ─────────────────────────
+# Info: (20260929 - Luphia) ───────────────────────── 4. .env.local ─────────────────────────
 step "設定 .env.local"
 [ -f "$ENV_FILE" ] || die "找不到 .env.local（部署者私鑰與服務金鑰）。第一次部署請先執行 npm run deploy"
 origin="${PUBLIC_ORIGIN:-$(env_get PUBLIC_ORIGIN)}"
@@ -138,7 +138,7 @@ if [ "$(env_get CAFECA_MODE)" = "production" ]; then
 fi
 [ "$(env_get KYC_AUTO_APPROVE)" = "1" ] && ok "KYC_AUTO_APPROVE=1（高信心案件自動通過）" || ok "KYC_AUTO_APPROVE 未開啟：所有案件轉人工複核（門檻校準前的預設）"
 
-# ───────────────────────── 5. IdentityRegistry v2 ─────────────────────────
+# Info: (20260929 - Luphia) ───────────────────────── 5. IdentityRegistry v2 ─────────────────────────
 step "IdentityRegistry v2"
 dep_file="deployments/${CAFECA_NETWORK:-borgchain}.${CAFECA_ENV:-production}.json"
 if node -e "process.exit(require('./$dep_file').identityRegistry ? 0 : 1)" 2>/dev/null; then
@@ -150,7 +150,7 @@ else
   npm run deploy -- --identity
 fi
 
-# ───────────────────────── 5b. 法人帳戶合約 ─────────────────────────
+# Info: (20260929 - Luphia) ───────────────────────── 5b. 法人帳戶合約 ─────────────────────────
 step "法人帳戶合約（MemberValidator＋EntityAccountFactory）"
 dep_file="deployments/${CAFECA_NETWORK:-borgchain}.${CAFECA_ENV:-production}.json"
 if node -e "process.exit(require('./$dep_file').entityFactory ? 0 : 1)" 2>/dev/null; then
@@ -164,7 +164,7 @@ else
   npm run deploy -- --entity
 fi
 
-# ───────────────────────── 5c. 稽核紀錄上鏈合約 ─────────────────────────
+# Info: (20260930 - Luphia) ───────────────────────── 5c. 稽核紀錄上鏈合約 ─────────────────────────
 step "稽核紀錄上鏈（AuditAnchor）"
 dep_file="deployments/${CAFECA_NETWORK:-borgchain}.${CAFECA_ENV:-production}.json"
 if node -e "process.exit(require('./$dep_file').auditAnchor ? 0 : 1)" 2>/dev/null; then
@@ -176,7 +176,7 @@ else
   npm run deploy -- --anchor
 fi
 
-# ───────────────────────── 5d. ERC-7739 世代 ─────────────────────────
+# Info: (20261211 - Luphia) ───────────────────────── 5d. ERC-7739 世代 ─────────────────────────
 step "ERC-7739 世代（KeyringValidator2、RecoveryValidator2、第三版工廠）"
 dep_file="deployments/${CAFECA_NETWORK:-borgchain}.${CAFECA_ENV:-production}.json"
 if node -e "process.exit(require('./$dep_file').keyring2 ? 0 : 1)" 2>/dev/null; then
@@ -188,11 +188,11 @@ else
   warn "尚未部署。確認 staging 驗證與合約稽核完成後，以 DEPLOY_ERC7739=1 npm run deploy:server 部署（docs/erc7739-deploy.md）"
 fi
 
-# ───────────────────────── 6. 建置 ─────────────────────────
+# Info: (20260929 - Luphia) ───────────────────────── 6. 建置 ─────────────────────────
 step "npm run build（合約地址在建置時寫入，部署合約後一定要重新建置）"
 npm run build
 
-# ───────────────────────── 7. 重新啟動 ─────────────────────────
+# Info: (20260929 - Luphia) ───────────────────────── 7. 重新啟動 ─────────────────────────
 step "重新啟動"
 if [ -n "${SYSTEMD_UNIT:-}" ]; then
   sudo_cmd systemctl restart "$SYSTEMD_UNIT"
@@ -206,7 +206,7 @@ else
   warn "沒有 pm2 也沒有設定 SYSTEMD_UNIT：請用你平常的方式重新啟動 npm start（或 npm i -g pm2 後重跑）"
 fi
 
-# ───────────────────────── 8. 排程 ─────────────────────────
+# Info: (20260929 - Luphia) ───────────────────────── 8. 排程 ─────────────────────────
 step "排程 /api/identity/sync（恢復後重新簽發或暫停實名證明）與 /api/entity/sync（法人每日監控）"
 cron_line="*/5 * * * * curl -fsS -X POST $origin/api/identity/sync > /dev/null 2>&1 # cafeca-identity-sync"
 cron_entity="17 3 * * * curl -fsS -X POST $origin/api/entity/sync > /dev/null 2>&1 # cafeca-entity-sync"
@@ -220,7 +220,7 @@ else
   warn "沒有 crontab，請自行每 5 分鐘呼叫：curl -X POST $origin/api/identity/sync"
 fi
 
-# ───────────────────────── 9. 檢查 ─────────────────────────
+# Info: (20260929 - Luphia) ───────────────────────── 9. 檢查 ─────────────────────────
 step "檢查"
 cfg=""
 for i in $(seq 1 30); do

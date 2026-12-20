@@ -5,7 +5,7 @@ import { contractKeys, type ContractKey } from "@/lib/deployment";
 import { env } from "./env";
 import { HttpError } from "./session";
 
-// 與 scripts/deploy.ts 的建構子對照。檢查同一高度的程式碼及不可變的合約關聯。
+// Info: (20261220 - Luphia) 與 scripts/deploy.ts 的建構子對照。檢查同一高度的程式碼及不可變的合約關聯。
 type Link = [ContractKey, string, ContractKey];
 function links(d: Deployment): Link[] {
   return [
@@ -32,7 +32,7 @@ export interface ContractReader {
 }
 
 function rpcReader(): ContractReader {
-  // 僅採用伺服器已設定的 RPC，不接受使用者指定網址，也不需要簽署金鑰。
+  // Info: (20261220 - Luphia) 僅採用伺服器已設定的 RPC，不接受使用者指定網址，也不需要簽署金鑰。
   const client = createPublicClient({ chain: cafecaChain, transport: http(env.rpcUrl, { timeout: 8000, retryCount: 0 }) });
   return {
     async network() {

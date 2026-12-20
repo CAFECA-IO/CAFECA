@@ -1,10 +1,11 @@
 /**
+ * Info: (20260929 - Luphia)
  * 正式模式（CAFECA_MODE=production）：上線閘門（規格 §16.6 P3-A4）。
  * 正式模式下，以下設定一律拒絕啟動；開發與測試網維持原本行為。
  */
 export const productionMode = () => process.env.CAFECA_MODE === "production";
 
-/** 正式模式不允許的設定：[環境變數, 說明] */
+/** Info: (20260929 - Luphia) 正式模式不允許的設定：[環境變數, 說明] */
 const FORBIDDEN: [string, (v: string) => boolean, string][] = [
   ["KYC_PROTOTYPE_AUTO_APPROVE", (v) => v === "1" || v === "true", "原型模式會略過 OCR、活體與人臉比對，全部放行"],
   ["NEXT_PUBLIC_KYC_SIMULATE", (v) => v === "1" || v === "true", "前端活體步驟改為按鈕模擬"],

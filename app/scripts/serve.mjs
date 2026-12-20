@@ -1,6 +1,6 @@
 import { fork } from "node:child_process";
 
-// 容器 PID 1 保持不變。等舊的 Next.js 程序結束後才啟動下一版，兩者不共寫 data。
+// Info: (20261220 - Luphia) 容器 PID 1 保持不變。等舊的 Next.js 程序結束後才啟動下一版，兩者不共寫 data。
 let child;
 let stopping = false;
 function start() {
@@ -9,8 +9,11 @@ function start() {
   child.on("message", (message) => {
     if (message === "cafeca:reload-contracts" && !stopping && !reload) {
       reload = true;
-      // after() 通知時 HTTP socket 可能還在處理回應。讓 Node 先完成收尾，
-      // 避免立即查詢版本的 keep-alive 連線阻擋 server.close()。
+      /**
+       * Info: (20261220 - Luphia)
+       * after() 通知時 HTTP socket 可能還在處理回應。讓 Node 先完成收尾，
+       * 避免立即查詢版本的 keep-alive 連線阻擋 server.close()。
+       */
       const previous = child;
       setTimeout(() => {
         if (!stopping && previous === child) previous.kill("SIGTERM");

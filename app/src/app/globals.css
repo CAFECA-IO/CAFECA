@@ -1,6 +1,6 @@
 @import "tailwindcss";
 
-/* CAFECA 色彩：取自卡片設計（紫 → 洋紅 → 橘） */
+/* Info: (20260927 - Luphia) CAFECA 色彩：取自卡片設計（紫 → 洋紅 → 橘） */
 :root {
   --bg: #f3f4f9;
   --surface: #ffffff;
@@ -76,7 +76,7 @@ html,
 body {
   background: var(--bg);
   color: var(--ink);
-  /* 停用手機瀏覽器「往下拉重新整理」與頁面邊緣的回彈連鎖（聊天、通話中誤觸會中斷） */
+  /* Info: (20261211 - Luphia) 停用手機瀏覽器「往下拉重新整理」與頁面邊緣的回彈連鎖（聊天、通話中誤觸會中斷） */
   overscroll-behavior-y: none;
 }
 
@@ -84,7 +84,7 @@ body {
   background: linear-gradient(200deg, var(--brand-3) 0%, var(--brand-2) 45%, var(--brand) 100%);
 }
 
-/* 標誌與 app 圖示的漸層（取自品牌原稿：左上橘 → 右下洋紅） */
+/* Info: (20260927 - Luphia) 標誌與 app 圖示的漸層（取自品牌原稿：左上橘 → 右下洋紅） */
 .logo-gradient {
   background: linear-gradient(135deg, #f18344 0%, #e0608a 50%, #d537a6 100%);
 }
@@ -106,7 +106,7 @@ body {
 @keyframes rise { from { opacity: 0; transform: translateY(12px); } to { opacity: 1; transform: none; } }
 .rise { animation: rise 0.25s ease-out; }
 
-/* ───────── App 內頁（登入後）：深紫夜色主題，參考設計稿 ───────── */
+/* Info: (20260927 - Luphia) ───────── App 內頁（登入後）：深紫夜色主題，參考設計稿 ───────── */
 html.app-dark {
   --bg: #17122b;
   --surface: #221a3d;
@@ -130,7 +130,7 @@ html.app-dark {
   color-scheme: dark;
 }
 
-/* 頂部的洋紅光暈 */
+/* Info: (20260927 - Luphia) 頂部的洋紅光暈 */
 .app-glow {
   background:
     radial-gradient(60% 38% at 18% 0%, rgba(239, 93, 168, 0.45) 0%, rgba(239, 93, 168, 0) 70%),
@@ -139,13 +139,13 @@ html.app-dark {
   background-attachment: fixed;
 }
 
-/* 粉紅膠囊按鈕（設計稿主要按鈕） */
+/* Info: (20260927 - Luphia) 粉紅膠囊按鈕（設計稿主要按鈕） */
 .pill-gradient {
   background: linear-gradient(90deg, #f7709f 0%, #e0529c 55%, #c94fb8 100%);
   box-shadow: 0 10px 24px -10px rgba(239, 93, 168, 0.7);
 }
 
-/* 資產卡片：玻璃感 */
+/* Info: (20260927 - Luphia) 資產卡片：玻璃感 */
 .glass {
   background: linear-gradient(160deg, rgba(255, 255, 255, 0.1), rgba(255, 255, 255, 0.03));
   border: 1px solid rgba(255, 255, 255, 0.1);
@@ -163,7 +163,7 @@ html.app-dark .btn-primary {
   box-shadow: 0 10px 24px -12px rgba(239, 93, 168, 0.7);
 }
 
-/* ───────── 翻轉卡片（身分證、票券）───────── */
+/* Info: (20260927 - Luphia) ───────── 翻轉卡片（身分證、票券）───────── */
 .flip { perspective: 1400px; }
 .flip-inner {
   position: relative;
@@ -182,7 +182,7 @@ html.app-dark .btn-primary {
 @media (prefers-reduced-motion: reduce) {
   .flip-inner { transition: none; }
 }
-/* 票券的撕線 */
+/* Info: (20260927 - Luphia) 票券的撕線 */
 .ticket-perf {
   background-image: linear-gradient(90deg, rgba(255, 255, 255, 0.45) 50%, transparent 50%);
   background-size: 10px 1.5px;
@@ -190,7 +190,8 @@ html.app-dark .btn-primary {
   height: 1.5px;
 }
 
-/*
+/**
+ * Info: (20261208 - Luphia)
  * iOS Safari：字級小於 16px 的輸入框在聚焦時會自動放大頁面且不會縮回，
  * 造成畫面左右被裁切、固定在底部的選單與通話按鈕跑到可視範圍外。
  * 只在 iOS 把輸入框字級設為 16px（不設 maximum-scale，保留使用者手動縮放）。
@@ -203,7 +204,7 @@ html.app-dark .btn-primary {
   }
 }
 
-/* ───────── 聊天室插畫（components/room-art.tsx）：座頭鯨與海洋 ───────── */
+/* Info: (20261208 - Luphia) ───────── 聊天室插畫（components/room-art.tsx）：座頭鯨與海洋 ───────── */
 .whale-swim { animation: whale-swim 4s ease-in-out infinite; }
 .whale-tail { animation: whale-tail 2s ease-in-out infinite; transform-box: fill-box; transform-origin: 0% 50%; }
 .whale-bob { animation: whale-bob 4s ease-in-out infinite; }
@@ -231,7 +232,7 @@ html.app-dark .btn-primary {
   .whale-bubble, .whale-say { opacity: 1; }
 }
 
-/* ───────── 載入中的 skeleton（components/skeleton.tsx） ───────── */
+/* Info: (20261211 - Luphia) ───────── 載入中的 skeleton（components/skeleton.tsx） ───────── */
 .skeleton {
   position: relative;
   overflow: hidden;
@@ -245,7 +246,7 @@ html.app-dark .btn-primary {
   background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--surface) 55%, transparent), transparent);
   animation: skeleton-shine 1.4s ease-in-out infinite;
 }
-/* 等待超過 150 毫秒才顯示，載入很快時不會閃一下 */
+/* Info: (20261211 - Luphia) 等待超過 150 毫秒才顯示，載入很快時不會閃一下 */
 .skeleton-wrap {
   animation: skeleton-in 0.2s ease-out 0.15s both;
 }

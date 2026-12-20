@@ -11,6 +11,7 @@ import { useWallet } from "./wallet-provider";
 import { Button, Notice, TxLink, errMsg, useToast } from "./ui";
 
 /**
+ * Info: (20261207 - Luphia)
  * 既有裝置確認加入新裝置：顯示新裝置名稱與 6 位確認碼，使用者比對兩邊一致後以本機金鑰同意加入（資料庫立即生效，鏈上帳戶接著同步），
  * 再把身分地址回填到配對 session，讓新裝置完成登入。
  */
@@ -26,10 +27,10 @@ export function PairApprove({ link, onDone, onCancel }: { link: PairLink; onDone
     if (!wallet) return;
     setBusy(true);
     try {
-      // 新裝置與這台裝置在同一個 RP 網域註冊 passkey，rpIdHash 相同
+      // Info: (20260927 - Luphia) 新裝置與這台裝置在同一個 RP 網域註冊 passkey，rpIdHash 相同
       const rp = await rpIdHash();
       const keyId = keccak256(encodeAbiParameters([{ type: "bytes32" }, { type: "bytes32" }], [link.qx, link.qy]));
-      // 資料庫先生效（不需要區塊鏈），鏈上帳戶接著同步
+      // Info: (20261207 - Luphia) 資料庫先生效（不需要區塊鏈），鏈上帳戶接著同步
       const res = await addDeviceKey(wallet, { keyId, qx: link.qx, qy: link.qy, rpIdHash: rp, label: link.name }, confirmOnCard);
       await api("/api/link/complete", { id: link.session, address: wallet.address });
       toast(

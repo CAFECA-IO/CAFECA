@@ -22,7 +22,7 @@ export async function api<T>(path: string, body?: unknown, method?: string): Pro
   return json as T;
 }
 
-// ───────────────────────── 本機錢包資料 ─────────────────────────
+// Info: (20260927 - Luphia) ───────────────────────── 本機錢包資料 ─────────────────────────
 
 export type LocalWallet = {
   address: Address;
@@ -46,13 +46,13 @@ export function saveWallet(w: LocalWallet) {
   try {
     localStorage.setItem(KEY, JSON.stringify(w));
   } catch {
-    /* 無痕模式等 */
+    /* Info: (20260927 - Luphia) 無痕模式等 */
   }
   rememberIdentity(w.address);
   window.dispatchEvent(new Event("cafeca-wallet"));
 }
 
-/** 此瀏覽器曾使用過的身分（登出後保留，用來決定首頁預設顯示「登入」或「建立」） */
+/** Info: (20260927 - Luphia) 此瀏覽器曾使用過的身分（登出後保留，用來決定首頁預設顯示「登入」或「建立」） */
 const KNOWN = "cafeca.known.v1";
 
 export function rememberIdentity(address: Address) {
@@ -60,7 +60,7 @@ export function rememberIdentity(address: Address) {
     const list = JSON.parse(localStorage.getItem(KNOWN) ?? "[]") as string[];
     if (!list.includes(address)) localStorage.setItem(KNOWN, JSON.stringify([address, ...list].slice(0, 5)));
   } catch {
-    /* ignore */
+    /* Info: (20260927 - Luphia) ignore */
   }
 }
 
@@ -76,12 +76,12 @@ export function clearWallet() {
   try {
     localStorage.removeItem(KEY);
   } catch {
-    /* ignore */
+    /* Info: (20260927 - Luphia) ignore */
   }
   window.dispatchEvent(new Event("cafeca-wallet"));
 }
 
-// ───────────────────────── UserOp 送出 ─────────────────────────
+// Info: (20260927 - Luphia) ───────────────────────── UserOp 送出 ─────────────────────────
 
 export type Signer = (userOpHash: Hex, userOp: UserOp) => Promise<Hex>;
 
@@ -94,7 +94,7 @@ export async function submitOp(p: {
   initCode?: Hex;
   signer: Signer;
 }): Promise<OpResult> {
-  // 錢包合約還沒部署（身分先在資料庫登記）：第一次送出時一併部署
+  // Info: (20261207 - Luphia) 錢包合約還沒部署（身分先在資料庫登記）：第一次送出時一併部署
   const initCode = p.initCode ?? (await initCodeFor(p.sender));
   const { userOp, userOpHash } = await api<{ userOp: UserOp; userOpHash: Hex }>("/api/bundler/prepare", {
     sender: p.sender,
@@ -127,7 +127,7 @@ export async function preview(account: Address, callData: Hex): Promise<Preview>
   return { req, frozenOk, summaries: summaries as TxSummary[], ctxd };
 }
 
-/** 卡片自己由顯示內容計算 ctxd（不信任 App 或 RPC 給的值） */
+/** Info: (20260927 - Luphia) 卡片自己由顯示內容計算 ctxd（不信任 App 或 RPC 給的值） */
 export function ctxdOf(summaries: readonly TxSummary[]): Hex {
   return viemSha256(encodeSummaries(summaries));
 }
@@ -138,6 +138,7 @@ export type CardConfirm = (req: { summaries: TxSummary[]; challenge: Hex; title?
 }>;
 
 /**
+ * Info: (20260927 - Luphia)
  * 依權限矩陣自動選擇簽署方式：DAILY → 手機 passkey；MASTER → 卡片（螢幕確認）
  */
 export async function smartSigner(
@@ -162,7 +163,7 @@ export async function smartSigner(
   return { needs: "passkey", signer: passkeySigner(keys) };
 }
 
-/** 指定由卡片簽署（例如新裝置上還沒有任何已註冊的 passkey，只能用卡片把自己加入） */
+/** Info: (20260927 - Luphia) 指定由卡片簽署（例如新裝置上還沒有任何已註冊的 passkey，只能用卡片把自己加入） */
 export async function cardSigner(account: Address, callData: Hex, confirmOnCard: CardConfirm): Promise<Signer> {
   const pv = await preview(account, callData);
   if (pv.req === Req.REJECT) throw new Error("這個操作目前不被允許");
@@ -172,18 +173,20 @@ export async function cardSigner(account: Address, callData: Hex, confirmOnCard:
   };
 }
 
-// ───────────────────────── 以此裝置既有的 Passkey 登入 ─────────────────────────
+// Info: (20260927 - Luphia) ───────────────────────── 以此裝置既有的 Passkey 登入 ─────────────────────────
 
 /**
+ * Info: (20260927 - Luphia)
  * 使用可探索的 passkey 簽一次：
  * 1. userHandle 若是 20 bytes，即為身分帳戶地址（之後新增的裝置金鑰）
  * 2. 否則為身分根金鑰：由簽章還原兩個可能公鑰，地址 = factory.getAddress(公鑰)
  * 最後以鏈上 getKey 確認這把金鑰確實屬於該帳戶。
  */
-/** 以此裝置的 Passkey 找身分的結果 */
+/** Info: (20261207 - Luphia) 以此裝置的 Passkey 找身分的結果 */
 export type DevicePasskeyLookup =
   | { kind: "found"; address: Address; passkey: PasskeyInfo }
   /**
+   * Info: (20261207 - Luphia)
    * 這把 Passkey 在目前的網路上還沒有身分（例如 Boltchain 時期建立的 Passkey，身分沒有搬到 BorgChain）。
    * 已確認出唯一的公鑰，可以直接沿用這把 Passkey（同一把私鑰）在目前的網路建立身分。
    */
@@ -191,7 +194,7 @@ export type DevicePasskeyLookup =
 
 type AssertionPayload = { credentialId: string; authenticatorData: string; clientDataJSON: string; signature: string };
 
-/** 以伺服器的挑戰要求一次 Passkey 斷言（allow：限定同一把 Passkey） */
+/** Info: (20261207 - Luphia) 以伺服器的挑戰要求一次 Passkey 斷言（allow：限定同一把 Passkey） */
 async function devicePasskeyAssertion(challenge: string, allow?: string): Promise<AssertionPayload | null> {
   const { b64urlDecode, b64urlEncode } = await import("./webauthn");
   const cred = (await navigator.credentials.get({
@@ -222,6 +225,7 @@ type PasskeyLoginResponse = {
 };
 
 /**
+ * Info: (20261207 - Luphia)
  * 以此裝置的 Passkey 登入：由伺服器以資料庫（鏈下金鑰目錄）找身分並建立 session，不讀區塊鏈。
  * 伺服器無法從一次簽章確定公鑰時，會請使用者用同一把 Passkey 再簽一次（onSignAgain 先提示使用者）。
  */
@@ -242,6 +246,7 @@ export async function loginWithDevicePasskey(onSignAgain?: () => void): Promise<
 }
 
 /**
+ * Info: (20261207 - Luphia)
  * 在資料庫登記身分（不需要區塊鏈）。持有金鑰的證明：
  * alreadyVerified＝剛以「以此裝置的 Passkey 登入」驗證過這把金鑰；否則請使用者用這把 Passkey 再簽一次。
  */
@@ -251,7 +256,7 @@ export async function registerIdentity(pk: PasskeyInfo, kind: "v2" | "legacy", o
     try {
       return (await api<{ address: Address }>("/api/identity/register", { kind, passkey })).address;
     } catch {
-      /* 驗證已過期：改為再簽一次 */
+      /* Info: (20261207 - Luphia) 驗證已過期：改為再簽一次 */
     }
   }
   const { challenge } = await api<{ challenge: string }>("/api/identity/register");
@@ -260,7 +265,7 @@ export async function registerIdentity(pk: PasskeyInfo, kind: "v2" | "legacy", o
   return (await api<{ address: Address }>("/api/identity/register", { kind, passkey, assertion })).address;
 }
 
-/** 錢包合約尚未部署時的 initCode（由資料庫的身分登記取得工廠與根金鑰；第 4 階段：第一次用到資產時才部署） */
+/** Info: (20261207 - Luphia) 錢包合約尚未部署時的 initCode（由資料庫的身分登記取得工廠與根金鑰；第 4 階段：第一次用到資產時才部署） */
 async function initCodeFor(sender: Address): Promise<Hex | undefined> {
   const code = await publicClient.getCode({ address: sender }).catch(() => undefined);
   if (code && code !== "0x") return undefined;
@@ -274,6 +279,7 @@ async function initCodeFor(sender: Address): Promise<Hex | undefined> {
 }
 
 /**
+ * Info: (20260929 - Luphia)
  * 找出曾加入這把金鑰的帳戶（呼叫端仍須以 getKey 確認目前有效）。
  * 先查伺服器索引；索引無法使用時才由瀏覽器分段掃描鏈上 KeyAdded 事件。
  */
@@ -294,7 +300,7 @@ export async function accountsOfKey(keyId: Hex): Promise<Address[]> {
   return [...new Set(logs.map((l) => l.args.account!))];
 }
 
-// ───────────────────────── 身分與裝置金鑰（資料庫為準） ─────────────────────────
+// Info: (20261207 - Luphia) ───────────────────────── 身分與裝置金鑰（資料庫為準） ─────────────────────────
 
 export type IdentityKeyRow = {
   keyId: Hex;
@@ -305,7 +311,7 @@ export type IdentityKeyRow = {
   keyClass: number;
   addedAt: number;
   source: string;
-  /** 錢包合約（鏈上 Keyring）上已有這把金鑰 */
+  /** Info: (20261207 - Luphia) 錢包合約（鏈上 Keyring）上已有這把金鑰 */
   onChain: boolean;
 };
 export type IdentityMe = {
@@ -319,6 +325,7 @@ export type IdentityMe = {
 export const identityMe = () => api<IdentityMe>("/api/identity/me");
 
 /**
+ * Info: (20261207 - Luphia)
  * 以此裝置的 Passkey 同意新增或移除裝置（docs/identity-continuity-plan.md 第 3 階段）。
  * 伺服器鏈下驗證後立即更新資料庫：新裝置立刻能登入、被移除的裝置立刻失效；錢包合約之後再同步。
  */

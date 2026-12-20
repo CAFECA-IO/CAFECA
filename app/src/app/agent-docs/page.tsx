@@ -3,7 +3,7 @@ import type { ReactNode } from "react";
 
 export const metadata = { title: "CAFECA 智能代理開發文件" };
 
-/** AI Agent（MCP）開發文件：登記、取得權杖、連線 MCP、工具與配額 */
+/** Info: (20261209 - Luphia) AI Agent（MCP）開發文件：登記、取得權杖、連線 MCP、工具與配額 */
 export default function AgentDocsPage() {
   return (
     <div className="mx-auto max-w-2xl space-y-6 px-5 pb-16 pt-10 text-[15px] leading-relaxed">

@@ -10,6 +10,7 @@ import { handle, HttpError } from "@/server/session";
 import { read } from "@/server/store";
 
 /**
+ * Info: (20260927 - Luphia)
  * 裝置全部遺失時：在新裝置重新即時拍攝證件（浮水印版）、依 6 個隨機動作錄臉部影像，後台確認與開戶時是同一人後，
  * 以此身分的「平台備援金鑰」簽署 initiateRecovery（48 小時；已綁卡 7 天）。
  * 期間主帳戶轉出凍結，所有舊裝置與卡片都能取消。
@@ -29,7 +30,7 @@ export const POST = handle(async (req: Request) => {
     args: [a],
   });
   if (level < 2) throw new HttpError(403, "此身分沒有完成實名驗證，平臺沒有備援金鑰可以協助恢復");
-  // v2 被撤銷（例如證據偽造）時不協助恢復；因前一次恢復而暫停的仍可重新驗證
+  // Info: (20260929 - Luphia) v2 被撤銷（例如證據偽造）時不協助恢復；因前一次恢復而暫停的仍可重新驗證
   if ((await identityState(a))?.status === IdentityStatus.REVOKED) throw new HttpError(403, "此身分的實名證明已被撤銷，無法以平臺備援金鑰恢復");
   const guardian = await currentGuardian(a);
   if (guardian.toLowerCase() !== guardianAddress(a).toLowerCase()) {
@@ -39,14 +40,14 @@ export const POST = handle(async (req: Request) => {
   const rec = key ? (await read()).kyc[key] : undefined;
   const onboard = rec?.cases?.find((c) => c.purpose === "onboard" && c.status === "approved");
   if (!rec || !onboard) throw new HttpError(403, "找不到此身分的實名驗證紀錄");
-  // 重新拍證件＋錄臉部影像；後台驗證並確認與開戶時是同一人後，才以平台備援金鑰發起恢復
+  // Info: (20260929 - Luphia) 重新拍證件＋錄臉部影像；後台驗證並確認與開戶時是同一人後，才以平台備援金鑰發起恢復
   const c = await intakeEvidence(a, form, "recover");
   await saveCase(a, { ...c, account: a, recovery: { qx, qy, rpIdHash } });
   enqueue(a, c.id);
   return Response.json(publicView(c));
 });
 
-/** 查詢恢復案件：GET ?account=<地址>&case=<id>（案件 id 只有送出的裝置知道） */
+/** Info: (20260929 - Luphia) 查詢恢復案件：GET ?account=<地址>&case=<id>（案件 id 只有送出的裝置知道） */
 export const GET = handle(async (req: Request) => {
   const q = new URL(req.url).searchParams;
   const account = q.get("account") ?? "";

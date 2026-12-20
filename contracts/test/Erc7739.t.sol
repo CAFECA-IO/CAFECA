@@ -40,7 +40,7 @@ contract Erc7739Test is Base {
         );
     }
 
-    // ───────────────────────── 工具 ─────────────────────────
+    // Info: (20261211 - Luphia) ───────────────────────── 工具 ─────────────────────────
 
     function _newAccount(uint256 pk) internal returns (address acct) {
         (bytes32 qx, bytes32 qy) = _pub(pk);
@@ -55,7 +55,7 @@ contract Erc7739Test is Base {
         returns (bytes memory)
     {
         return abi.encodePacked(
-            address(0), // 佔位，下方替換為 validator
+            address(0), // Info: (20261211 - Luphia) 佔位，下方替換為 validator
             abi.encode(KeyringValidator2.Sig7739(_keyId(pk), _webauthn(signed, pk, _dailyAuthData()), appSep, contents, desc))
         );
     }
@@ -96,7 +96,7 @@ contract Erc7739Test is Base {
         _handle(op);
     }
 
-    // ───────────────────────── 新身分：ERC-1271 ─────────────────────────
+    // Info: (20261211 - Luphia) ───────────────────────── 新身分：ERC-1271 ─────────────────────────
 
     function test_BurnKeyIsOnCurveAndHashDerived() public view {
         assertTrue(P256.isValidPublicKey(keyring2.BURN_QX(), keyring2.BURN_QY()));
@@ -115,10 +115,10 @@ contract Erc7739Test is Base {
     function test_RawSignatureRejected() public {
         address a = _newAccount(PHONE);
         bytes32 h = keccak256("hello");
-        // 未經重雜湊、直接對 h 簽：無效
+        // Info: (20261211 - Luphia) 未經重雜湊、直接對 h 簽：無效
         bytes memory raw = _wrap(address(keyring2), _sig(h, PHONE, bytes32(0), bytes32(0), ""));
         assertFalse(_check(a, h, raw));
-        // 第一代格式（abi.encode(SignatureData)）解不開
+        // Info: (20261211 - Luphia) 第一代格式（abi.encode(SignatureData)）解不開
         bytes memory v1 = abi.encodePacked(
             address(keyring2), abi.encode(KeyringValidator.SignatureData(_keyId(PHONE), _webauthn(h, PHONE, _dailyAuthData())))
         );
@@ -133,7 +133,7 @@ contract Erc7739Test is Base {
     function test_CrossAccountReplayRejected() public {
         address a = _newAccount(PHONE);
         address b = _newAccount(NEW_PHONE);
-        _addDaily2(b, NEW_PHONE, PHONE); // 同一把 PHONE 也是 b 的裝置金鑰
+        _addDaily2(b, NEW_PHONE, PHONE); // Info: (20261211 - Luphia) 同一把 PHONE 也是 b 的裝置金鑰
         bytes32 h = keccak256("login nonce");
         bytes memory sigA = _personal(a, h, PHONE);
         assertTrue(_check(a, h, sigA));
@@ -149,7 +149,7 @@ contract Erc7739Test is Base {
         (bytes32 h2, bytes memory s2) =
             _typed(a, contents, "Mail(Person to,string body)Person(address wallet)Mail", PHONE);
         assertTrue(_check(a, h2, s2));
-        // 應用程式的 hash 與 contents 對不上
+        // Info: (20261211 - Luphia) 應用程式的 hash 與 contents 對不上
         assertFalse(_check(a, keccak256("x"), s));
     }
 
@@ -159,7 +159,7 @@ contract Erc7739Test is Base {
         (t, nm) = Erc7739Lib.parseDescription("Mail(address to)Ma il");
         assertEq(bytes(nm).length, 0);
         (t, nm) = Erc7739Lib.parseDescription("A(uint256 x)B");
-        assertEq(bytes(nm).length, 0); // 明確模式：contentsType 必須以 contentsName( 開頭
+        assertEq(bytes(nm).length, 0); // Info: (20261211 - Luphia) 明確模式：contentsType 必須以 contentsName( 開頭
         (t, nm) = Erc7739Lib.parseDescription("Mail(address to)");
         assertEq(nm, "Mail");
         assertEq(t, "Mail(address to)");
@@ -176,11 +176,11 @@ contract Erc7739Test is Base {
         assertFalse(_check(a, appHash, s));
         (, bool isPermit) = keyring2.hasher().signedHash(a, appHash, APP_DOMAIN, contents, desc);
         assertTrue(isPermit);
-        // Permit2：PermitSingle 也擋
+        // Info: (20261211 - Luphia) Permit2：PermitSingle 也擋
         string memory d2 = "PermitSingle(PermitDetails details,address spender,uint256 sigDeadline)PermitDetails(address token,uint160 amount,uint48 expiration,uint48 nonce)";
         (, isPermit) = keyring2.hasher().signedHash(a, appHash, APP_DOMAIN, contents, d2);
         assertTrue(isPermit);
-        // 卡片可以
+        // Info: (20261211 - Luphia) 卡片可以
         _bindCard2(a);
         bytes memory c = _wrap(
             address(keyring2),
@@ -211,11 +211,11 @@ contract Erc7739Test is Base {
         _handle(op);
         assertEq(twdc.balanceOf(bob), 1_000e6);
         assertTrue(keyring2.legacySealed(a));
-        // 第一代 keyring 沒有安裝在新身分上
+        // Info: (20261211 - Luphia) 第一代 keyring 沒有安裝在新身分上
         assertFalse(IERC7579ModuleConfig(a).isModuleInstalled(MODULE_TYPE_VALIDATOR, address(keyring), ""));
     }
 
-    // ───────────────────────── 第一代身分遷移 ─────────────────────────
+    // Info: (20261211 - Luphia) ───────────────────────── 第一代身分遷移 ─────────────────────────
 
     function _schedule(address acct, bytes memory installCd) internal {
         uint8 action = uint8(KeyringValidator.Action.MODULE);
@@ -256,21 +256,21 @@ contract Erc7739Test is Base {
     }
 
     function test_Migration_EndToEnd() public {
-        address a = _deployAccount(); // 第一代身分（PHONE）
+        address a = _deployAccount(); // Info: (20261211 - Luphia) 第一代身分（PHONE）
         PackedUserOperation memory op;
-        // 第一代先加一台裝置
+        // Info: (20261211 - Luphia) 第一代先加一台裝置
         (bytes32 qx, bytes32 qy) = _pub(NEW_PHONE);
         op = _op(a, address(keyring), _exec(address(keyring), 0, abi.encodeCall(keyring.addDailyKey, (qx, qy, RP))));
         _signDaily(op, PHONE);
         _handle(op);
-        // 用掉一些當日額度（2 × 10,000）
+        // Info: (20261211 - Luphia) 用掉一些當日額度（2 × 10,000）
         for (uint256 i = 0; i < 2; i++) {
             op = _op(a, address(keyring), _exec(address(twdc), 0, abi.encodeCall(IERC20.transfer, (bob, 10_000e6))));
             _signDaily(op, PHONE);
             _handle(op);
         }
 
-        // 未排程不能安裝
+        // Info: (20261211 - Luphia) 未排程不能安裝
         bytes memory instK = abi.encodeCall(IERC7579ModuleConfig.installModule, (MODULE_TYPE_VALIDATOR, address(keyring2), _migrateData()));
         op = _op(a, address(keyring), instK);
         _signDaily(op, PHONE);
@@ -285,16 +285,16 @@ contract Erc7739Test is Base {
         assertEq(used, 20_000e6);
         assertFalse(keyring2.legacySealed(a));
 
-        // 封存前，第二代只接受封存操作
+        // Info: (20261211 - Luphia) 封存前，第二代只接受封存操作
         op = _op(a, address(keyring2), _exec(address(twdc), 0, abi.encodeCall(IERC20.transfer, (bob, 1e6))));
         _signDaily(op, PHONE);
         _handleExpectFail(op);
-        // 第一代只能加入封存金鑰
+        // Info: (20261211 - Luphia) 第一代只能加入封存金鑰
         op = _op(a, address(keyring2), _exec(address(keyring), 0, abi.encodeCall(keyring.addDailyKey, (qx, bytes32(uint256(qy) + 1), RP))));
         _signDaily(op, PHONE);
         _handleExpectFail(op);
 
-        // 封存：加入封存金鑰、移除兩把裝置金鑰
+        // Info: (20261211 - Luphia) 封存：加入封存金鑰、移除兩把裝置金鑰
         bytes32[] memory rm = new bytes32[](2);
         rm[0] = _keyId(PHONE);
         rm[1] = _keyId(NEW_PHONE);
@@ -306,7 +306,7 @@ contract Erc7739Test is Base {
         assertEq(left.length, 1);
         assertEq(left[0], keyring2.BURN_KEY_ID());
 
-        // 第一代簽章路徑失效：UserOp 與 ERC-1271
+        // Info: (20261211 - Luphia) 第一代簽章路徑失效：UserOp 與 ERC-1271
         op = _op(a, address(keyring), _exec(address(twdc), 0, abi.encodeCall(IERC20.transfer, (bob, 1e6))));
         _signDaily(op, PHONE);
         _handleExpectFail(op);
@@ -315,7 +315,7 @@ contract Erc7739Test is Base {
             address(keyring), abi.encode(KeyringValidator.SignatureData(_keyId(PHONE), _webauthn(h, PHONE, _dailyAuthData())))
         );
         assertFalse(_check(a, h, v1sig));
-        // 第二代：ERC-7739 簽章有效，額度延續（單筆上限 10,000；當日用量已在上面確認複製，72 小時後視窗已重設）
+        // Info: (20261211 - Luphia) 第二代：ERC-7739 簽章有效，額度延續（單筆上限 10,000；當日用量已在上面確認複製，72 小時後視窗已重設）
         assertTrue(_check(a, h, _personal(a, h, PHONE)));
         op = _op(a, address(keyring2), _exec(address(twdc), 0, abi.encodeCall(IERC20.transfer, (bob, 9_000e6))));
         _signDaily(op, PHONE);
@@ -325,7 +325,7 @@ contract Erc7739Test is Base {
         _handleExpectFail(op);
         assertEq(twdc.balanceOf(bob), 29_000e6);
 
-        // 封存金鑰不能移除；第一代的其他操作一律拒絕
+        // Info: (20261211 - Luphia) 封存金鑰不能移除；第一代的其他操作一律拒絕
         op = _op(a, address(keyring2), _exec(address(keyring), 0, abi.encodeCall(keyring.removeKey, (keyring2.BURN_KEY_ID()))));
         _signDaily(op, PHONE);
         _handleExpectFail(op);
@@ -336,7 +336,7 @@ contract Erc7739Test is Base {
 
     function test_Migration_CardMustRemoveItselfFromLegacy() public {
         address a = _deployAccount();
-        _bindCard(a); // 第一代綁卡（主金鑰模式：排程與安裝需卡片）
+        _bindCard(a); // Info: (20261211 - Luphia) 第一代綁卡（主金鑰模式：排程與安裝需卡片）
         bytes memory instR = abi.encodeCall(IERC7579ModuleConfig.installModule, (MODULE_TYPE_VALIDATOR, address(recovery2), ""));
         bytes memory instK = abi.encodeCall(IERC7579ModuleConfig.installModule, (MODULE_TYPE_VALIDATOR, address(keyring2), _migrateData()));
         uint8 action = uint8(KeyringValidator.Action.MODULE);
@@ -355,7 +355,7 @@ contract Erc7739Test is Base {
         _handle(op);
         assertEq(keyring2.masterCount(a), 1);
 
-        // 封存裝置金鑰（卡片仍留在第一代）
+        // Info: (20261211 - Luphia) 封存裝置金鑰（卡片仍留在第一代）
         bytes32[] memory rm = new bytes32[](1);
         rm[0] = _keyId(PHONE);
         op = _sealBatch(a, rm);
@@ -363,7 +363,7 @@ contract Erc7739Test is Base {
         _handle(op);
         assertTrue(keyring2.legacySealed(a));
 
-        // 手機不能把卡片從第一代移除；卡片自己可以（螢幕確認）
+        // Info: (20261211 - Luphia) 手機不能把卡片從第一代移除；卡片自己可以（螢幕確認）
         op = _op(a, address(keyring2), _exec(address(keyring), 0, abi.encodeCall(keyring.removeKey, (_keyId(CARD)))));
         _signDaily(op, PHONE);
         _handleExpectFail(op);
@@ -375,7 +375,7 @@ contract Erc7739Test is Base {
     }
 
     function test_Migration_FreshAccountCannotUseMigrateFormat() public {
-        // 沒有第一代的帳戶安裝時走新身分格式；遷移格式（address[]）解碼失敗
+        // Info: (20261211 - Luphia) 沒有第一代的帳戶安裝時走新身分格式；遷移格式（address[]）解碼失敗
         address a = _newAccount(PHONE);
         assertEq(keyring2.keysOf(a).length, 1);
         vm.prank(makeAddr("random"));

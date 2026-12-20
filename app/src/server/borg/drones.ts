@@ -9,6 +9,7 @@ import { borgPublic } from "./chain";
 import { requireBorg } from "./config";
 
 /**
+ * Info: (20261210 - Luphia)
  * 主人與自己的 drone 對話（ADR-15）。CAFECA 不連到 drone：
  * - 主人送出的訊息存在 CAFECA，等 drone 以 drone.key 簽章、定期來取（cafeca_inbox，可長輪詢）；
  * - drone 以 cafeca_reply 回覆，或以 kind=alert 送出需要主人處理的警戒（同時列入「通知」）；
@@ -34,7 +35,7 @@ const ACCOUNT_OF_ABI = [
   },
 ] as const;
 
-/** drone 在鏈上的主人（讀不到時丟出錯誤） */
+/** Info: (20261210 - Luphia) drone 在鏈上的主人（讀不到時丟出錯誤） */
 export async function chainOwnerOf(drone: string): Promise<Address | null> {
   const cfg = await requireBorg();
   const r = await (await borgPublic()).readContract({ address: cfg.protocol, abi: ACCOUNT_OF_ABI, functionName: "accountOf", args: [drone as Address] });
@@ -43,7 +44,7 @@ export async function chainOwnerOf(drone: string): Promise<Address | null> {
 }
 
 const g = globalThis as unknown as { cafecaDroneOwnerCache?: Map<string, { owner: string | null; at: number }> };
-/** 鏈上主人（快取 5 分鐘，drone 的長輪詢不必每次讀鏈） */
+/** Info: (20261210 - Luphia) 鏈上主人（快取 5 分鐘，drone 的長輪詢不必每次讀鏈） */
 async function cachedChainOwner(drone: string) {
   g.cafecaDroneOwnerCache ??= new Map();
   const c = g.cafecaDroneOwnerCache.get(drone);
@@ -72,7 +73,7 @@ export async function addMessage(m: Omit<BorgMessage, "id" | "at" | "seq"> & { a
   return { id, seq };
 }
 
-// ───────────────────────── 主人（CAFECA 畫面） ─────────────────────────
+// Info: (20261210 - Luphia) ───────────────────────── 主人（CAFECA 畫面） ─────────────────────────
 
 export async function sendToDrone(account: string, droneInput: string, text: string) {
   await requireBorg();
@@ -108,7 +109,7 @@ export async function markRead(account: string, droneInput: string) {
   });
 }
 
-/** 對話清單（聊天頁）：每個 drone 的最後一則與未讀數 */
+/** Info: (20261210 - Luphia) 對話清單（聊天頁）：每個 drone 的最後一則與未讀數 */
 export async function conversations(account: string) {
   const s = await read();
   const msgs = Object.values(s.borgMessages ?? {}).filter((m) => m.account === lower(account));
@@ -136,9 +137,9 @@ export async function unlinkDrone(drone: string, reason: string) {
   }
 }
 
-// ───────────────────────── drone（以 drone.key 簽章呼叫） ─────────────────────────
+// Info: (20261210 - Luphia) ───────────────────────── drone（以 drone.key 簽章呼叫） ─────────────────────────
 
-/** 確認是 CAFECA 簽發過主人身分憑證、而且鏈上主人仍是該會員主人合約的 drone */
+/** Info: (20261210 - Luphia) 確認是 CAFECA 簽發過主人身分憑證、而且鏈上主人仍是該會員主人合約的 drone */
 async function droneRecord(drone: Address): Promise<BorgDrone> {
   await requireBorg();
   const s = await read();
@@ -165,7 +166,7 @@ async function droneRecord(drone: Address): Promise<BorgDrone> {
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
-/** cafeca_inbox：主人送給 drone、seq 大於 since 的訊息；wait 秒內沒有新訊息就等（最多 25 秒） */
+/** Info: (20261210 - Luphia) cafeca_inbox：主人送給 drone、seq 大於 since 的訊息；wait 秒內沒有新訊息就等（最多 25 秒） */
 export async function droneInbox(drone: Address, since = 0, wait = 0, limit = 50) {
   const d = await droneRecord(drone);
   const until = Date.now() + Math.min(Math.max(wait, 0), 25) * 1000;
@@ -189,7 +190,7 @@ export async function droneInbox(drone: Address, since = 0, wait = 0, limit = 50
   }
 }
 
-/** cafeca_reply：drone 的回覆（kind=reply）或需要主人處理的警戒（kind=alert） */
+/** Info: (20261210 - Luphia) cafeca_reply：drone 的回覆（kind=reply）或需要主人處理的警戒（kind=alert） */
 export async function droneReply(drone: Address, p: { text?: unknown; kind?: unknown; reply_to?: unknown }) {
   const d = await droneRecord(drone);
   const text = typeof p.text === "string" ? p.text.trim() : "";

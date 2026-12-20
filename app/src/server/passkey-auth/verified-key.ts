@@ -4,7 +4,7 @@ import { SignJWT, jwtVerify } from "jose";
 import type { Hex } from "viem";
 import { env } from "../env";
 
-/** 剛以 WebAuthn 簽章證明持有的金鑰（短效 cookie），讓接下來登記身分時不必再簽一次 */
+/** Info: (20261207 - Luphia) 剛以 WebAuthn 簽章證明持有的金鑰（短效 cookie），讓接下來登記身分時不必再簽一次 */
 export type VerifiedKey = { credentialId: string; qx: Hex; qy: Hex; keyId: Hex; rpIdHash: Hex; backupEligible: boolean };
 
 const COOKIE = "cafeca_pk_verified";

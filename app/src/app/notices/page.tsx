@@ -30,6 +30,7 @@ const when = (t: number, now: number) => {
 };
 
 /**
+ * Info: (20261210 - Luphia)
  * 通知（小鈴鐺）：只有 CAFECA 的系統通知，例如帳號、代稱與實名驗證。
  * 智能代理與區塊鏈智能代理的訊息在「聊天」。
  */
@@ -46,7 +47,7 @@ function Body() {
   const [list, setList] = useState<Notice[] | null>(null);
   const [now] = useState(() => Date.now());
   const router = useRouter();
-  /** 從聊天室或其他頁點鈴鐺進來：顯示返回，回到原本的畫面（聊天室依網址重新開啟） */
+  /** Info: (20261210 - Luphia) 從聊天室或其他頁點鈴鐺進來：顯示返回，回到原本的畫面（聊天室依網址重新開啟） */
   const [canBack] = useState(() => typeof window !== "undefined" && window.history.length > 1);
   const backBtn = canBack && (
     <button onClick={() => router.back()} className="flex items-center gap-1 text-sm text-brand" data-testid="notices-back">
@@ -60,13 +61,14 @@ function Body() {
   const load = useCallback(async () => {
     const r = await api<{ notices: Notice[] }>("/api/notices?limit=100").catch(() => ({ notices: [] as Notice[] }));
     setList(r.notices);
-    // 打開頁面即視為已讀
+    // Info: (20261209 - Luphia) 打開頁面即視為已讀
     if (r.notices.some((n) => !n.read)) {
       await api("/api/notices", { ids: "all" }).catch(() => undefined);
       refreshNotices();
     }
   }, [refreshNotices]);
   useEffect(() => {
+    // Deprecated: (20261220 - Luphia) remove eslint-disable
     // eslint-disable-next-line react-hooks/set-state-in-effect
     load();
   }, [load]);

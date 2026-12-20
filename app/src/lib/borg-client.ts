@@ -5,17 +5,17 @@ import { api, type LocalWallet } from "./client";
 import type { WebAuthnSig } from "./userop";
 import { signWithPasskey } from "./webauthn";
 
-/** 主人合約操作（ADR-15）：伺服器組好呼叫與摘要 → 以這台裝置的 Passkey 簽 → CAFECA 代送 */
+/** Info: (20261210 - Luphia) 主人合約操作（ADR-15）：伺服器組好呼叫與摘要 → 以這台裝置的 Passkey 簽 → CAFECA 代送 */
 export type BorgAction =
   | { kind: "fund"; drone: string; amount: string }
   | { kind: "reclaim"; drone: string; amount: string }
   | { kind: "add-passkey"; qx: string; qy: string; rpIdHash: string }
   | { kind: "remove-passkey"; keyId: string };
 
-/** WebAuthnSig 的 challengeIndex／typeIndex 是 bigint，JSON 無法直接序列化，送出前轉成字串 */
+/** Info: (20261210 - Luphia) WebAuthnSig 的 challengeIndex／typeIndex 是 bigint，JSON 無法直接序列化，送出前轉成字串 */
 const sigJson = (sig: WebAuthnSig) => ({ ...sig, challengeIndex: String(sig.challengeIndex), typeIndex: String(sig.typeIndex) });
 
-/** 建立主人合約：以這台裝置的 Passkey 簽署伺服器的 challenge，簽署的這把金鑰成為主人合約的根 Passkey */
+/** Info: (20261210 - Luphia) 建立主人合約：以這台裝置的 Passkey 簽署伺服器的 challenge，簽署的這把金鑰成為主人合約的根 Passkey */
 export async function borgEnableOwner(w: LocalWallet) {
   const { challenge } = await api<{ challenge: Hex }>("/api/borg/owner");
   const { keyId, sig } = await signWithPasskey(challenge, w.passkeys);
@@ -46,6 +46,7 @@ export type PairView = {
 };
 
 /**
+ * Info: (20261211 - Luphia)
  * 同意區塊鏈智能代理的配對（Borg 配對規格第 2 版 §5.2）：以 Passkey 簽同意摘要。
  * 還沒有主人合約時，這台裝置只有一把 Passkey 就一次完成（簽署的 Passkey 成為主人合約的根 Passkey）；
  * 有多把時先建立主人合約、再簽同意（兩次確認）。

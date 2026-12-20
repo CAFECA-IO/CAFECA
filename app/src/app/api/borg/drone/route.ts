@@ -4,6 +4,7 @@ import { pairCancel, pairOpen, pairWait, RpcError } from "@/server/borg/pairing"
 import { HttpError } from "@/server/session";
 
 /**
+ * Info: (20261211 - Luphia)
  * drone 呼叫 CAFECA 的入口（ADR-15）：CAFECA 不連到 drone，由 drone 定期來取主人的訊息。
  * POST /api/borg/drone，本文為 JSON-RPC 2.0，加上 `auth`（drone.key 簽章，格式見 server/borg/drone-auth.ts）：
  *   cafeca_inbox { since?, wait?（≤25 秒）, limit? } → { messages: [{ id, seq, text, at }], next }

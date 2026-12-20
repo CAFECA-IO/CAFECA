@@ -1,6 +1,7 @@
 import { modelPath } from "./runtime";
 
 /**
+ * Info: (20260929 - Luphia)
  * 語音辨識（Whisper base，transformers.js，本機推論）：核對使用者念出的挑戰數字。
  * 只送入「念數字」那段時間的音訊。
  */
@@ -32,7 +33,7 @@ const DIGIT: Record<string, string> = {
 };
 const EN: Record<string, string> = { zero: "0", oh: "0", one: "1", two: "2", to: "2", too: "2", three: "3", four: "4", for: "4", five: "5", six: "6", seven: "7", eight: "8", nine: "9" };
 
-/** 把辨識結果轉成數字序列：支援阿拉伯數字、中文數字（含大寫、兩、么）與英文 */
+/** Info: (20260929 - Luphia) 把辨識結果轉成數字序列：支援阿拉伯數字、中文數字（含大寫、兩、么）與英文 */
 export function digitsOf(text: string): string {
   const words = text.toLowerCase().replace(/[^a-z0-9一-鿿〇]+/g, " ").split(" ").filter(Boolean);
   let out = "";

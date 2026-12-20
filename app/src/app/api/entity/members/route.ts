@@ -3,7 +3,7 @@ import { membersOf, Role, roleOf } from "@/server/entity";
 import { handle, HttpError, requireSession } from "@/server/session";
 import { read } from "@/server/store";
 
-/** 法人帳戶成員（只有成員看得到）：地址、角色、代稱 */
+/** Info: (20260929 - Luphia) 法人帳戶成員（只有成員看得到）：地址、角色、代稱 */
 export const GET = handle(async (req: Request) => {
   const me = await requireSession();
   const e = new URL(req.url).searchParams.get("entity") ?? "";

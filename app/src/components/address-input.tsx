@@ -7,6 +7,7 @@ import { QrScanner } from "./qr-scanner";
 import { cx, errMsg, inputCls, useToast } from "./ui";
 
 /**
+ * Info: (20260927 - Luphia)
  * 地址／@代稱輸入框，右側附相機掃描按鈕。
  * 可掃描 CAFECA 收款 QR（pay 深連結，會一併帶出金額）、身分 QR（id）、EIP-681 或純地址。
  */
@@ -19,7 +20,7 @@ export function AddressInput({
 }: {
   value: string;
   onChange: (v: string) => void;
-  /** 掃到的付款請求帶有金額時呼叫（最小單位） */
+  /** Info: (20260927 - Luphia) 掃到的付款請求帶有金額時呼叫（最小單位） */
   onScanAmount?: (amount: bigint) => void;
   placeholder?: string;
   className?: string;

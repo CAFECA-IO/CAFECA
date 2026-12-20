@@ -7,6 +7,7 @@ import { queryEvents, syncIndex } from "./indexer";
 import { keyringFor } from "./keyring-gen";
 
 /**
+ * Info: (20261214 - Luphia)
  * 交易額度管理（KeyringValidator v2）：只有 limitAdmin 能調升或調降，使用者不能自行修改。
  * 額度只以 BOLT（原生幣，token = address(0)）計價，金額單位為 BOLT（18 位小數）。
  * 測試網 limitAdmin＝營運錢包；正式環境改為多簽，後台只負責產生交易。
@@ -15,7 +16,7 @@ import { keyringFor } from "./keyring-gen";
 export const LIMIT_REASONS: Record<number, string> = { 1: "使用者申請", 2: "風控調降", 3: "實名等級變更", 4: "法遵要求", 5: "啟用 BOLT 預設額度", 255: "其他" };
 
 
-/** 目前部署的 KeyringValidator 是否支援管理者調整（v1 沒有 limitAdmin） */
+/** Info: (20260929 - Luphia) 目前部署的 KeyringValidator 是否支援管理者調整（v1 沒有 limitAdmin） */
 export async function limitAdmin(): Promise<Address | null> {
   return publicClient.readContract({ address: DEPLOYMENT.keyring, abi: keyringValidatorAbi, functionName: "limitAdmin" }).catch(() => null);
 }
@@ -38,7 +39,7 @@ export async function limitsOf(account: Address) {
 }
 
 export async function limitHistory(account: Address) {
-  // 伺服器事件索引（P0-d），不再每次從部署區塊掃描
+  // Info: (20260929 - Luphia) 伺服器事件索引（P0-d），不再每次從部署區塊掃描
   const krs = [DEPLOYMENT.keyring, ...(DEPLOYMENT.keyring2 ? [DEPLOYMENT.keyring2] : [])];
   const logs = (await Promise.all(krs.map((c) => queryEvents({ names: ["LimitsSetByAdmin"], contract: c, where: { account } })))).flat().sort((a, b) => b.b - a.b || b.li - a.li);
   return logs.map((l) => ({
@@ -55,6 +56,6 @@ export async function setLimitsFor(account: Address, perTx: string, daily: strin
   const p = parseEther(perTx);
   const d = parseEther(daily);
   const rc = await operatorTx({ address: await keyringFor(account), abi: keyringValidatorAbi, functionName: "setLimitsFor", args: [account, zeroAddress, p, d, reason] } as never);
-  await syncIndex({ force: true }).catch(() => undefined); // 讓紀錄立刻出現
+  await syncIndex({ force: true }).catch(() => undefined); // Info: (20260929 - Luphia) 讓紀錄立刻出現
   return rc.transactionHash;
 }

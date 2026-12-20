@@ -12,22 +12,23 @@ export type Deployment = {
   channelValidator: Address;
   channelManager: Address;
   attestation: Address;
-  /** IdentityRegistry v2（規格 §16.2）；舊部署沒有時為 undefined，程式退回讀 v1 */
+  /** Info: (20260929 - Luphia) IdentityRegistry v2（規格 §16.2）；舊部署沒有時為 undefined，程式退回讀 v1 */
   identityRegistry?: Address;
   deviceDirectory: Address;
-  /** 法人帳戶（規格 §16.4）；舊部署沒有時為 undefined（npm run deploy -- --entity 增量部署） */
+  /** Info: (20260929 - Luphia) 法人帳戶（規格 §16.4）；舊部署沒有時為 undefined（npm run deploy -- --entity 增量部署） */
   memberValidator?: Address;
   auditAnchor?: Address;
-  /** 通用存證合約（資產 epoch、資料證明、稽核紀錄；見 server/anchor） */
+  /** Info: (20261207 - Luphia) 通用存證合約（資產 epoch、資料證明、稽核紀錄；見 server/anchor） */
   cafecaAnchor?: Address;
-  /** Boltchain 時期身分的工廠與帳戶實作，在本鏈以相同地址重建（npm run legacy:replay；docs/identity-continuity-plan.md） */
+  /** Info: (20261207 - Luphia) Boltchain 時期身分的工廠與帳戶實作，在本鏈以相同地址重建（npm run legacy:replay；docs/identity-continuity-plan.md） */
   legacyFactory?: Address;
   legacyAccountImpl?: Address;
   multisig?: Address;
-  /** 共同帳戶（CafecaSharedAccount 實作與工廠；npm run deploy -- --shared-account 增量部署） */
+  /** Info: (20261215 - Luphia) 共同帳戶（CafecaSharedAccount 實作與工廠；npm run deploy -- --shared-account 增量部署） */
   sharedAccountImpl?: Address;
   sharedAccountFactory?: Address;
   /**
+   * Info: (20261211 - Luphia)
    * ERC-7739 世代（docs/erc7739-deploy.md；npm run deploy -- --erc7739 增量部署）：
    * 新身分由 factory3 建立（身分種類 v3），第一代身分可遷移到 keyring2。沒有時為 undefined，一切維持第一代。
    */
@@ -39,6 +40,7 @@ export type Deployment = {
   paymaster: Address;
   startBlock: number;
   /**
+   * Info: (20261214 - Luphia)
    * 部署時鏈的創世區塊雜湊（npm run deploy 自動寫入；舊部署沒有）。
    * 鏈重置後 chainId 不變、CREATE3 合約地址也相同，只有創世區塊不同：
    * 伺服器以此判斷鏈是否已重置（server/chain-guard.ts），鏈下的同步進度也以它區分部署（deploymentTag）。
@@ -46,7 +48,7 @@ export type Deployment = {
   genesisHash?: `0x${string}`;
 };
 
-/** 網路設定（deployments/networks.json，由 next.config.ts 依 CAFECA_NETWORK 選定，預設 borgchain） */
+/** Info: (20261207 - Luphia) 網路設定（deployments/networks.json，由 next.config.ts 依 CAFECA_NETWORK 選定，預設 borgchain） */
 export type Network = {
   key: string;
   chainId: number;
@@ -68,17 +70,18 @@ const BORGCHAIN: Network = {
 
 export const NETWORK: Network = { ...BORGCHAIN, ...(JSON.parse(process.env.NEXT_PUBLIC_CAFECA_NETWORK ?? "{}") as Partial<Network>) };
 
-/** 執行環境：development（本機）、staging（預備）、production（正式），各自部署自己的合約 */
+/** Info: (20261207 - Luphia) 執行環境：development（本機）、staging（預備）、production（正式），各自部署自己的合約 */
 export type CafecaEnv = "development" | "staging" | "production";
 
 declare global {
   interface Window {
-    /** 由根 layout 在每次請求時注入（見 src/app/layout.tsx） */
+    /** Info: (20261207 - Luphia) 由根 layout 在每次請求時注入（見 src/app/layout.tsx） */
     __CAFECA_DEPLOYMENT__?: Deployment;
   }
 }
 
 /**
+ * Info: (20261220 - Luphia)
  * 部署位址（合約地址）**不進 git、也不在建置時寫進程式**，而是在執行時讀取，
  * 讓同一個映像可以部署到不同環境、各自使用自己的合約：
  * - 伺服器：啟動時由後台版本填入 CAFECA_DEPLOYMENT，沒有後台版本才沿用原環境設定或本機部署檔。
@@ -105,7 +108,7 @@ function loadDeployment(): Deployment {
 }
 
 let deploymentCache: Deployment | null = null;
-/** 讀取時才載入（瀏覽器端要等 layout 注入的值） */
+/** Info: (20261207 - Luphia) 讀取時才載入（瀏覽器端要等 layout 注入的值） */
 export const DEPLOYMENT: Deployment = new Proxy({} as Deployment, {
   get: (_t, k) => (deploymentCache ??= loadDeployment())[k as keyof Deployment],
   has: (_t, k) => k in (deploymentCache ??= loadDeployment()),
@@ -113,12 +116,13 @@ export const DEPLOYMENT: Deployment = new Proxy({} as Deployment, {
   getOwnPropertyDescriptor: (_t, k) => ({ enumerable: true, configurable: true, value: (deploymentCache ??= loadDeployment())[k as keyof Deployment] }),
 });
 
-/** 只將公開部署欄位交給根 layout 和後台。 */
+/** Info: (20261220 - Luphia) 只將公開部署欄位交給根 layout 和後台。 */
 export function deploymentSnapshot(): Deployment {
   return { ...(deploymentCache ??= loadDeployment()) };
 }
 
 /**
+ * Info: (20261220 - Luphia)
  * 部署識別：鏈下保存的同步進度（金鑰目錄、恢復處理等）只對同一個部署有效。
  * 鏈重置或換驗證合約時，進度要作廢、從頭同步。只停用 factory3 不影響既有身分。
  */
@@ -129,10 +133,10 @@ export function deploymentTag(d: Pick<Deployment, "chainId" | "startBlock" | "ge
 
 export const CHAIN_ID = NETWORK.chainId;
 
-/** 原生幣代號（BorgChain：BOLT；networks.json 的 native.symbol） */
+/** Info: (20261214 - Luphia) 原生幣代號（BorgChain：BOLT；networks.json 的 native.symbol） */
 export const NATIVE_SYMBOL = NETWORK.native.symbol;
 
-/** 瀏覽器一律經由 /api/rpc 代理（避免 CORS 與 mixed content），伺服器直連 RPC_URL */
+/** Info: (20260927 - Luphia) 瀏覽器一律經由 /api/rpc 代理（避免 CORS 與 mixed content），伺服器直連 RPC_URL */
 export const cafecaChain = defineChain({
   id: CHAIN_ID,
   name: NETWORK.name,
@@ -141,13 +145,16 @@ export const cafecaChain = defineChain({
   blockExplorers: { default: { name: `${NETWORK.name} Explorer`, url: NETWORK.explorer } },
 });
 
-/** @deprecated 改用 cafecaChain；保留給尚未改名的程式 */
+/**
+ * Deprecated: (20261207 - Luphia)
+ * @deprecated 改用 cafecaChain；保留給尚未改名的程式
+ */
 export const boltchain = cafecaChain;
 
 export const EXPLORER = NETWORK.explorer;
 
 
-/** 金鑰類別、權限需求（對應 KeyringValidator 的 enum）：DAILY＝裝置金鑰（所有裝置同級），MASTER＝實體卡 */
+/** Info: (20260927 - Luphia) 金鑰類別、權限需求（對應 KeyringValidator 的 enum）：DAILY＝裝置金鑰（所有裝置同級），MASTER＝實體卡 */
 export const KeyClass = { NONE: 0, DAILY: 1, MASTER: 2 } as const;
 export const Req = { REJECT: 0, DAILY: 1, MASTER: 2 } as const;
 export const Action = { ADD_DAILY: 0, REMOVE_KEY: 1, SET_LIMITS: 2, MODULE: 3 } as const;
@@ -176,10 +183,10 @@ export const OP_KIND_LABEL: Record<number, string> = {
   19: "啟用平臺備援金鑰",
 };
 
-/** v2 身分狀態（IdentityRegistry.Status） */
+/** Info: (20260929 - Luphia) v2 身分狀態（IdentityRegistry.Status） */
 export const IdentityStatus = { NONE: 0, ACTIVE: 1, SUSPENDED: 2, REVOKED: 3 } as const;
 export const SignerClass = { NONE: 0, PROTOTYPE: 1, PRODUCTION: 2 } as const;
-/** 撤銷／暫停原因碼（與合約一致） */
+/** Info: (20260929 - Luphia) 撤銷／暫停原因碼（與合約一致） */
 export const IdentityReason = {
   USER_REQUEST: 1,
   EVIDENCE_INVALID: 2,

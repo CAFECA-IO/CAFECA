@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 
-/** 條款的簡易 markdown 顯示（# 標題、## 小標、> 引言、- 清單、段落） */
+/** Info: (20261004 - Luphia) 條款的簡易 markdown 顯示（# 標題、## 小標、> 引言、- 清單、段落） */
 export function TermsDoc({ md, version, hash, banner }: { md: string; version: string; hash: string; banner?: ReactNode }) {
   const out: ReactNode[] = [];
   const blocks = md.trim().split(/\n\s*\n/);

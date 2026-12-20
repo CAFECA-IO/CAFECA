@@ -3,7 +3,7 @@
 import type { ReactNode } from "react";
 import { cx } from "./ui";
 
-/** AI 標記：Agent 在用戶面前一律帶這個標記，與人的代稱區隔 */
+/** Info: (20261209 - Luphia) AI 標記：Agent 在用戶面前一律帶這個標記，與人的代稱區隔 */
 export function AiBadge({ className }: { className?: string }) {
   return (
     <span className={cx("inline-flex items-center gap-1 rounded-md bg-brand-bg px-1.5 py-0.5 text-[11px] font-semibold leading-none text-brand", className)} data-testid="ai-badge">
@@ -13,7 +13,7 @@ export function AiBadge({ className }: { className?: string }) {
   );
 }
 
-/** 星芒（AI） */
+/** Info: (20261209 - Luphia) 星芒（AI） */
 export function SparkIcon({ className }: { className?: string }) {
   return (
     <svg className={className} viewBox="0 0 24 24" fill="currentColor" aria-hidden>
@@ -22,7 +22,7 @@ export function SparkIcon({ className }: { className?: string }) {
   );
 }
 
-/** 鈴鐺（通知） */
+/** Info: (20261209 - Luphia) 鈴鐺（通知） */
 export function BellIcon({ className }: { className?: string }) {
   return (
     <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
@@ -31,7 +31,7 @@ export function BellIcon({ className }: { className?: string }) {
   );
 }
 
-/** Agent 的頭像：名稱首字＋AI 星芒，不使用 Agent 自訂圖片（避免冒用品牌） */
+/** Info: (20261209 - Luphia) Agent 的頭像：名稱首字＋AI 星芒，不使用 Agent 自訂圖片（避免冒用品牌） */
 export function AgentAvatar({ name, className }: { name: string; className?: string }) {
   return (
     <span className={cx("relative grid size-11 shrink-0 place-items-center rounded-2xl border border-line bg-surface-2 text-lg font-semibold text-ink", className)} aria-hidden>
@@ -54,7 +54,7 @@ export type PublicAgent = {
   active: boolean;
 };
 
-/** Agent 名稱列：頭像、名稱、AI 標記、負責公司 */
+/** Info: (20261209 - Luphia) Agent 名稱列：頭像、名稱、AI 標記、負責公司 */
 export function AgentTitle({ agent, right }: { agent: Pick<PublicAgent, "name" | "company">; right?: ReactNode }) {
   return (
     <div className="flex items-center gap-3">

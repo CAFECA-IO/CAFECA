@@ -21,6 +21,7 @@ const short = (a: string) => `${a.slice(0, 8)}…${a.slice(-6)}`;
 const KIND = { person: "自然人", entity: "法人" } as const;
 
 /**
+ * Info: (20261220 - Luphia)
  * 鏈重置復原（admin）：重新部署合約、更新後台合約地址之後，
  * 新合約上的存證序列接續本機歷史、依資料庫的核准結果重新簽發實名證明。
  * 金鑰目錄與恢復處理的同步進度會自動從頭同步，不需要操作。
@@ -42,6 +43,7 @@ export default function AdminChainPage() {
     }
   }, [toast]);
   useEffect(() => {
+    // Deprecated: (20261220 - Luphia) remove eslint-disable
     // eslint-disable-next-line react-hooks/set-state-in-effect
     load();
   }, [load]);

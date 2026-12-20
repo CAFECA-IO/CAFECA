@@ -9,6 +9,7 @@ import { read, update } from "./store";
 import { SIGNATURE_ERROR, verifyAccountSignature } from "./passkey-auth";
 
 /**
+ * Info: (20261004 - Luphia)
  * 服務條款與隱私權告知的同意紀錄（規格 §16.6 P3-B2）
  *
  * 條款內容放在 content/terms/<版本>/{terms,privacy}.md；TERMS_VERSION 指定目前版本（預設為草案版本）。
@@ -19,6 +20,7 @@ import { SIGNATURE_ERROR, verifyAccountSignature } from "./passkey-auth";
 const dir = (v: string) => path.join(/*turbopackIgnore: true*/ process.cwd(), "content", "terms", v);
 
 /**
+ * Info: (20261209 - Luphia)
  * 正式版與生效時間（臺灣時間）：時間一到自動改用新版本，所有人需重新同意才能繼續使用。
  * 2027-01：新增第六條之一「AI Agent」與隱私權告知的 AI Agent 項目。
  */
@@ -27,16 +29,16 @@ const SCHEDULE: { version: string; from: number }[] = [
   { version: "2027-01", from: Date.parse("2027-01-01T00:00:00+08:00") },
 ];
 
-/** 依生效時間的目前正式版 */
+/** Info: (20261209 - Luphia) 依生效時間的目前正式版 */
 const scheduledVersion = (now = Date.now()) => {
   const list = SCHEDULE.filter((x) => x.from <= now && existsSync(path.join(dir(x.version), "terms.md")));
   return list.length ? list[list.length - 1].version : SCHEDULE[0].version;
 };
 
-/** 下一個已排定、尚未生效的版本（供生效前公告） */
+/** Info: (20261209 - Luphia) 下一個已排定、尚未生效的版本（供生效前公告） */
 export const upcomingTerms = (now = Date.now()) => SCHEDULE.find((x) => x.from > now && existsSync(path.join(dir(x.version), "terms.md"))) ?? null;
 
-/** 目前版本：TERMS_VERSION 可指定（測試或提前生效）；指定的資料夾不存在時（例如已移除的草案），改用依生效時間的正式版 */
+/** Info: (20261209 - Luphia) 目前版本：TERMS_VERSION 可指定（測試或提前生效）；指定的資料夾不存在時（例如已移除的草案），改用依生效時間的正式版 */
 export const termsVersion = () => {
   const def = scheduledVersion();
   const v = process.env.TERMS_VERSION?.trim();
@@ -57,7 +59,7 @@ export function termsMessage(account: Address, version: string, hash: string) {
   return ["CAFECA 服務條款與隱私權告知", `版本：${version}`, `內容雜湊：${hash}`, `帳戶：${account}`, "我已閱讀並同意"].join("\n");
 }
 
-/** 已排定、尚未生效的新版：版本、生效時間與重點摘要（content/terms/<版本>/summary.md，不列入內容雜湊） */
+/** Info: (20261211 - Luphia) 已排定、尚未生效的新版：版本、生效時間與重點摘要（content/terms/<版本>/summary.md，不列入內容雜湊） */
 export async function upcomingInfo(now = Date.now()) {
   const u = upcomingTerms(now);
   if (!u) return null;
@@ -71,7 +73,7 @@ export async function termsStatus(me: Address) {
   const list = s.termsConsents?.[me.toLowerCase()] ?? [];
   const cur = list.find((c) => c.version === d.version && c.hash === d.hash);
   const upcoming = await upcomingInfo();
-  // 生效前公告：每位會員對每個新版收到一次系統通知（小鈴鐺；有登記 Email 時另寄）
+  // Info: (20261211 - Luphia) 生效前公告：每位會員對每個新版收到一次系統通知（小鈴鐺；有登記 Email 時另寄）
   if (upcoming && !s.termsNotices?.[me.toLowerCase()]?.includes(upcoming.version)) {
     await update((st) => {
       st.termsNotices ??= {};
@@ -101,7 +103,7 @@ export async function termsStatus(me: Address) {
 export async function acceptTerms(me: Address, version: string, signature: Hex) {
   const d = await termsDocs();
   if (version !== d.version) throw new HttpError(409, "條款已更新，請重新閱讀");
-  // 鏈下驗證（計畫 I-1）：區塊鏈異常時仍可簽署同意
+  // Info: (20261207 - Luphia) 鏈下驗證（計畫 I-1）：區塊鏈異常時仍可簽署同意
   const sigCheck = await verifyAccountSignature(me, hashMessage(termsMessage(me, d.version, d.hash)), signature);
   if (!sigCheck.ok) throw new HttpError(sigCheck.reason === "key-unavailable" ? 503 : 400, sigCheck.reason === "key-unavailable" ? SIGNATURE_ERROR[sigCheck.reason].message : "Passkey 簽章驗證失敗");
   await update((s) => {

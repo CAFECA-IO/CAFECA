@@ -6,6 +6,7 @@ import { activeAdapter } from "./evm-adapter";
 import { historyRootOf, verifyHistory } from "./header";
 
 /**
+ * Info: (20261214 - Luphia)
  * 新的 CafecaAnchor 接續既有歷史（換鏈或鏈重置後）。
  *
  * header 鏈在鏈下決定、與鏈無關（header.ts）：重置前已上鏈的第 1～n 筆仍是有效歷史，
@@ -19,11 +20,11 @@ import { historyRootOf, verifyHistory } from "./header";
 
 export type CheckpointPlan = {
   seqType: string;
-  /** 本機（鏈下）已上鏈紀錄的最後一筆 */
+  /** Info: (20261214 - Luphia) 本機（鏈下）已上鏈紀錄的最後一筆 */
   localLast: number;
-  /** 合約目前的進度 */
+  /** Info: (20261214 - Luphia) 合約目前的進度 */
   chainHead: number;
-  /** 等待上鏈的工作數 */
+  /** Info: (20261214 - Luphia) 等待上鏈的工作數 */
   pending: number;
   action: "none" | "checkpoint" | "blocked";
   headerHash?: Hex;
@@ -33,7 +34,7 @@ export type CheckpointPlan = {
 
 type Src = { anchorOutbox?: AnchorJob[]; anchorRecords?: AnchorRecord[] };
 
-/** 序列的已上鏈歷史（與 outbox.lastHeader 相同的範圍：同 seqType、同 chainId） */
+/** Info: (20261214 - Luphia) 序列的已上鏈歷史（與 outbox.lastHeader 相同的範圍：同 seqType、同 chainId） */
 function historyOf(s: Src, seqType: string, chainId: number) {
   return (s.anchorRecords ?? []).filter((r) => r.seqType === seqType && r.chainId === chainId);
 }
@@ -42,13 +43,13 @@ export function seqTypesOf(s: Src): string[] {
   return [...new Set([...(s.anchorRecords ?? []).map((r) => r.seqType), ...(s.anchorOutbox ?? []).map((j) => j.seqType)])].sort();
 }
 
-/** 不碰鏈的部分：驗證本機歷史並算出 checkpoint 參數（給測試與預覽） */
+/** Info: (20261214 - Luphia) 不碰鏈的部分：驗證本機歷史並算出 checkpoint 參數（給測試與預覽） */
 export function localCheckpoint(s: Src, seqType: string, chainId: number) {
   const v = verifyHistory(seqType, historyOf(s, seqType, chainId));
   const pending = (s.anchorOutbox ?? []).filter((j) => j.seqType === seqType).sort((a, b) => a.seqId - b.seqId);
   if (!v.ok) return { ok: false as const, problem: v.problem, pending: pending.length };
   const headerHash = v.last ? v.headers[v.last - 1] : undefined;
-  // 待送的第一筆必須正好接在歷史之後
+  // Info: (20261214 - Luphia) 待送的第一筆必須正好接在歷史之後
   const first = pending[0];
   if (first && (first.seqId !== v.last + 1 || (v.last > 0 && first.prevHeaderHash.toLowerCase() !== headerHash!.toLowerCase())))
     return { ok: false as const, problem: `${seqType}：待送的第 ${first.seqId} 筆沒有接在本機歷史第 ${v.last} 筆之後`, pending: pending.length };
@@ -78,7 +79,7 @@ export async function planCheckpoints(): Promise<CheckpointPlan[]> {
   return out;
 }
 
-/** 對需要的序列送出 checkpoint；回傳每個序列的結果。only：只處理指定的序列 */
+/** Info: (20261214 - Luphia) 對需要的序列送出 checkpoint；回傳每個序列的結果。only：只處理指定的序列 */
 export async function runCheckpoints(who: string, only?: string): Promise<(CheckpointPlan & { txHash?: string; error?: string })[]> {
   const adapter = activeAdapter();
   const health = await adapter.health();

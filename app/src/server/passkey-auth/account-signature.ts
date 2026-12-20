@@ -9,6 +9,7 @@ import { activeKeysOf, isKeyRevoked } from "./identities";
 import { learnKey, syncKeyDirectory } from "./key-sync";
 
 /**
+ * Info: (20261211 - Luphia)
  * 帳戶的 Passkey 簽章驗證（取代對鏈上 isValidSignature 的呼叫）。
  *
  * 1. 以鏈下金鑰目錄中的公鑰驗證 WebAuthn 斷言：區塊鏈異常時登入照常。
@@ -33,7 +34,7 @@ export async function verifyAccountSignature(account: Address, hash: Hex, signat
     const x = decode7739(signature);
     if (!x) return { ok: false, reason: "malformed" };
     const signed = signedHashFor(account, CHAIN_ID, hash, x);
-    // CAFECA 自己的訊息不會是 Permit 類授權
+    // Info: (20261211 - Luphia) CAFECA 自己的訊息不會是 Permit 類授權
     if (!signed || signed.isPermit) return { ok: false, reason: "invalid" };
     challengeHash = signed.hash;
     d = x;
@@ -42,9 +43,9 @@ export async function verifyAccountSignature(account: Address, hash: Hex, signat
   }
   if (!d) return { ok: false, reason: "malformed" };
 
-  // 資料庫已移除的金鑰：即使鏈上還沒同步也拒絕
+  // Info: (20261207 - Luphia) 資料庫已移除的金鑰：即使鏈上還沒同步也拒絕
   if (await isKeyRevoked(account, d.keyId)) return { ok: false, reason: "unknown-key" };
-  // 身分登記（資料庫為準）優先，其次是由鏈上同步的金鑰目錄，最後才向鏈補讀
+  // Info: (20261207 - Luphia) 身分登記（資料庫為準）優先，其次是由鏈上同步的金鑰目錄，最後才向鏈補讀
   let key: { qx: string; qy: string; rpIdHash: string } | null = (await activeKeysOf(account))[d.keyId.toLowerCase()] ?? null;
   if (!key) key = await getDirectoryKey(account, d.keyId);
   let source: "directory" | "chain" = "directory";
