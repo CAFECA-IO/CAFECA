@@ -4,6 +4,7 @@ import { deploymentSnapshot } from "@/lib/config";
 import { BORG_NODE, inspectNode } from "../borg-node";
 import { checkContracts } from "../contract-checks";
 import { atomic, change, commit, controlFor, directory, regular, replay, requirePhase, type Change } from "./control";
+import { keyRecipient, receiveKeys, sendKeys, type Material } from "./continuity";
 import { history, requireHistory, rpc } from "./history";
 import { contractFile, inspect } from "./inventory";
 import {
@@ -40,7 +41,16 @@ async function preflight(p: Pair, dir: Paths, final = false) {
   const local = await keyProof(p);
   const storeKeys = await storedKeyProof(p, inv.store);
   const probe = message(
-    await peer(p, "probe", JSON.stringify({ deployment: inv.deployment, bytes: inv.summary.bytes, final })),
+    await peer(
+      p,
+      "probe",
+      JSON.stringify({
+        deployment: inv.deployment,
+        bytes: inv.summary.bytes,
+        final,
+        credentials: await sendKeys(p, "probe"),
+      }),
+    ),
   );
   check(probe.binding === pairTag(p) && probe.keys === local.keys && probe.session !== local.session, "KEY_MISMATCH");
   const target = probe.check as TargetCheck;
@@ -79,7 +89,8 @@ function failure(p: Pair, current: Control, e: unknown, dir: Paths) {
 async function dispatch(p: Pair, s: Control) {
   check(s.report, "REPORT_MISSING");
   const { kind, digest } = s.report;
-  return peer(p, "receive", JSON.stringify({ kind, digest }), s.revision);
+  check(!p.rehearsalOnly || kind === "rehearsal", "REHEARSAL_ONLY", 403);
+  return peer(p, "receive", JSON.stringify({ kind, digest, credentials: await sendKeys(p, "receive") }), s.revision);
 }
 
 async function runExport(p: Pair, state: Control, dir: Paths, kind: Kind) {
@@ -116,6 +127,7 @@ async function runExport(p: Pair, state: Control, dir: Paths, kind: Kind) {
 
 export async function sourceAction(p: Pair, c: Change, schedule: Schedule, reason: string, dir = paths()) {
   check(p.side === "source", "WRONG_ENVIRONMENT", 403);
+  check(!p.rehearsalOnly || c.action !== "freeze", "REHEARSAL_ONLY", 403);
   const old = current(p, dir);
   if (replay(old, c)) return old;
   check(old.revision === c.revision, "STALE_REVISION", 409);
@@ -175,6 +187,7 @@ export async function sourceAction(p: Pair, c: Change, schedule: Schedule, reaso
 }
 
 export async function sealSource(p: Pair, c: Change, schedule: Schedule, dir = paths()) {
+  check(!p.rehearsalOnly, "REHEARSAL_ONLY", 403);
   check(p.side === "source", "WRONG_ENVIRONMENT", 403);
   const old = current(p, dir);
   requirePhase(old, "FREEZING");
@@ -196,12 +209,12 @@ export async function sealSource(p: Pair, c: Change, schedule: Schedule, dir = p
   return s;
 }
 
-async function receive(p: Pair, s: Control, dir: Paths) {
+async function receive(p: Pair, s: Control, dir: Paths, material?: Material) {
   let active = s;
   try {
     const expected = s.incoming!;
     cleanTarget(dir, p);
-    const proof = await keyProof(p);
+    const proof = await keyProof(p, material);
     const copy = await restore(
       dir,
       p,
@@ -235,7 +248,7 @@ async function receive(p: Pair, s: Control, dir: Paths) {
       copy.dir,
       rpc(origin + "/api/rpc"),
     );
-    checkReferences(copy.store, copy.deployment, chain.height);
+    checkReferences(copy.store, copy.deployment, chain.height, material);
     cleanTarget(dir, p);
     const report: Report = {
       kind: expected.kind,
@@ -272,15 +285,21 @@ export async function peerAction(p: Pair, req: Envelope, schedule: Schedule, dir
   const c = { ...change(req.action, "peer", req.revision, req.request, req.payload), revision: s.revision };
   if (replay(s, c)) return p.side === "target" ? "accepted" : "ok";
   if (p.side === "target") {
+    if (req.action === "key-recipient") {
+      requirePhase(s, "PREFLIGHT", "PREPARED", "TRANSFERRING", "VERIFYING");
+      cleanTarget(dir, p);
+      return JSON.stringify(await keyRecipient(p, req.payload));
+    }
     if (req.action === "probe") {
       requirePhase(s, "PREFLIGHT", "PREPARED");
       cleanTarget(dir, p);
       const height = requireHistory(await inspectNode(), 235);
-      const { deployment, bytes, final } = message(req.payload);
+      const { deployment, bytes, final, credentials } = message(req.payload);
+      check(!p.rehearsalOnly || final === false, "REHEARSAL_ONLY", 403);
       let ready = false;
       try {
         productionGate();
-        ready = true;
+        ready = !p.rehearsalOnly;
       } catch (e) {
         if (final === true) throw e;
       }
@@ -300,10 +319,17 @@ export async function peerAction(p: Pair, req: Envelope, schedule: Schedule, dir
         codes: checked.codes.length,
         links: checked.links,
       };
-      return JSON.stringify({ ...(await keyProof(p)), codes: checked.codes, binding: pairTag(p), check: evidence });
+      const material = await receiveKeys(p, "probe", credentials);
+      return JSON.stringify({
+        ...(await keyProof(p, material)),
+        codes: checked.codes,
+        binding: pairTag(p),
+        check: evidence,
+      });
     }
     check(req.action === "receive", "INVALID_ACTION", 403);
-    const { kind, digest } = message(req.payload);
+    const { kind, digest, credentials } = message(req.payload);
+    check(!p.rehearsalOnly || kind === "rehearsal", "REHEARSAL_ONLY", 403);
     check(
       (kind === "rehearsal" || kind === "final") && typeof digest === "string" && /^[a-f0-9]{64}$/.test(digest),
       "INVALID_MESSAGE",
@@ -327,6 +353,7 @@ export async function peerAction(p: Pair, req: Envelope, schedule: Schedule, dir
       check(s.rehearsal?.chain && s.preparedAt && Date.now() - s.preparedAt <= reportAge, "REHEARSAL_REQUIRED");
     }
     cleanTarget(dir, p);
+    const material = await receiveKeys(p, "receive", credentials);
     const next = commit(
       p,
       c,
@@ -339,7 +366,7 @@ export async function peerAction(p: Pair, req: Envelope, schedule: Schedule, dir
       },
       dir,
     );
-    schedule(() => receive(p, next, dir));
+    schedule(() => receive(p, next, dir, material));
     return "accepted";
   }
   requirePhase(s, "REHEARSING", "TRANSFERRING");

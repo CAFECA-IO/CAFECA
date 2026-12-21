@@ -2,8 +2,10 @@ import { after } from "next/server";
 import { requireStaff } from "@/server/kyc-review";
 import type { DeviceAssertion } from "@/server/passkey-auth/device-login";
 import { assertion, challenge, matchStaff, type Proof } from "@/server/migration/approval";
-import { change } from "@/server/migration/control";
-import { check, pairFor } from "@/server/migration/model";
+import { change, commit, requirePhase } from "@/server/migration/control";
+import { check } from "@/server/migration/model";
+import { activePair, pendingPair } from "@/server/migration/enrollment";
+import { descriptor, fingerprint } from "@/server/migration/receiver";
 import { bodyOf, failureResponse, headers } from "@/server/migration/http";
 import { view } from "@/server/migration/operator";
 import { localReport } from "@/server/migration/readiness";
@@ -22,13 +24,16 @@ export async function GET() {
 export async function POST(req: Request) {
   try {
     const staff = await requireStaff("admin");
-    const p = pairFor();
     const body = await bodyOf(req, true);
     const { action, revision, id, confirm } = body;
+    const p = action === "connect" ? await pendingPair() : await activePair();
     check(p.side === "source" && id === p.id, "WRONG_ENVIRONMENT", 403);
+    if (action === "connect")
+      check(revision === 0 && p.rehearsalOnly && confirm === fingerprint(descriptor(p)), "PAIR_MISMATCH", 403);
+    check(!p.rehearsalOnly || action !== "freeze", "REHEARSAL_ONLY", 403);
     check(
       typeof action === "string" &&
-        ["preflight", "rehearse", "freeze", "retry", "cancel"].includes(action) &&
+        ["connect", "preflight", "rehearse", "freeze", "retry", "cancel"].includes(action) &&
         typeof revision === "number" &&
         Number.isSafeInteger(revision),
       "INVALID_ACTION",
@@ -48,6 +53,13 @@ export async function POST(req: Request) {
     const verified = assertion(p, context, proof, credential);
     check(matchStaff(staff, credential, verified), "INVALID_PASSKEY", 403);
     const update = change(action, staff.id, revision, proof.request, detail);
+    if (action === "connect") {
+      const s = commit(p, update, (v) => {
+        requirePhase(v, "PREFLIGHT");
+        v.reason = detail;
+      });
+      return Response.json(view(s), { status: 202, headers });
+    }
     const s = await sourceAction(p, update, (task) => after(task), detail);
     return Response.json(view(s), { status: 202, headers });
   } catch (e) {

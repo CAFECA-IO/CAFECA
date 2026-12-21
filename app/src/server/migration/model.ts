@@ -17,7 +17,9 @@ export function mac(key: Uint8Array | string, value: string) {
 }
 export function equal(a: string, b: string) {
   return (
-    /^[a-f0-9]{64}$/.test(a) && /^[a-f0-9]{64}$/.test(b) && timingSafeEqual(Buffer.from(a, "hex"), Buffer.from(b, "hex"))
+    /^[a-f0-9]{64}$/.test(a) &&
+    /^[a-f0-9]{64}$/.test(b) &&
+    timingSafeEqual(Buffer.from(a, "hex"), Buffer.from(b, "hex"))
   );
 }
 export function check(ok: unknown, code: string, status = 422): asserts ok {
@@ -29,7 +31,7 @@ export function issue(e: unknown) {
 
 export type Side = "source" | "target";
 export type Kind = "rehearsal" | "final";
-export type Pair = { id: string; expires: number; key: Buffer; operator: string; side: Side };
+export type Pair = { id: string; expires: number; key: Buffer; operator: string; side: Side; rehearsalOnly?: true };
 export function paths(root = process.cwd()) {
   return {
     control: join(/*turbopackIgnore: true*/ root, "migration-control"),
@@ -131,10 +133,18 @@ export type Phase =
   | "ABORTED"
   | "RECOVERY_REQUIRED";
 export type Report = { kind: Kind; digest: string; summary: Summary; chain?: ChainReport; at: number };
-export type TargetCheck = { at: number; height: number; codes: number; links: number; available: number; ready: boolean };
+export type TargetCheck = {
+  at: number;
+  height: number;
+  codes: number;
+  links: number;
+  available: number;
+  ready: boolean;
+};
 export type Control = {
   id: string;
   side: Side;
+  rehearsalOnly?: true;
   binding: string;
   phase: Phase;
   revision: number;
@@ -163,6 +173,7 @@ export function initial(p: Pair): Control {
   return {
     id: p.id,
     side: p.side,
+    rehearsalOnly: p.rehearsalOnly,
     binding: pairTag(p),
     phase: "PREFLIGHT",
     revision: 0,

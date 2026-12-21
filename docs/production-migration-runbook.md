@@ -33,6 +33,45 @@ JOB="$HOME/.cafeca-handoff-01"
 npm run migration -- pair "$JOB" --hours=48
 ```
 
+### 只演練，不切換網域
+
+Caloud 的一般專案變數可能由 staging 繼承，也可能提供給驗證容器。此流程只在平台保存公開指紋，使用原站既有管理員核准。兩端都需更新到含 `/api/migration/enroll` 的版本。適用於自管的 `https://cafeca.io` 和指定的 Caloud production，兩端使用本機金鑰後端。使用硬體金鑰時須由保管人另行設定兩端 HSM，不能匯出或改用測試金鑰。
+
+1. 在維運工作站執行 `npm run migration -- pin "$JOB" target`。僅將回傳的 64 位公開指紋存入指定專案 production 的 `CAFECA_MIGRATION_PIN`。保留平台提供的環境、主機、工作階段密鑰、Borg 設定及所有資料卷。不要輸入配對檔、私鑰、業務機密或原站登入密鑰。重新部署 main 後，只有 production 進入接收維護模式，暫時網址維持 `https://a1txikal.caloud.tw`。原站維持現行網址與寫入權，不設定 `CAFECA_MIGRATION_ROLE`、`CAFECA_MIGRATION_PAIR` 或 `CAFECA_MIGRATION_PIN`。
+2. 依序執行下列命令。目標的 `problems` 須為空才繼續原站。維運使用 Ed25519 分別簽署收件要求與密文，固定 HTTPS 站點不跟隨轉址。收件金鑰以 90 秒票證綁定站點、操作和指紋。配對以各站獨立的工作階段密鑰派生專用金鑰加密，存於受限控制卷。原站向目標確認同一筆已安裝的作業才收件。
+
+```sh
+npm run migration -- enroll "$JOB" target
+npm run migration -- status "$JOB" target
+npm run migration -- enroll "$JOB" source
+```
+
+3. 原站顯示 `APPROVAL_REQUIRED` 時，既有管理員在 [環境遷移](https://cafeca.io/admin/migration) 核對作業、公開指紋、production 網址和期限。依序以 Passkey 核准配對、預檢與隔離演練。預檢和演練會將指定的本機簽署金鑰、資料密鑰和必要服務設定以 JWE 加密送到 production，在單次請求的記憶體中重新驗證。只允許明列的欄位。若原站以舊登入密鑰保護資料，其值也會作為資料密鑰送驗，請先確認此授權。目標仍須使用自己的獨立登入密鑰。演練憑證不會寫入一般變數、快照或背景工作。
+4. 以 `status` 分別查兩端。要求 `rehearsalOnly=true`、同一作業、`PREPARED`、`epoch=0`、`report.kind=rehearsal`、相同清單摘要、件數和鏈驗證結果，且 `historyBase=0`。確認原站仍可登入，目標拒絕業務寫入。此作業禁止停寫、最終快照、交出寫入權與接管。實際移交須另行核准和配對。
+5. 若要結束已核准的作業，於到期前依下方中止程序先由來源 `abort`，再於目標 `retire`。保留兩端簽署紀錄與隔離卷，換新指紋前完成封存。到期後不能繼續使用配對。不得刪除控制紀錄、重置工作階段密鑰或重用舊配對。若需要回復程式版本，保留資料與封鎖標記，先確保目標持續停寫。
+
+```mermaid
+sequenceDiagram
+    participant O as 維運工作站
+    participant S as cafeca.io
+    participant P as Caloud production
+    participant A as 原站管理員
+    O->>P: 公開指紋與簽署的加密配對
+    O->>S: 簽署的收件請求
+    S->>P: 核對指紋與維運簽章
+    O->>S: 加密配對
+    A->>S: Passkey 核准單次演練配對
+    A->>S: Passkey 核准預檢
+    S->>P: 加密核驗金鑰、合約和節點
+    A->>S: Passkey 核准演練
+    S->>P: 加密快照與限時核驗資料
+    P->>S: 隔離卷驗收回執
+    O->>S: 核對 PREPARED 與摘要
+    O->>P: 核對 PREPARED 與摘要
+```
+
+### 具備獨立機密管理管道的正式移交
+
 - `operator.pem` 僅由維運人員保管。`pair` 包含單次密鑰和維運公鑰，只用機密管理通道將其內容提供給指定兩端的 `CAFECA_MIGRATION_PAIR`。不得透過命令列參數、公開日誌或瀏覽器移交表單傳送。各憑證檔權限為 0600。
 - 來源設定 `CAFECA_MIGRATION_ROLE=source`、`PUBLIC_ORIGIN=https://cafeca.io`。來源需持久化工作目錄下的 `data` 和 `migration-control`，確認重啟後仍能讀取同一組檔案。既有非 Caloud 主機可省略 `CALOUD_ENV`，不得在 staging 或 verify 啟用。
 - 目標限定專案 `b391289b-6432-4527-b8e5-4e437c230de9` 的 production。設定 `CAFECA_MIGRATION_ROLE=target`、`CAFECA_MIGRATION_PROJECT=b391289b-6432-4527-b8e5-4e437c230de9` 和 `CAFECA_BORG_NODE=1`。確認 `CALOUD_ENV=production`。平台入口必須保留 `https://a1txikal.caloud.tw` 直連。初期允許使用平台 origin，停寫前須切換目標設定為 `PUBLIC_ORIGIN=https://cafeca.io` 並重新預檢。只改目標設定不會改 DNS。

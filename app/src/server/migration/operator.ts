@@ -9,7 +9,7 @@ import { inspect } from "./inventory";
 import { history, requireHistory, rpc } from "./history";
 import { manifest, readPart } from "./package";
 import { checkReferences, cleanTarget, keyProof, productionGate, storedKeyProof } from "./readiness";
-import { check, paths, type Control, type Pair, type Paths } from "./model";
+import { check, issue, paths, type Control, type Pair, type Paths } from "./model";
 import { message, seal, unseal, type Envelope } from "./transport";
 import { current, reload, sealSource, sourceAction, type Schedule } from "./workflow";
 
@@ -80,7 +80,19 @@ async function cancellation(p: Pair, s: Control) {
 
 export async function operator(p: Pair, req: Envelope, schedule: Schedule, dir = paths()) {
   const s = current(p, dir);
-  if (req.action === "status") return view(s);
+  if (req.action === "status") {
+    if (!p.rehearsalOnly) return view(s);
+    const problems: string[] = [];
+    if (p.side === "target") {
+      try {
+        cleanTarget(dir, p);
+      } catch (e) {
+        problems.push(issue(e));
+      }
+    }
+    return { ...view(s), rehearsalOnly: true, expires: p.expires, problems };
+  }
+  check(!p.rehearsalOnly || ["abort", "retire"].includes(req.action), "REHEARSAL_ONLY", 403);
   const c = change(req.action, "operator", req.revision, req.request, req.payload);
   if (req.action === "abort" && replay(s, c)) return cancellation(p, s);
   if (replay(s, c))

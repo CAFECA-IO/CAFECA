@@ -47,15 +47,17 @@ type Backend = {
 
 // Info: (20260930 - Luphia) ───────────────────────── local：金鑰在 .env.local ─────────────────────────
 
-function localDigestSigner(envName: string): DigestSigner {
-  const pk = process.env[envName] as Hex | undefined;
+type LocalValues = Readonly<Record<string, string | undefined>>;
+
+function localDigestSigner(envName: string, source: LocalValues = process.env): DigestSigner {
+  const pk = source[envName] as Hex | undefined;
   if (!pk || !/^0x[0-9a-fA-F]{64}$/.test(pk)) throw new Error(`缺少環境變數 ${envName}`);
   const acct = privateKeyToAccount(pk);
   return { backend: "local", address: async () => acct.address, signDigest: (h) => acct.sign({ hash: h }) };
 }
 
-function localP256(envName: string): P256Signer | null {
-  const hex = process.env[envName];
+function localP256(envName: string, source: LocalValues = process.env): P256Signer | null {
+  const hex = source[envName];
   if (!hex || !/^[0-9a-fA-F]{64}$/.test(hex)) return null;
   const d = Buffer.from(hex, "hex");
   const pub = p256.getPublicKey(d, false);
@@ -66,10 +68,19 @@ function localP256(envName: string): P256Signer | null {
   };
 }
 
-function localMac(envName: string): Mac | null {
-  const k = process.env[envName];
+function localMac(envName: string, source: LocalValues = process.env): Mac | null {
+  const k = source[envName];
   if (!k) return null;
   return { backend: "local", hmacHex: async (data) => `0x${createHmac("sha256", k).update(data).digest("hex")}` as Hex };
+}
+
+// Info: (20261221 - Luphia) 演練用的簽章者僅限於單次稽核，不改寫常駐程序或背景工作的金鑰。
+export function rehearsalSigners(source: LocalValues) {
+  return {
+    signer: localDigestSigner("KYC_SIGNER_KEY", source),
+    disclosure: localP256("DISCLOSURE_SIGNING_KEY", source),
+    pairwise: localMac("KYC_PAIRWISE_KEY", source),
+  };
 }
 
 const local: Backend = {

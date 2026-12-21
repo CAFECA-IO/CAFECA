@@ -21,6 +21,22 @@ before(async () => {
   audit = readFileSync(join(paths().original, files.auditFile), "utf8");
 });
 
+test("來源主機維運紀錄不遷移，同目錄的未知檔案或連結仍阻擋盤點", () => {
+  const { src } = fixture();
+  const log = join(src.original, "auto-redeploy");
+  mkdirSync(log);
+  writeFileSync(join(log, "build.log"), "local");
+  writeFileSync(join(log, "lock"), "");
+  const inventory = files.inspect(src.original, Date.now(), deployment);
+  assert.ok(![...inventory.files.keys()].some((file) => file.includes("auto-redeploy")));
+  symlinkSync(join(src.original, "store.json"), join(log, "app.log"));
+  assert.throws(() => files.inspect(src.original, Date.now(), deployment), /INVALID_FILE/);
+  const next = fixture().src.original;
+  mkdirSync(join(next, "auto-redeploy"));
+  writeFileSync(join(next, "auto-redeploy", "unexpected"), "important");
+  assert.throws(() => files.inspect(next, Date.now(), deployment), /UNKNOWN_FILE/);
+});
+
 function fixture() {
   const src = folder();
   const dst = folder();
@@ -142,7 +158,14 @@ test("損壞的分段、變更密鑰、舊 session、過期作業和錯誤快照
 test("即使清單能解密，也拒收路徑穿越、重複路徑、錯誤長度和降版", async () => {
   const { src, source, target } = fixture();
   const { bundle } = await pkg.pack(src, source, "final", 2, "same", "session", deployment);
-  for (const name of ["../store.json", "/tmp/store.json", "kyc/../x", "store.json\u0000", "unknown.txt", "store.json"]) {
+  for (const name of [
+    "../store.json",
+    "/tmp/store.json",
+    "kyc/../x",
+    "store.json\u0000",
+    "unknown.txt",
+    "store.json",
+  ]) {
     const b = structuredClone(bundle);
     b.files[0].name = name;
     const bytes = Buffer.from(JSON.stringify(b));
@@ -177,7 +200,10 @@ test("拒絕混入連結、未登記附件、稽核斷鏈、附件內容變更�
   assert.throws(() => files.inspect(broken.src.original, 1, deployment), /AUDIT_MISMATCH/);
   const media = fixture();
   writeFileSync(join(media.dir, "back.jpg"), "forged");
-  await assert.rejects(pkg.pack(media.src, media.source, "final", 2, "key", "session", deployment), /ATTACHMENT_MISMATCH/);
+  await assert.rejects(
+    pkg.pack(media.src, media.source, "final", 2, "key", "session", deployment),
+    /ATTACHMENT_MISMATCH/,
+  );
 });
 
 test("Store 欄位、管理員、密鑰、案件、交易與存證序號都有明確的移交限制", () => {

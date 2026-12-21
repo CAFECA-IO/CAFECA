@@ -4,7 +4,8 @@ import type { DeviceAssertion } from "@/server/passkey-auth/device-login";
 import { assertion, challenge, matchMember, matchStaff, type Proof } from "@/server/migration/approval";
 import { change, commit, ensureVolume, requirePhase } from "@/server/migration/control";
 import { bodyOf, failureResponse, headers } from "@/server/migration/http";
-import { check, pairFor, paths, sha, type Pair } from "@/server/migration/model";
+import { check, paths, sha, type Pair } from "@/server/migration/model";
+import { activePair } from "@/server/migration/enrollment";
 import { operator } from "@/server/migration/operator";
 import { productionGate } from "@/server/migration/readiness";
 import { authenticate, seal } from "@/server/migration/transport";
@@ -46,7 +47,8 @@ export async function POST(req: Request, ctx: { params: Promise<{ kind: string }
   const { kind } = await ctx.params;
   try {
     check(["control", "peer", "verify"].includes(kind), "UNKNOWN_ROUTE", 404);
-    const p = pairFor();
+    const p = await activePair();
+    check(!p.rehearsalOnly || kind !== "verify", "REHEARSAL_ONLY", 403);
     const body = await bodyOf(req, kind === "verify");
     if (kind === "verify") return Response.json(await verify(p, body), { headers });
     const command = authenticate(p, body, kind === "control");

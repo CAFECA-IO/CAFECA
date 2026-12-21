@@ -8,6 +8,7 @@ const allowed = new Set([
   "/.well-known/cafeca-configuration",
   "/.well-known/oauth-authorization-server",
   "/api/migration/control",
+  "/api/migration/enroll",
   "/api/migration/peer",
   "/api/migration/verify",
 ]);

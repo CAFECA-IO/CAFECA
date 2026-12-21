@@ -93,6 +93,7 @@ export function controlFor(p: Pair, dir = paths(), secret = process.env.SESSION_
   }
   const s = old ?? initial(p);
   check(s.id === p.id && s.binding === pairTag(p) && s.side === p.side, "JOB_CONFLICT", 409);
+  check(s.rehearsalOnly === p.rehearsalOnly, "REHEARSAL_ONLY", 403);
   return s;
 }
 export function checkSlot(dir: Paths, p: Pair) {
@@ -108,7 +109,13 @@ export function checkSlot(dir: Paths, p: Pair) {
 }
 
 export type Change = { action: string; actor: string; revision: number; request: string; input: string };
-export function change(action: string, actor: string, revision: number, request: string = ticket(), detail = ""): Change {
+export function change(
+  action: string,
+  actor: string,
+  revision: number,
+  request: string = ticket(),
+  detail = "",
+): Change {
   return { action, actor, revision, request, input: sha(JSON.stringify([action, actor, revision, detail])) };
 }
 
@@ -211,7 +218,8 @@ export function frozen(dir = paths()) {
       return (
         marker ||
         !!process.env.CAFECA_MIGRATION_MOUNT ||
-        (process.env.CAFECA_MIGRATION_ROLE === "target" && process.env.CALOUD_ENV === "production")
+        (process.env.CALOUD_ENV === "production" &&
+          (process.env.CAFECA_MIGRATION_ROLE === "target" || !!process.env.CAFECA_MIGRATION_PIN))
       );
     if (blocked(state)) return true;
     if (state.side === "target") {

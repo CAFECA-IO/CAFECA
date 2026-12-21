@@ -81,7 +81,7 @@ function translate(code: string | undefined, message: string): string {
 
 // Info: (20261208 - Luphia) ───────────────────────── 金鑰保存（AES-256-GCM） ─────────────────────────
 
-const sealKey = () => createHash("sha256").update(`${env.recordSecret()}:drophere-access-key`).digest();
+const sealKey = (secret = env.recordSecret()) => createHash("sha256").update(`${secret}:drophere-access-key`).digest();
 
 function seal(plain: string): string {
   const iv = randomBytes(12);
@@ -90,9 +90,9 @@ function seal(plain: string): string {
   return Buffer.concat([iv, c.getAuthTag(), ct]).toString("base64url");
 }
 
-function unseal(sealed: string): string {
+function unseal(sealed: string, secret?: string): string {
   const buf = Buffer.from(sealed, "base64url");
-  const d = createDecipheriv("aes-256-gcm", sealKey(), buf.subarray(0, 12));
+  const d = createDecipheriv("aes-256-gcm", sealKey(secret), buf.subarray(0, 12));
   d.setAuthTag(buf.subarray(12, 28));
   return Buffer.concat([d.update(buf.subarray(28)), d.final()]).toString("utf8");
 }
@@ -100,8 +100,8 @@ function unseal(sealed: string): string {
 type Creds = { keyId: string; secret: string; token: string };
 
 // Info: (20261221 - Luphia) 移交只驗證能否解封，不產生 token、不查詢第三方，也不回傳明文。
-export function canOpenLink(sealed: string) {
-  try { return unseal(sealed).length > 0; } catch { return false; }
+export function canOpenLink(sealed: string, secret?: string) {
+  try { return unseal(sealed, secret).length > 0; } catch { return false; }
 }
 
 export async function credsOf(me: Address): Promise<Creds | null> {

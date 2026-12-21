@@ -163,7 +163,9 @@ export function transform(raw: unknown, time: number) {
       }
     }
   }
-  const admins = Object.values(s.staff ?? {}).filter((st) => st.active && st.roles.includes("admin") && st.passkeys.length);
+  const admins = Object.values(s.staff ?? {}).filter(
+    (st) => st.active && st.roles.includes("admin") && st.passkeys.length,
+  );
   check(admins.length, "NO_SOURCE_ADMIN");
   const identities = Object.values(s.identities ?? {});
   for (const [id, item] of Object.entries(s.identities ?? {})) {
@@ -244,7 +246,9 @@ export const legacyFile = "kyc/review-log.jsonl";
 export function permitted(name: string) {
   return (
     ["store.json", contractFile, auditFile, legacyFile].includes(name) ||
-    /^kyc\/0x[a-f0-9]{40}\/[a-f0-9]{16,64}\/(case\.json|front\.jpg|back\.jpg|face\.(webm|mp4|review\.mp4))$/.test(name) ||
+    /^kyc\/0x[a-f0-9]{40}\/[a-f0-9]{16,64}\/(case\.json|front\.jpg|back\.jpg|face\.(webm|mp4|review\.mp4))$/.test(
+      name,
+    ) ||
     /^entity\/0x[a-f0-9]{40}\/[a-f0-9]{16,64}\/(moeaca\.json|letter\.(pdf|png|jpg))$/.test(name)
   );
 }
@@ -260,7 +264,10 @@ function addressFiles(root: string, s: Store, list: Map<string, string | undefin
       const meta = readJson(join(root, path));
       check(meta.id === c.id, "CASE_MISMATCH");
       if (c.purgedAt)
-        check(!meta.ocr && !meta.embeddings && !meta.code && !list.has(dir + "face.review.mp4"), "PURGED_MEDIA_PRESENT");
+        check(
+          !meta.ocr && !meta.embeddings && !meta.code && !list.has(dir + "face.review.mp4"),
+          "PURGED_MEDIA_PRESENT",
+        );
       else known.add(dir + "face.review.mp4");
       check(
         c.files.front === "front.jpg" && c.files.back === "back.jpg" && /^face\.(mp4|webm)$/.test(c.files.face),
@@ -336,6 +343,18 @@ export function inspect(root: string, at: number, fallback?: Deployment, candida
       check(!item.isSymbolicLink(), "LINK_FORBIDDEN");
       const name = path ? path + "/" + item.name : item.name;
       if (!path && item.isDirectory() && ["index", "map-tiles"].includes(name)) continue;
+      // Info: (20261221 - Luphia) 原站健康檢查會在 data 下寫入主機專屬紀錄。僅略過既知維運檔，拒絕額外檔案或連結。
+      if (!candidate && name === "auto-redeploy" && item.isDirectory()) {
+        for (const file of readdirSync(location + "/auto-redeploy")) {
+          check(
+            /^(?:(?:auto-redeploy|app|build)\.log|lock|(?:repairs|index-progress)\.json|alert-(?:node|funds|giveup|fail-\d+))$/.test(
+              file,
+            ) && regular(join(location, name, file)),
+            "UNKNOWN_FILE",
+          );
+        }
+        continue;
+      }
       if (item.isDirectory()) {
         check(/^(kyc|entity|audit)(\/0x[0-9a-f]{40}(\/[0-9a-f]{16,64})?)?$/.test(name), "UNKNOWN_DIRECTORY");
         visit(name, depth + 1);
@@ -399,7 +418,8 @@ export function requireEmpty(root: string) {
       );
       continue;
     }
-    if (["audit", "kyc", "entity"].includes(name) && lstatSync(file).isDirectory() && !readdirSync(file).length) continue;
+    if (["audit", "kyc", "entity"].includes(name) && lstatSync(file).isDirectory() && !readdirSync(file).length)
+      continue;
     check(false, "TARGET_NOT_EMPTY", 409);
   }
 }

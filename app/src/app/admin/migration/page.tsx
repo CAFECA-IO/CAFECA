@@ -18,6 +18,7 @@ const message = (e: unknown) =>
       ? explain(e.message)
       : "連線中斷，請重新整理確認結果。";
 const operations = {
+  connect: ["核准演練配對", "核對作業編號、維運端提供的公開指紋與目標網址。配對只允許演練，原站持續服務。"],
   preflight: ["執行預檢", "比對兩端設定與金鑰摘要。重新預檢會使原演練結果失效。"],
   rehearse: ["開始隔離演練", "來源繼續提供服務。經核准的資料將加密傳送至 production 隔離卷，請確認兩端已完成備份。"],
   freeze: ["停止來源寫入", "cafeca.io 將暫停登入、交易與排程。維運人員需確認排空並接續移交。交出寫入權之後不可回切。"],
@@ -60,12 +61,17 @@ export default function Migration() {
   async function act(action: Action) {
     if (busy || !data) return;
     const [title, body] = operations[action];
+    const notice =
+      data.rehearsalOnly && ["preflight", "rehearse", "retry"].includes(action)
+        ? " 這次操作會把資料密鑰與本機服務簽署金鑰加密送至指定的 production 做記憶體內驗證。" +
+          (data.usesLegacySecret ? " 原站沿用登入密鑰保護既有資料，該密鑰也會送驗。" : "")
+        : "";
     const reason = await confirm({
       title,
-      body,
+      body: body + notice,
       confirmLabel: "用 Passkey 確認",
       tone: ["freeze", "cancel"].includes(action) ? "danger" : "default",
-      requireText: action === "freeze" ? "cafeca.io" : undefined,
+      requireText: action === "freeze" ? "cafeca.io" : action === "connect" ? data.pendingPin?.slice(0, 8) : undefined,
       input: { label: "操作原因（最多 200 字，請勿填入敏感資訊）", minLength: 1 },
     });
     if (reason === false) return;
@@ -77,7 +83,7 @@ export default function Migration() {
         revision: data.revision,
         action,
         reason,
-        confirm: action === "freeze" ? "cafeca.io" : undefined,
+        confirm: action === "freeze" ? "cafeca.io" : action === "connect" ? data.pendingPin : undefined,
       };
       const proof = await adminCall<Proof>(api, { ...payload, step: "challenge" });
       const credential = await passkeyAssertion(proof.challenge);
@@ -162,9 +168,11 @@ function Dashboard({ data: d, busy, act }: { data: Status; busy?: Action; act: (
         </p>
         <div className="mt-4 flex flex-wrap items-center gap-3">
           {!d.canManage && <Badge>稽核唯讀</Badge>}
+          {source && d.canManage && d.pendingPin && button("connect")}
           {ready && initial && !d.errors.length && button("preflight", d.preflight ? "secondary" : "primary")}
           {ready && initial && d.preflight && !d.errors.length && button("rehearse")}
           {ready &&
+            !d.rehearsalOnly &&
             d.phase === "PREPARED" &&
             d.fresh &&
             d.targetCheck?.ready &&
@@ -181,6 +189,16 @@ function Dashboard({ data: d, busy, act }: { data: Status; busy?: Action; act: (
           </span>
         </div>
       </Panel>
+      {source && d.rehearsalOnly && (
+        <Notice tone="warn">
+          <strong>僅限演練</strong> · {d.target}　原站維持寫入，這組配對無法停寫或切換。
+          {d.pendingPin && <div className="mt-2 break-all font-mono text-xs">公開指紋 {d.pendingPin}</div>}
+          <div className="mt-2">預檢與演練會分別要求 Passkey 核准，僅在目標的記憶體中核驗原站簽署金鑰與資料密鑰。</div>
+          {d.usesLegacySecret && (
+            <div>原站使用登入密鑰保護舊資料。核准送驗時也會包含此密鑰，目標登入仍使用獨立密鑰。</div>
+          )}
+        </Notice>
+      )}
       {!!failures.length && (
         <Notice tone={d.error ? "danger" : "warn"}>
           <ul className="space-y-1">
@@ -190,15 +208,21 @@ function Dashboard({ data: d, busy, act }: { data: Status; busy?: Action; act: (
           </ul>
         </Notice>
       )}
-      {source && d.targetCheck && !d.targetCheck.ready && initial && (
+      {source && !d.rehearsalOnly && d.targetCheck && !d.targetCheck.ready && initial && (
         <Notice tone="warn">目前只可演練。請先完成目標的正式模式、HSM 和網域設定，再重新預檢。</Notice>
       )}
       <div className="grid gap-5 lg:grid-cols-2">
-        <Panel title="移交對象" action={<Badge tone={d.paired ? "ok" : "neutral"}>{d.paired ? "已配對" : "未配對"}</Badge>}>
+        <Panel
+          title="移交對象"
+          action={<Badge tone={d.paired ? "ok" : "neutral"}>{d.paired ? "已配對" : "未配對"}</Badge>}
+        >
           <dl className="space-y-3">
             <Row name="來源" value={d.source} />
             <Row name="目標" value={d.target} />
-            <Row name="本站" value={`${source ? "來源" : d.side === "target" ? "目標" : "其他環境"} · ${d.environment}`} />
+            <Row
+              name="本站"
+              value={`${source ? "來源" : d.side === "target" ? "目標" : "其他環境"} · ${d.environment}`}
+            />
             <Row name="目標專案" value={d.project} />
             {d.id && <Row name="作業編號" value={d.id} />}
             {d.expires && <Row name="配對期限" value={fmt(d.expires)} />}

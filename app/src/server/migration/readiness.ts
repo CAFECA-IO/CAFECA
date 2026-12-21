@@ -7,12 +7,15 @@ import { deploymentSnapshot, deploymentTag, type Deployment } from "@/lib/config
 import { nodeStatus } from "../borg-node";
 import { canOpenLink } from "../drophere";
 import { env } from "../env";
-import { backendName, disclosureSigner, kycSigner, pairwiseMac } from "../keys";
+import { backendName, disclosureSigner, kycSigner, pairwiseMac, rehearsalSigners } from "../keys";
 import { pkcs11DigestSignerByLabel, pkcs11Extractable, pkcs11MacByLabel } from "../keys-pkcs11";
 import { launchGateProblems, productionMode } from "../mode";
 import { predictAccount } from "../passkey-auth/identities";
 import type { Store } from "../store";
 import { checkSlot, controlFor, dataRoot, readControl, regular } from "./control";
+import { serviceKeys, type Material } from "./continuity";
+import { activePair, pendingPair } from "./enrollment";
+import { descriptor, fingerprint } from "./receiver";
 import { requireHistory } from "./history";
 import { inspect, requireEmpty } from "./inventory";
 import {
@@ -21,7 +24,6 @@ import {
   issue,
   mac,
   origin,
-  pairFor,
   paths,
   production,
   project,
@@ -53,32 +55,23 @@ export async function storedKeyProof(p: Pair, s: Store) {
   return mac(derive(p, "store-check"), JSON.stringify(proof));
 }
 
-export async function keyProof(p: Pair) {
+export async function keyProof(p: Pair, material?: Material) {
+  check(!!material === (p.side === "target" && !!p.rehearsalOnly), "KEY_MISSING");
+  const values = material ?? process.env;
   const secret = env.sessionSecret();
-  const data = env.recordSecret();
-  check(secret.length >= 24 && data.length >= 24, "KEY_MISSING");
+  const data = material ? material.CAFECA_RECORD_SECRET : env.recordSecret();
+  check(data && secret.length >= 24 && data.length >= 24, "KEY_MISSING");
   if (p.side === "target") check(secret !== data, "SESSION_NOT_ROTATED");
-  const serviceKeys = [
-    "DEPLOYER_PRIVATE_KEY",
-    "PAYMASTER_SIGNER_KEY",
-    "CARD_ISSUER_KEY",
-    "VISA_OPERATOR_KEY",
-    "MERCHANT_KEY",
-    "GUARDIAN_ROOT_KEY",
-    "GUARDIAN_SEED",
-    "BORG_ISSUER_KEY",
-    "BORG_RELAYER_KEY",
-    "BORG_SECRET",
-    "BORG_OWNER_FACTORY",
-  ];
   const key = derive(p, "checks");
   try {
-    const wallet = serviceKeys.map((name) => process.env[name] ?? null);
+    const wallet = serviceKeys.map((name) => values[name] ?? null);
+    const anchor = values.ANCHOR_PRIVATE_KEY ?? values.DEPLOYER_PRIVATE_KEY;
+    check(anchor, "KEY_MISSING");
     const msg = "CAFECA migration " + p.id;
-    const disclosure = disclosureSigner();
-    const pairwise = pairwiseMac();
+    const { signer, disclosure, pairwise } = material
+      ? rehearsalSigners(material)
+      : { signer: kycSigner(), disclosure: disclosureSigner(), pairwise: pairwiseMac() };
     check(disclosure && pairwise, "KEY_MISSING");
-    const signer = kycSigner();
     const pub = await disclosure.publicXY();
     // Info: (20261221 - Luphia) 以受限的離線訊息確認 HSM 私鑰可用。請求端不能指定簽章內容，簽章不寫入報告、不送上鏈。
     const digest = keccak256(toHex(msg));
@@ -106,9 +99,9 @@ export async function keyProof(p: Pair) {
       key,
       JSON.stringify([
         data,
-        process.env.AGENT_PAIRWISE_KEY || data + ":agent-pairwise",
+        values.AGENT_PAIRWISE_KEY || data + ":agent-pairwise",
         wallet,
-        env.anchorKey(),
+        anchor,
         await signer.address(),
         Buffer.from(pub.x).toString("hex"),
         Buffer.from(pub.y).toString("hex"),
@@ -124,9 +117,9 @@ export async function keyProof(p: Pair) {
   }
 }
 
-export function checkReferences(s: Store, d: Deployment, height?: number) {
+export function checkReferences(s: Store, d: Deployment, height?: number, material?: Material) {
   check(
-    Object.values(s.dropHere ?? {}).every((link) => canOpenLink(link.secret)),
+    Object.values(s.dropHere ?? {}).every((link) => canOpenLink(link.secret, material?.CAFECA_RECORD_SECRET)),
     "KEY_MISMATCH",
   );
   const tag = deploymentTag(d);
@@ -141,7 +134,7 @@ export function checkReferences(s: Store, d: Deployment, height?: number) {
       "IDENTITY_MISMATCH",
     );
   }
-  const owner = process.env.BORG_OWNER_FACTORY || s.borgSettings?.ownerFactory;
+  const owner = (material ?? process.env).BORG_OWNER_FACTORY || s.borgSettings?.ownerFactory;
   if (s.borgSettings?.ownerFactory)
     check(owner?.toLowerCase() === s.borgSettings.ownerFactory.toLowerCase(), "FACTORY_MISMATCH");
   for (const account of Object.values(s.borgOwners ?? {})) {
@@ -207,12 +200,18 @@ export async function localReport(dir = paths()) {
     state?.side ??
     (e.CAFECA_MIGRATION_ROLE === "target" || site === production ? "target" : site === origin ? "source" : "other");
   let p: Pair | undefined;
+  let pending: Pair | undefined;
   try {
-    const pair = pairFor();
+    const pair = await activePair(dir);
     if (state) state = controlFor(pair, dir);
     p = pair;
   } catch (error) {
-    errors.push(issue(error));
+    const code = issue(error);
+    if (code === "APPROVAL_REQUIRED") {
+      pending = await pendingPair(dir);
+      state = controlFor(pending, dir);
+    }
+    errors.push(code);
   }
   if (side === "target") {
     try {
@@ -250,8 +249,11 @@ export async function localReport(dir = paths()) {
     summary,
     readyForProduction,
     paired: !!p,
-    expires: p?.expires,
-    id: state?.id ?? p?.id,
+    rehearsalOnly: !!(p ?? pending)?.rehearsalOnly,
+    pendingPin: pending && fingerprint(descriptor(pending)),
+    usesLegacySecret: !!(p ?? pending)?.rehearsalOnly && side === "source" && !e.CAFECA_RECORD_SECRET,
+    expires: p?.expires ?? pending?.expires,
+    id: pending?.id ?? state?.id ?? p?.id,
     phase: state?.phase ?? "PREFLIGHT",
     preflight: !!state?.preflight,
     targetCheck: state?.targetCheck,

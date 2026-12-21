@@ -20,6 +20,11 @@ export const stages: Record<Phase, [number, string, string]> = {
   RECOVERY_REQUIRED: [5, "等待復原", "維持停寫。保全最新資料、控制卷與鏈上進度，完成對帳後再決定復原方式。"],
 };
 const errors: Record<string, string> = {
+  APPROVAL_REQUIRED: "已收到演練配對，請向維運人員核對公開指紋後由原站管理員核准。",
+  REHEARSAL_ONLY: "這組配對只允許預檢與演練，無法停寫或切換。",
+  PAIR_MISMATCH: "配對指紋或作業已變更，請重新核對。",
+  HSM_REQUIRED: "硬體金鑰不可匯出。請使用已在兩端配置相同 HSM 的移交流程。",
+  RECIPIENT_EXPIRED: "本次收件票證已逾期。請重新確認操作。",
   PAIR_REQUIRED: "請維運人員在來源與 production 安裝同一組限時配對。",
   PAIR_EXPIRED: "配對已過期。請先核對控制卷與寫入權，禁止手動解除封鎖。",
   WRONG_ENVIRONMENT: "此環境無法發起移交。請核對 production 專案與來源站設定。",

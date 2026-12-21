@@ -76,7 +76,15 @@ export function signed(p: Pair, request: Envelope) {
   return { data, auth: mac(derive(p, "peer/" + request.side), data) };
 }
 
-export function authenticate(p: Pair, obj: Record<string, unknown>, operator: boolean, now = Date.now()): Envelope {
+type Operator = Pick<Pair, "id" | "side" | "expires" | "operator">;
+export function authenticate(p: Operator, obj: Record<string, unknown>, operator: true, now?: number): Envelope;
+export function authenticate(p: Pair, obj: Record<string, unknown>, operator: boolean, now?: number): Envelope;
+export function authenticate(
+  p: Pair | Operator,
+  obj: Record<string, unknown>,
+  operator: boolean,
+  now = Date.now(),
+): Envelope {
   const { data, auth } = obj;
   check(
     typeof data === "string" && typeof auth === "string" && data.length <= 32_768 && auth.length <= 128,
@@ -91,7 +99,7 @@ export function authenticate(p: Pair, obj: Record<string, unknown>, operator: bo
       "UNAUTHENTICATED",
       403,
     );
-  } else check(equal(auth, mac(derive(p, "peer/" + p.side), data)), "UNAUTHENTICATED", 403);
+  } else check("key" in p && equal(auth, mac(derive(p, "peer/" + p.side), data)), "UNAUTHENTICATED", 403);
   const request = message(data) as unknown as Envelope;
   check(
     request.id === p.id &&
