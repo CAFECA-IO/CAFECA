@@ -11,6 +11,7 @@ import { BORG_NODE } from "../borg-node";
 import { rootKeyIdOf } from "../passkey-auth/identities";
 import type { DirectoryKey, IdentityKey, Store } from "../store";
 import { regular } from "./control";
+import { chatDirectory, chatFileId, checkChatFiles, validateLegacyChat } from "./legacy-chat";
 import { check, maxBytes, maxFiles, sha, type Summary } from "./model";
 
 // Info: (20261221 - Luphia) Store 新增欄位時，型別檢查強制決定移交策略。從未知版本讀到額外欄位時禁止靜默捨棄。
@@ -29,6 +30,8 @@ const fields = {
   tickets: "map",
   entities: "map",
   moeacaChallenges: "expire",
+  messages: "list",
+  chatBlobs: "map",
   dropHere: "map",
   dropHereRooms: "map",
   identitySync: "map",
@@ -127,6 +130,7 @@ export function validateStore(raw: unknown): asserts raw is Store {
 
 export function transform(raw: unknown, time: number) {
   validateStore(raw);
+  validateLegacyChat(raw);
   const s = structuredClone(raw);
   check(!Object.values(s.agents).some((a) => !!a.operatorKey), "OPERATOR_KEY_IN_STORE");
   check(!Object.values(s.borgSettings?.keys ?? {}).some((k) => k.source !== "hsm"), "SEALED_BORG_KEY");
@@ -236,6 +240,9 @@ export function transform(raw: unknown, time: number) {
     audit: 0,
     invalidated,
     contracts: 0,
+    ...(s.messages || s.chatBlobs
+      ? { legacyMessages: s.messages?.length ?? 0, legacyAttachments: count(s.chatBlobs) }
+      : {}),
   };
   return { store: s, summary };
 }
@@ -246,6 +253,7 @@ export const legacyFile = "kyc/review-log.jsonl";
 export function permitted(name: string) {
   return (
     ["store.json", contractFile, auditFile, legacyFile].includes(name) ||
+    !!chatFileId(name) ||
     /^kyc\/0x[a-f0-9]{40}\/[a-f0-9]{16,64}\/(case\.json|front\.jpg|back\.jpg|face\.(webm|mp4|review\.mp4))$/.test(
       name,
     ) ||
@@ -356,7 +364,10 @@ export function inspect(root: string, at: number, fallback?: Deployment, candida
         continue;
       }
       if (item.isDirectory()) {
-        check(/^(kyc|entity|audit)(\/0x[0-9a-f]{40}(\/[0-9a-f]{16,64})?)?$/.test(name), "UNKNOWN_DIRECTORY");
+        check(
+          name === chatDirectory || /^(kyc|entity|audit)(\/0x[0-9a-f]{40}(\/[0-9a-f]{16,64})?)?$/.test(name),
+          "UNKNOWN_DIRECTORY",
+        );
         visit(name, depth + 1);
       } else {
         check(item.isFile() && regular(join(root, name)), "INVALID_FILE");
@@ -372,6 +383,7 @@ export function inspect(root: string, at: number, fallback?: Deployment, candida
   const original = readJson(join(root, "store.json"));
   const { store, summary } = transform(original, at);
   addressFiles(root, store, files);
+  checkChatFiles(root, store, files);
   const settings = files.has(contractFile)
     ? readFileSync(join(root, contractFile), "utf8")
     : fallback && settingsFor(fallback, at);
@@ -418,7 +430,10 @@ export function targetContents(root: string) {
         if (size && Object.hasOwn(fields, key)) groups[key] = size;
       }
       areas.store = 1;
-    } else if (entry.isDirectory() && ["audit", "kyc", "entity", "index", "map-tiles", "lost+found"].includes(name)) {
+    } else if (
+      entry.isDirectory() &&
+      ["audit", "kyc", "entity", chatDirectory, "index", "map-tiles", "lost+found"].includes(name)
+    ) {
       areas[name] = readdirSync(path).length;
     } else if (entry.isFile() && name === contractFile) areas.contracts = 1;
     else if (entry.isFile() && name === ".migration-fence") areas.fence = 1;

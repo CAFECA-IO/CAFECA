@@ -53,6 +53,18 @@ export type Store = {
   entities?: Record<string, EntityRecord>;
   /** Info: (20260929 - Luphia) 工商憑證綁定挑戰（一次性，10 分鐘） */
   moeacaChallenges?: Record<string, { entity: string; account: string; tbs: string; exp: number; used: boolean }>;
+  /** Info: (20261221 - Luphia) 切換 DropHere 前的訊息及附件索引，僅用於原樣保存與遷移盤點。 */
+  messages?: {
+    id: string;
+    from: string;
+    to: string;
+    fromDevice?: string;
+    kind: "text" | "pay.request" | "pay.receipt" | "pay.transfer" | "file" | "location" | "agent.intent" | "system";
+    envelopes?: Record<string, { iv: string; ct: string }>;
+    body?: unknown;
+    ts: number;
+  }[];
+  chatBlobs?: Record<string, { from: string; to: string; size: number; createdAt: number }>;
   /** Info: (20261208 - Luphia) DropHere 存取金鑰（聊天、通話、檔案）：地址 → 金鑰 ID 與以 AES-256-GCM 加密的 Secret */
   dropHere?: Record<string, { keyId: string; secret: string; linkedAt: number }>;
   /** Info: (20261208 - Luphia) 聊天室（DropHere CAFECA Room，兩人一間）：房號 → 成員、建立者（房主）、最後活動時間 */

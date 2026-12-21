@@ -72,6 +72,14 @@ sequenceDiagram
 
 若目標回報 `TARGET_NOT_EMPTY`，由維運查詢 `status "$JOB" target` 的 `occupied`。其中 `slot` 是候選卷檢查、`deployment` 表示現行部署是否存在、`areas` 是檔案分類計數、`groups` 列出非空資料類別及件數。報告不回傳檔名、帳號或內容。先釐清資料來源和保留方式，禁止清空原卷或繞過檢查。
 
+#### 原站有舊版聊天附件
+
+舊版 CAFECA 在切換至 DropHere 前會寫入 `data/chat-blobs/<UUID>.bin`，在 `store.json` 保留 `chatBlobs` 附件索引和 `messages` 訊息。這些是既有資料。來源與接收端都需使用支援此格式的版本。保留原資料、控制卷及既有配對，勿移走聊天目錄、重設登入密鑰或重新註冊管理員。
+
+1. 先核對來源的 `store.json`、稽核和全部附件為同一份備份。在來源後台按「重新檢查」，核對「舊版聊天訊息」和「舊版聊天附件」兩個件數。舊附件的參照在加密訊息內，訊息數與檔案數不必相等。
+2. 每份密文只接受舊版 UUID v4 檔名，必須對應唯一的索引記錄及相同位元組數，大小限 1 至 10,485,824 位元組。遇到 `CHAT_ATTACHMENT_MISSING`、`CHAT_ATTACHMENT_ORPHAN` 或 `CHAT_ATTACHMENT_SIZE`，請停止，核對同一時間點的索引、附件及備份。遇到 `CHAT_MESSAGE_INVALID` 或 `CHAT_ATTACHMENT_INVALID`，請在來源主機核對原始版本和格式。禁止刪除記錄、補造索引或在工單貼上內容。
+3. 兩端核對清單件數、每檔 SHA-256 及回執。舊版索引沒有保存密文摘要，這項核對只證明打包至還原的位元組一致性。裝置私鑰留在原瀏覽器，伺服器無法核對原始明文。保留原加密信封和系統訊息，不復啟舊下載介面或將檔案匯入 DropHere。
+
 #### 演練保留既有匿名失敗稽核
 
 若 `occupied.groups` 為空、合約未設定、候選卷空白且只有管理介面登入或註冊失敗的匿名稽核，核對 `occupied.audit` 的逐筆驗證結果。`eligible` 必須是 true，`other` 必須是 0。逐一核對登入、註冊失敗件數與完整檔案摘要後，維運才可使用本次 `status` 所列的版本和**目標原檔**摘要執行下方命令。
@@ -166,6 +174,7 @@ npm run migration -- finish "$JOB" target --revision="$REV" --digest="$DIGEST" -
 | 金鑰目錄 | `keyDirectory`、`keyDirectoryKeyring`、`keyDirectoryDeployment`、`keyDirectorySync`、`identitySync` | 保留本地及撤銷紀錄，核對兩代 keyring、部署指紋、同步高度與動作歷史。重建衍生部分時比對差異，禁止重播已執行動作 |
 | 存證與待送 | `auditAnchors`、`anchorOutbox`、`anchorRecords`、`anchorCheckpoints`、`reattestRuns` | 核對序號、前後摘要、歷程、重試與 `pendingTx`。先讀交易收據並確認最終性，未明結果保持暫停，不能直接重送 |
 | 錢包業務 | `agents`、`visa`、`visaChannels`、`cardOrders`、`tickets` | 通道、訂單、已兌換票券與待處理授權相符，禁止重複扣款或發行。個別代理金鑰另依 C 節 |
+| 舊版聊天 | `messages`、`chatBlobs` | 原樣保存加密信封、系統訊息和收發關聯，逐一核對附件大小及清單記錄 |
 | 訊息與通知 | `dropHere`、`dropHereRooms`、`chatInvites`、`chatContacts`、`chatBlocks`、`systemNotices` | 保留外部房間關聯、封鎖、邀請時效與通知狀態。確認外部資料仍可讀，不複製第三方儲存內容 |
 | AI 代理 | `aiAgents`、`aiAgentConnections`、`aiAgentNotices`、`aiAgentMessages`、`aiAgentMsgSeq`、`aiAgentReports` | 保留 client ID、secret 雜湊、redirect URI、scopes、`sub`、封鎖／撤銷及訊息序號。禁止重發已送通知 |
 | BORG | `borgOwners`、`borgDrones`、`borgRelays`、`borgPairs`、`borgPairCooldown`、`borgSettings`、`borgMessages` | 保留 owner、factory、憑證、配額、配對歷史、冷卻、訊息與已讀序號。使未完成的配對憑證過期。RPC 固定使用專案節點 |
@@ -176,6 +185,7 @@ npm run migration -- finish "$JOB" target --revision="$REV" --digest="$DIGEST" -
 | `store.json`、`kyc/`、`entity/` | 停寫後做同一時間點的完整清單，驗證每個案件、附件長度與雜湊。依留存政策已清除的資料須有依據且不復活，其他缺檔都阻擋 |
 | `audit/audit.jsonl`、舊 `kyc/review-log.jsonl` | 各按原格式逐筆核對，保留原始位元組、順序及既有銜接關係。使用[稽核驗證](../app/src/server/audit.ts)檢查序號、鏈尾與已上鏈錨點。控制面日誌分開保存，開寫後再追加移交事件 |
 | `contracts-borgchain.json` | 依[合約設定](../app/src/server/contract-settings.ts)確認有效來源，卷內版本優先於 `CAFECA_DEPLOYMENT` 與部署檔。保留 current、previous、修訂號與 checksum。舊版無此檔時以核准的有效部署建立首版並記錄轉換。另核對 `BORG_OWNER_FACTORY`，不可用探索文件的 6 個地址拼裝 |
+| `chat-blobs/<UUID>.bin` | 舊版聊天附件密文，依來源索引逐檔驗證，缺檔、孤立檔、連結、額外檔案或雜湊不符均阻擋 |
 | `index/state.json`、`index/events.jsonl` | 在隔離路徑重建並核對[索引指紋](../app/src/server/indexer.ts)、事件、游標與 Hf。保存舊索引作比對，禁止把快照起點當作部署起點 |
 | 使用者裝置與第三方 | 驗證器私鑰留在裝置。瀏覽器[通道](../app/src/lib/channel-store.ts)及[登入歷史](../app/src/lib/signin-history.ts)由原瀏覽器依[同源規則](https://developer.mozilla.org/en-US/docs/Web/Security/Defenses/Same-origin_policy)保存。驗收同瀏覽器升級與新裝置登入，不承諾新裝置帶回全部本機資料 |
 

@@ -19,6 +19,7 @@ import type { Deployment } from "@/lib/config";
 import { atomic, candidate, checkSlot, directory, regular } from "./control";
 import { jobRoot } from "./model";
 import { contractFile, inspect, permitted } from "./inventory";
+import { chatFileId, validChatSize } from "./legacy-chat";
 import {
   check,
   chunkSize,
@@ -160,6 +161,8 @@ export async function pack(
     }
     entry.hash = hash.digest("hex");
     if (expected) check(expected === entry.hash, "ATTACHMENT_MISMATCH");
+    const chatId = chatFileId(name);
+    if (chatId) check(inv.store.chatBlobs?.[chatId]?.size === entry.size, "CHAT_ATTACHMENT_SIZE");
     files.push(entry);
   }
   const data = Buffer.from(JSON.stringify(bundle));
@@ -201,6 +204,7 @@ export async function manifest(p: Pair, digest: string, encrypted: string, kind:
         !names.has(entry.name) &&
         Number.isSafeInteger(entry.size) &&
         entry.size >= 0 &&
+        (!chatFileId(entry.name) || validChatSize(entry.size)) &&
         hashPattern.test(entry.hash) &&
         Array.isArray(entry.chunks) &&
         entry.chunks.length === Math.ceil(entry.size / chunkSize) &&
@@ -248,7 +252,10 @@ export async function restore(
   directory(parent);
   const cache = join(root, "cache");
   directory(cache);
-  check(diskSpace(dir.candidate) > m.summary.bytes * 1.2 && diskSpace(root) > m.summary.bytes * 1.5, "SPACE_INSUFFICIENT");
+  check(
+    diskSpace(dir.candidate) > m.summary.bytes * 1.2 && diskSpace(root) > m.summary.bytes * 1.5,
+    "SPACE_INSUFFICIENT",
+  );
   const temp = join(parent, "." + kind + "-" + ticket());
   mkdirSync(temp, { mode: 0o700 });
   try {

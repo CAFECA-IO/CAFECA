@@ -104,6 +104,8 @@ export type Summary = {
   pending: number;
   invalidated: number;
   contracts: number;
+  legacyMessages?: number;
+  legacyAttachments?: number;
 };
 export type ChainReport = {
   height: number;

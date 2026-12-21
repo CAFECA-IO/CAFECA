@@ -275,6 +275,8 @@ function Dashboard({ data: d, busy, act }: { data: Status; busy?: Action; act: (
                 ["票券", summary.tickets],
                 ["待上鏈", summary.pending],
                 ["稽核紀錄", summary.audit],
+                ["舊版聊天訊息", summary.legacyMessages ?? 0],
+                ["舊版聊天附件", summary.legacyAttachments ?? 0],
                 ["失效項目", summary.invalidated],
                 ["檔案", summary.files],
                 ["容量（MiB）", (summary.bytes / 1048576).toFixed(2)],
@@ -286,6 +288,11 @@ function Dashboard({ data: d, busy, act }: { data: Status; busy?: Action; act: (
               </div>
             ))}
           </dl>
+          {!!(summary.legacyMessages || summary.legacyAttachments) && (
+            <p className="mt-4 text-sm text-ink-3">
+              舊版訊息與附件密文會原樣保存。演練核對附件索引、大小與傳輸摘要，不解密或匯入 DropHere。
+            </p>
+          )}
           {report && <p className="mt-4 break-all font-mono text-xs text-ink-3">SHA-256 · {report.digest}</p>}
         </Panel>
       )}
