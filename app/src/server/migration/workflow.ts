@@ -49,12 +49,13 @@ async function preflight(p: Pair, dir: Paths, final = false) {
         deployment: inv.deployment,
         bytes: inv.summary.bytes,
         final,
-        credentials: await sendKeys(p, "probe"),
+        credentials: await sendKeys(p, "probe", !!inv.summary.sourceOnlyBorgKeys),
       }),
     ),
   );
   check(probe.binding === pairTag(p) && probe.keys === local.keys && probe.session !== local.session, "KEY_MISMATCH");
   check(!inv.summary.sourceOnlyOperators || probe.operatorReferences === true, "OPERATOR_TARGET_UPDATE");
+  check(!inv.summary.sourceOnlyBorgKeys || probe.borgReferences === true, "BORG_TARGET_UPDATE");
   const target = probe.check as TargetCheck;
   check(
     target &&
@@ -92,7 +93,8 @@ async function dispatch(p: Pair, s: Control) {
   check(s.report, "REPORT_MISSING");
   const { kind, digest } = s.report;
   check(!p.rehearsalOnly || kind === "rehearsal", "REHEARSAL_ONLY", 403);
-  return peer(p, "receive", JSON.stringify({ kind, digest, credentials: await sendKeys(p, "receive") }), s.revision);
+  const credentials = await sendKeys(p, "receive", !!s.report.summary.sourceOnlyBorgKeys);
+  return peer(p, "receive", JSON.stringify({ kind, digest, credentials }), s.revision);
 }
 
 async function runExport(p: Pair, state: Control, dir: Paths, kind: Kind) {
@@ -137,6 +139,15 @@ export async function sourceAction(p: Pair, c: Change, schedule: Schedule, reaso
   const op = c.action;
   check(["preflight", "rehearse", "freeze", "cancel", "retry"].includes(op), "INVALID_ACTION", 400);
   if (op === "retry") check(old.error || Date.now() - old.updated >= 300_000, "IN_PROGRESS", 409);
+  // Info: (20261221 - Luphia) 重啟後重送舊快照也會重新送驗服務金鑰。先排除配置衝突及原站保管金鑰的重複使用。
+  if (
+    op === "retry" &&
+    old.phase === "REHEARSING" &&
+    (old.report?.summary.sourceOnlyBorgKeys || old.report?.summary.sourceOnlyOperators)
+  ) {
+    const inv = inspect(dir.original, Date.now(), deploymentSnapshot(), false, p);
+    check(old.preflightStoreKeys === (await storedKeyProof(p, inv.store)), "PREFLIGHT_CHANGED", 409);
+  }
   let verified: Awaited<ReturnType<typeof preflight>> | undefined;
   if (op === "preflight" || op === "rehearse" || op === "freeze") {
     requirePhase(old, "PREFLIGHT", "PREPARED");
@@ -329,6 +340,7 @@ export async function peerAction(p: Pair, req: Envelope, schedule: Schedule, dir
         codes: checked.codes,
         binding: pairTag(p),
         operatorReferences: p.rehearsalOnly,
+        borgReferences: p.rehearsalOnly,
         check: evidence,
       });
     }

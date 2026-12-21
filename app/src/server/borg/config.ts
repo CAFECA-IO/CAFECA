@@ -31,6 +31,15 @@ function pick<T>(env: T | undefined, admin: T | undefined, def: T): { value: T; 
   return { value: def, source: "default" };
 }
 
+// Info: (20261221 - Luphia) 原站盤點使用與線上建立主人合約相同的設定優先順序，直接核對這一份快照。
+export function ownerConfig(a: BorgSettings) {
+  return {
+    chainId: pick(projectNodeEnabled() ? BORG_NODE.chainId : envNum("BORG_CHAIN_ID"), a.chainId, DEFAULTS.chainId),
+    protocol: pick(envStr("BORG_PROTOCOL") as Address | undefined, a.protocol as Address | undefined, DEFAULTS.protocol as Address),
+    ownerFactory: pick(envStr("BORG_OWNER_FACTORY") as Address | undefined, a.ownerFactory as Address | undefined, undefined as Address | undefined),
+  };
+}
+
 /** Info: (20261210 - Luphia) 設定值與來源（後台顯示用） */
 export async function borgConfigDetail(settings?: BorgSettings) {
   const a = settings ?? (await read()).borgSettings ?? {};
@@ -39,9 +48,7 @@ export async function borgConfigDetail(settings?: BorgSettings) {
   return {
     enabled: pick(enabledEnv === undefined ? undefined : enabledEnv === "1", a.enabled, false),
     rpcUrl: pick(local ? BORG_NODE.rpc : envStr("BORG_RPC_URL"), a.rpcUrl, DEFAULTS.rpcUrl),
-    chainId: pick(local ? BORG_NODE.chainId : envNum("BORG_CHAIN_ID"), a.chainId, DEFAULTS.chainId),
-    protocol: pick(envStr("BORG_PROTOCOL") as Address | undefined, a.protocol as Address | undefined, DEFAULTS.protocol as Address),
-    ownerFactory: pick(envStr("BORG_OWNER_FACTORY") as Address | undefined, a.ownerFactory as Address | undefined, undefined as Address | undefined),
+    ...ownerConfig(a),
     relayPerDay: pick(envNum("BORG_RELAY_PER_DAY"), a.relayPerDay, DEFAULTS.relayPerDay),
     credentialsPerDay: pick(envNum("BORG_CREDENTIALS_PER_DAY"), a.credentialsPerDay, DEFAULTS.credentialsPerDay),
   };

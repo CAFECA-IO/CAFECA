@@ -4,6 +4,8 @@ import { check, type Pair } from "./model";
 import { deliver, descriptor, fingerprint, receiveSecret, recipient } from "./receiver";
 import { message, peer } from "./transport";
 
+export const borgServiceKeys = ["BORG_ISSUER_KEY", "BORG_RELAYER_KEY", "BORG_SECRET"] as const;
+export const isBorgServiceKey = (name: string) => borgServiceKeys.some((role) => role === name);
 export const serviceKeys = [
   "DEPLOYER_PRIVATE_KEY",
   "PAYMASTER_SIGNER_KEY",
@@ -12,9 +14,7 @@ export const serviceKeys = [
   "MERCHANT_KEY",
   "GUARDIAN_ROOT_KEY",
   "GUARDIAN_SEED",
-  "BORG_ISSUER_KEY",
-  "BORG_RELAYER_KEY",
-  "BORG_SECRET",
+  ...borgServiceKeys,
   "BORG_OWNER_FACTORY",
 ] as const;
 const allowed = [
@@ -39,7 +39,7 @@ export function keyRecipient(p: Pair, use: string) {
 }
 
 // Info: (20261221 - Luphia) 僅允許本機後端的明列欄位。不傳送登入、排程或硬體憑證設定。舊版記錄金鑰只以資料用途傳遞。
-export function rehearsalMaterial(e: NodeJS.ProcessEnv): Material {
+export function rehearsalMaterial(e: NodeJS.ProcessEnv, sourceOnlyBorg = false): Material {
   check(
     (e.KEY_BACKEND ?? "local") === "local" && !Object.keys(e).some((k) => k.startsWith("PKCS11_") && e[k]),
     "HSM_REQUIRED",
@@ -47,15 +47,20 @@ export function rehearsalMaterial(e: NodeJS.ProcessEnv): Material {
   const out: Material = {};
   for (const name of allowed) {
     const value = name === "CAFECA_RECORD_SECRET" ? e[name] || e.SESSION_SECRET : e[name];
+    // Info: (20261221 - Luphia) 原站保管的三把金鑰不可由環境設定繞道送驗。工廠地址為公開設定，仍需供目標比對。
+    if (sourceOnlyBorg && isBorgServiceKey(name)) {
+      check(!value, "BORG_KEY_CONFLICT");
+      continue;
+    }
     if (value !== undefined) out[name] = value;
   }
   return out;
 }
 
-export async function sendKeys(p: Pair, use: Use) {
+export async function sendKeys(p: Pair, use: Use, sourceOnlyBorg = false) {
   if (!p.rehearsalOnly) return;
   check(p.side === "source" && p.expires > Date.now(), "WRONG_ENVIRONMENT", 403);
-  const values = rehearsalMaterial(process.env);
+  const values = rehearsalMaterial(process.env, sourceOnlyBorg);
   const to = message(await peer(p, "key-recipient", use));
   const text = JSON.stringify(values);
   check(Buffer.byteLength(text) <= 12_288, "SIZE_LIMIT", 413);

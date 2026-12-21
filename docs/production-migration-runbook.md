@@ -62,9 +62,11 @@ sequenceDiagram
     O->>S: 加密配對
     A->>S: Passkey 核准單次演練配對
     A->>S: Passkey 核准預檢
-    S->>P: 加密核驗金鑰、合約和節點
+    S->>S: 核對留在原站的 BORG 金鑰與付款代理私鑰
+    S->>P: 加密核驗其他服務金鑰、合約和節點
     A->>S: Passkey 核准演練
-    S->>P: 加密快照與限時核驗資料
+    S->>P: 加密快照、公用參照與限時核驗資料
+    P->>P: 重算主人合約地址與核對參照
     P->>S: 隔離卷驗收回執
     O->>S: 核對 PREPARED 與摘要
     O->>P: 核對 PREPARED 與摘要
@@ -78,10 +80,20 @@ sequenceDiagram
 
 1. 兩端更新後，由既有管理員在來源盤點確認「僅限演練」和「私鑰留在原站的付款代理」件數。只有專屬的 `rehearsalOnly` 配對支援此方式。管理端收到待核准配對時即可在原站驗證，沒有 Passkey 核准就不會傳輸快照。
 2. 原站依舊版建立規則核對代理識別碼、salt、操作者地址、原私鑰和通道格式。保留原站資料及權限。只在記憶體副本中將私鑰改為原站網址和公開地址組成的 `operatorKeyRef`，不以這些代理私鑰簽署或付款。若私鑰也出現在其他資料欄位或送驗設定，會停止作業。遇到 `OPERATOR_KEY_MISMATCH`、`OPERATOR_KEY_REUSED` 或 `OPERATOR_RECORD_INVALID` 時，請由保管人在原站核實資料，勿自行換鑰或刪除紀錄。
-3. 預檢、建立快照和還原會核對代理、擁有人、通道和操作者參照。參照有變動須重新預檢。核對兩端回執的 `sourceOnlyOperators` 和後台件數一致。演練不驗證舊版代理的付款能力。其他服務金鑰仍依前述 Passkey 流程加密送驗，後台封裝的 Borg 私鑰仍會阻擋作業。
+3. 預檢、建立快照和還原會核對代理、擁有人、通道和操作者參照。參照有變動須重新預檢。核對兩端回執的 `sourceOnlyOperators` 和後台件數一致。演練不驗證舊版代理的付款能力。其他服務金鑰仍依前述 Passkey 流程加密送驗，後台封存的 BORG 金鑰依下節單獨處理。
 4. 一般配對、離線 `inventory` 和正式移交維持嚴格模式，拒絕原始代理私鑰及演練參照。正式移交前須另行決定退役或受保護保管方式、核對鏈上剩餘權限並完成驗收。不得將演練卷當成營運資料卷。
 
 若遇到 `UNKNOWN_FILE`，請先在原主機上識別檔案。過去改版留下的 `store.json.bak…` 可能仍含私鑰和個資。確認沒有服務或復原作業依賴後，由保管人封存至資料卷與儲存庫以外的私有位置。跨檔案系統時須先落盤並核對每個位元組，保留已驗證副本，確認原檔沒有異動後才移出原位置。不得把所有備份加入遷移清單或略過未知檔案。
+
+#### 原站保管三把 BORG 金鑰
+
+只適用於管理員同意的隔離演練。先在原站「區塊鏈智能代理」核對主人合約推導、發行者與代送錢包三把金鑰均為「伺服器產生、加密保存」，且已有主人合約可核對。原站若使用 HSM，維持原來的硬體金鑰驗收流程。不要更換金鑰、調整鏈上權限、複製密文或將金鑰填入 Caloud。
+
+1. 兩端更新後，原站在記憶體副本移除 `borgSettings.keys`。原站本機解封後，核對三把不同的金鑰、每筆主人合約的推導值及發行者與代送地址。依建立合約時使用的鏈、工廠、協定、根 Passkey 與 salt 重算 CREATE2 地址。拒絕缺少主人紀錄、密文損壞、金鑰混用或相同金鑰另見於 Store 或送驗設定的情形。
+2. 盤點應顯示「留在原站的 BORG 金鑰」為 3，且「已核對的 BORG 主人合約」與原站管理頁相符。確認其他會加密送驗的服務金鑰與資料密鑰範圍，再使用 Passkey 分別核准。這三把金鑰及密文不送驗。快照中 `sourceKeyRefs` 只保留原站推導用途及兩個公開地址的參照，不提供簽署能力。
+3. 兩端都會重新計算主人合約地址，核對綁定至作業的公開資料證明。兩站回執的 `sourceOnlyBorgKeys` 與 `verifiedBorgOwners` 應與原站盤點一致。公開地址相符無法證明目標可推導新地址、簽發憑證或代送交易。沒有鏈上寫入，也不變更現有服務設定。
+4. 遇到 `BORG_TARGET_UPDATE`，請先更新目標端。遇到 `BORG_KEY_CONFLICT`、`BORG_KEY_REUSED`、`BORG_KEY_MISMATCH` 或 `BORG_OWNER_MISMATCH`，停止送驗並由原站保管人核對原始設定、備份、實際金鑰來源及主人合約，切勿直接重建。預檢後變更地址或主人合約須重新預檢。重送既有快照前也會重新檢查原站金鑰。
+5. 正式移交仍要求 HSM 保管、核對既有地址及權限，拒絕原站密文及演練參照。HSM 能否延續舊有金鑰，須在正式移交前另行驗收。不得將隔離卷接為營運卷。
 
 #### 原站有舊版聊天附件
 
@@ -219,7 +231,7 @@ npm run migration -- finish "$JOB" target --revision="$REV" --digest="$DIGEST" -
 |---|---|
 | [KYC 紀錄](../app/src/server/env.ts) | 現有 `kycIdHash` 使用由 `SESSION_SECRET` 加上 `:kyc-record` 衍生的密鑰。將相容的長期用途密鑰獨立保管並版本化，以固定測試向量驗證舊資料仍可匹配。既有摘要不能反推原文或直接換密鑰 |
 | [代理識別](../app/src/server/agents.ts)與 pairwise | 核實實際生效的 `AGENT_PAIRWISE_KEY`，含原來缺值時依賴 session 的情況。核對 `KYC_PAIRWISE_KEY`、HSM 標籤與 Borg nullifier 的實際來源。相同輸入須得到原有 `sub` 與識別結果，不同依賴方仍保持隔離 |
-| [DropHere](../app/src/server/drophere.ts)與 [Borg 密鑰](../app/src/server/borg/keys.ts) | `dropHere.secret` 和 `borgSettings.keys` 的 sealed 值依賴舊 session 密鑰。DropHere 以獨立的長期資料密鑰核對可解封性，Borg 限定兩端可使用同一 HSM 物件。正式模式禁止以後台 sealed Borg 金鑰啟用。無法延續必要密鑰與地址就停止 |
+| [DropHere](../app/src/server/drophere.ts)與 [Borg 密鑰](../app/src/server/borg/keys.ts) | `dropHere.secret` 和 `borgSettings.keys` 的 sealed 值依賴舊 session 密鑰。DropHere 以獨立的長期資料密鑰核對可解封性，BORG 正式移交限定兩端可使用同一 HSM 物件。僅限演練的原站保管方式見[三把 BORG 金鑰](#原站保管三把-borg-金鑰)。正式模式禁止以後台 sealed Borg 金鑰啟用。無法延續必要密鑰與地址就停止 |
 | 錢包、代理與簽署 | 逐項核對營運、存證、Paymaster、發卡、Visa、商家、guardian root／seed、KYC、資料調閱、Borg issuer／relayer／MAC、郵件和回呼設定。驗證公開地址、鏈上角色、權限及離線簽驗，不發交易。`agents[*].operatorKey` 可能是原始測試網私鑰，若存在，先支援受保護的保管與引用，否則禁止匯出 |
 | 舊登入與短期憑證 | 長期用途已獨立後，更換 session 簽章密鑰或強制驗證新世代。測試會員與員工 cookie、Passkey challenge、登入／註冊／已驗證金鑰 JWT、合約預覽票據、Agent access token、授權碼及 refresh token 全部失效。只清除瀏覽器 cookie 不足。回復舊站也不可復活已撤銷的權限 |
 | 上線模式 | `CALOUD_ENV=production` 是目標環境。正式營運另要求 `CAFECA_MODE=production` 及[啟動檢查](../app/src/server/mode.ts)通過。實測 PKCS#11 函式庫、HSM 可達性、實際使用的後端、排程密鑰及禁止的模擬設定。有可登入的既有管理員後才可明確關閉首位註冊。詳見[正式部署](caloud.md) |

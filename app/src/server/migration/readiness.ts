@@ -13,7 +13,7 @@ import { launchGateProblems, productionMode } from "../mode";
 import { predictAccount } from "../passkey-auth/identities";
 import type { Store } from "../store";
 import { checkSlot, controlFor, dataRoot, readControl, regular } from "./control";
-import { serviceKeys, type Material } from "./continuity";
+import { borgServiceKeys, isBorgServiceKey, serviceKeys, type Material } from "./continuity";
 import { activePair, pendingPair } from "./enrollment";
 import { descriptor, fingerprint } from "./receiver";
 import { requireHistory } from "./history";
@@ -41,6 +41,20 @@ export async function storedKeyProof(p: Pair, s: Store) {
     const a = s.agents[id];
     check(p.rehearsalOnly && a.operatorKeyRef && !Object.hasOwn(a, "operatorKey"), "OPERATOR_KEY_IN_STORE");
     proof.push("source-operator", id, a.owner, a.channel ?? "", a.operatorKeyRef);
+  }
+  const settings = s.borgSettings;
+  const refs = settings?.sourceKeyRefs;
+  if (refs) {
+    // Info: (20261221 - Luphia) 綁定本次核對的公開資料。更換發行者、代送地址或主人合約時必須重新核准預檢。
+    check(
+      p.rehearsalOnly && !settings.keys && settings.protocol && settings.ownerFactory && s.borgOwners,
+      "BORG_REFERENCE_INVALID",
+    );
+    proof.push("source-borg", refs.secret, refs.issuer, refs.relayer, settings.protocol, settings.ownerFactory);
+    for (const id of Object.keys(s.borgOwners).sort()) {
+      const o = s.borgOwners[id];
+      proof.push(id, o.owner, o.salt, o.factory, o.keyId, o.qx, o.qy, o.rpIdHash);
+    }
   }
   for (const role of ["issuer", "relayer", "secret"] as const) {
     const ref = s.borgSettings?.keys?.[role];
@@ -70,7 +84,8 @@ export async function keyProof(p: Pair, material?: Material) {
   if (p.side === "target") check(secret !== data, "SESSION_NOT_ROTATED");
   const key = derive(p, "checks");
   try {
-    const wallet = serviceKeys.map((name) => values[name] ?? null);
+    // Info: (20261221 - Luphia) 空白 BORG 金鑰設定不會取代後台封存金鑰，原站保管時不將空值放入送驗封包。
+    const wallet = serviceKeys.map((name) => (isBorgServiceKey(name) ? values[name] || null : (values[name] ?? null)));
     const anchor = values.ANCHOR_PRIVATE_KEY ?? values.DEPLOYER_PRIVATE_KEY;
     check(anchor, "KEY_MISSING");
     const msg = "CAFECA migration " + p.id;
@@ -124,6 +139,11 @@ export async function keyProof(p: Pair, material?: Material) {
 }
 
 export function checkReferences(s: Store, d: Deployment, height?: number, material?: Material) {
+  if (s.borgSettings?.sourceKeyRefs && material)
+    check(
+      borgServiceKeys.every((name) => !Object.hasOwn(material, name)),
+      "BORG_KEY_CONFLICT",
+    );
   check(
     Object.values(s.dropHere ?? {}).every((link) => canOpenLink(link.secret, material?.CAFECA_RECORD_SECRET)),
     "KEY_MISMATCH",

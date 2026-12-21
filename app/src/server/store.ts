@@ -201,6 +201,8 @@ export type BorgSettings = {
   credentialsPerDay?: number;
   /** Info: (20261210 - Luphia) 後台產生的金鑰：HSM 標籤，或（開發與測試網）以 AES-256-GCM 封存 */
   keys?: Partial<Record<"secret" | "issuer" | "relayer", BorgKeyRef>>;
+  // Info: (20261221 - Luphia) 隔離演練專用的原站與公開地址參照。與簽署程式使用的 keys 分開，不能用於正式移交。
+  sourceKeyRefs?: { secret: string; issuer: string; relayer: string };
   updatedAt?: number;
   updatedBy?: string;
 };

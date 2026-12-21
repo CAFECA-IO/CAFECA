@@ -2,7 +2,7 @@ import "server-only";
 import { concat, encodeAbiParameters, getAddress, getContractAddress, type Address, type Hex } from "viem";
 import ownerArtifact from "../../../scripts/artifacts/CafecaBorgOwner.json";
 import { writeAudit } from "../audit";
-import { saltMac } from "./keys";
+import { ownerSaltInput, saltMac } from "./keys";
 import { HttpError } from "../session";
 import { read, update, type BorgOwner, type Store } from "../store";
 import { borgConfigDetail, requireBorg } from "./config";
@@ -24,7 +24,7 @@ async function mac() {
 }
 
 export async function ownerSalt(identityId: string): Promise<Hex> {
-  return (await mac()).hmacHex(`cafeca-borg-owner-salt|${lower(identityId)}`);
+  return (await mac()).hmacHex(ownerSaltInput(identityId));
 }
 
 export function predictOwner(factory: Address, protocol: Address, salt: Hex, qx: Hex, qy: Hex, rpIdHash: Hex): Address {

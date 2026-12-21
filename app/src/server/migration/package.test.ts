@@ -1,5 +1,6 @@
 import { before, test } from "node:test";
 import assert from "node:assert/strict";
+import { createCipheriv, randomBytes } from "node:crypto";
 import {
   existsSync,
   linkSync,
@@ -11,11 +12,11 @@ import {
   writeFileSync,
 } from "node:fs";
 import { join } from "node:path";
-import { keccak256, toHex } from "viem";
+import { keccak256, toHex, type Hex } from "viem";
 import { generatePrivateKey, privateKeyToAddress } from "viem/accounts";
 import { addr } from "@/test/sandbox";
-import { dataset, deployment, folder, pair } from "@/test/migration";
-import { chunkSize, jobRoot, origin, paths, sha, ticket } from "./model";
+import { dataset, deployment, folder, member, pair } from "@/test/migration";
+import { chunkSize, jobRoot, mac, origin, paths, sha, ticket } from "./model";
 import { candidate } from "./control";
 import { headerHashOf, ZERO32 } from "../anchor/header";
 
@@ -561,4 +562,330 @@ test("預檢後更換代理身分或通道必須重驗，Borg 私鑰與未決交
     () => files.transform({ ...input, anchorOutbox: [{ pendingTx: {} }] }, 5, source),
     /PENDING_TRANSACTION/,
   );
+});
+
+function sealFixture(key: Hex) {
+  const iv = randomBytes(12);
+  const data = process.env.CAFECA_RECORD_SECRET || process.env.SESSION_SECRET;
+  const cipher = createCipheriv("aes-256-gcm", Buffer.from(sha(data + ":borg-key-seal"), "hex"), iv);
+  const bytes = Buffer.concat([cipher.update(key, "utf8"), cipher.final()]);
+  return {
+    source: "sealed" as const,
+    createdAt: 1,
+    createdBy: "synthetic",
+    sealed: Buffer.concat([iv, cipher.getAuthTag(), bytes]).toString("base64url"),
+  };
+}
+
+async function borgFixture() {
+  const f = oldOperators();
+  const { predictOwner } = await import("../borg/owner");
+  const { rootKeyIdOf } = await import("../passkey-auth/identities");
+  const factory = addr(31),
+    protocol = addr(0xb046);
+  const secret = generatePrivateKey(),
+    issuer = generatePrivateKey(),
+    relayer = generatePrivateKey();
+  const keys = {
+    secret: sealFixture(secret),
+    issuer: { ...sealFixture(issuer), address: privateKeyToAddress(issuer) },
+    relayer: { ...sealFixture(relayer), address: privateKeyToAddress(relayer) },
+  };
+  function ownerOf(account: Hex) {
+    const { key } = member();
+    const qx = key.qx as Hex,
+      qy = key.qy as Hex,
+      rpIdHash = keccak256(toHex("test"));
+    const salt = ("0x" + mac(secret, "cafeca-borg-owner-salt|" + account)) as Hex;
+    return {
+      account,
+      salt,
+      qx,
+      qy,
+      rpIdHash,
+      keyId: rootKeyIdOf(qx, qy),
+      owner: predictOwner(factory, protocol, salt, qx, qy, rpIdHash),
+      factory,
+      chainId: 28222,
+      createdAt: 1,
+    };
+  }
+  const owner = ownerOf(addr(71)),
+    other = ownerOf(addr(72));
+  const borgOwners = { [owner.account]: owner, [other.account]: other };
+  const settings = { keys, ownerFactory: factory };
+  const store = { ...f.input, borgSettings: settings, borgOwners };
+  const raw = JSON.stringify(store);
+  writeFileSync(f.storePath, raw);
+  const secrets = [
+    secret.slice(2),
+    issuer.slice(2),
+    relayer.slice(2),
+    f.operatorKey.slice(2),
+    ...Object.values(keys).map((k) => k.sealed),
+  ];
+  const refs = {
+    secret: origin + "#borg-owner-salt",
+    issuer: origin + "#" + keys.issuer.address.toLowerCase(),
+    relayer: origin + "#" + keys.relayer.address.toLowerCase(),
+  };
+  return { ...f, raw, store, settings, keys, secrets, refs, owner, other, issuer, protocol };
+}
+
+test("BORG 三把原站金鑰及密文不進入摘要或快照。目標可重算兩份合約，且不必持有原站資料密鑰", async () => {
+  const { src, dst, source, target, pull, storePath, raw, refs, secrets, ordinaryTarget, store, protocol, record, id } =
+    await borgFixture();
+  const { storedKeyProof, checkReferences } = await import("./readiness");
+  const inv = files.inspect(src.original, Date.now(), deployment, false, source);
+  const proof = await storedKeyProof(source, inv.store);
+  const clean = (value: string) => assert.ok(!secrets.some((v) => value.includes(v)));
+  clean(JSON.stringify(inv));
+  assert.equal(inv.summary.sourceOnlyBorgKeys, 3);
+  assert.equal(inv.summary.verifiedBorgOwners, 2);
+  assert.equal(inv.summary.sourceOnlyOperators, 1);
+  assert.deepEqual(inv.store.borgSettings, {
+    ownerFactory: store.borgSettings.ownerFactory,
+    chainId: 28222,
+    protocol,
+    sourceKeyRefs: refs,
+  });
+  assert.equal(
+    inv.originalDigest,
+    sha(JSON.stringify({ ...store, agents: { [id]: record }, borgSettings: inv.store.borgSettings })),
+  );
+  checkReferences(inv.store, deployment);
+  const { digest, bundle } = await pkg.pack(
+    src,
+    source,
+    "rehearsal",
+    2,
+    "same",
+    "old",
+    deployment,
+    Date.now(),
+    undefined,
+    proof,
+  );
+  clean(JSON.stringify(bundle));
+  assert.ok(!JSON.stringify(bundle).includes(refs.issuer));
+  const entry = bundle.files.find((f) => f.name === "store.json")!;
+  const chunks = await Promise.all(
+    entry.chunks.map(async (hash) => transport.unseal(target, "chunk/" + hash, await pull("chunk", hash))),
+  );
+  clean(Buffer.concat(chunks).toString());
+  await assert.rejects(
+    pkg.manifest(ordinaryTarget, digest, await pull("manifest", digest), "rehearsal"),
+    /OPERATOR_REFERENCE_INVALID|BORG_REFERENCE_INVALID/,
+  );
+  const previous = process.env.CAFECA_RECORD_SECRET;
+  try {
+    process.env.CAFECA_RECORD_SECRET = ticket();
+    const restored = await pkg.restore(dst, target, "rehearsal", digest, pull, "same", "new");
+    clean(readFileSync(join(restored.dir, "store.json"), "utf8"));
+    assert.deepEqual(restored.store.borgSettings?.sourceKeyRefs, refs);
+    assert.ok(!restored.store.borgSettings?.keys);
+    assert.equal(await storedKeyProof(target, restored.store), proof);
+    checkReferences(restored.store, deployment);
+    assert.equal(sha(readFileSync(storePath)), sha(raw));
+  } finally {
+    if (previous === undefined) delete process.env.CAFECA_RECORD_SECRET;
+    else process.env.CAFECA_RECORD_SECRET = previous;
+  }
+});
+
+test("拒絕損壞、對調、混合、重複或被環境設定覆蓋的 BORG 金鑰，不洩露輸入", async () => {
+  const { source, settings, keys, store, issuer } = await borgFixture();
+  const run = (changes: object) =>
+    files.transform({ ...store, borgSettings: { ...settings, keys: { ...keys, ...changes } } }, 5, source);
+  for (const patch of [
+    { issuer: { ...keys.issuer, address: addr(42) } },
+    { relayer: { ...keys.relayer, sealed: keys.issuer.sealed } },
+    { issuer: { ...keys.issuer, sealed: "broken" } },
+    {
+      secret: {
+        ...keys.secret,
+        sealed: (keys.secret.sealed.startsWith("A") ? "B" : "A") + keys.secret.sealed.slice(1),
+      },
+    },
+    { relayer: { source: "hsm", label: "test" } },
+    { issuer: { ...keys.issuer, secret: issuer } },
+  ])
+    assert.throws(() => run(patch), /BORG_KEY_MISMATCH|BORG_KEY_REUSED/);
+  assert.throws(() => run({ unexpected: keys.secret }), /SEALED_BORG_KEY/);
+  assert.throws(
+    () => files.transform({ ...store, handles: { duplicate: keys.issuer.sealed } }, 5, source),
+    /BORG_KEY_REUSED/,
+  );
+  assert.throws(
+    () => files.transform({ ...store, profiles: { duplicate: issuer.toUpperCase() } }, 5, source),
+    /BORG_KEY_REUSED/,
+  );
+  for (const [name, value, expected] of [
+    ["BORG_SECRET", ticket(), /BORG_KEY_CONFLICT/],
+    ["BORG_RELAYER_KEY", issuer, /BORG_KEY_CONFLICT/],
+    ["BORG_ISSUER_KEY", issuer, /BORG_KEY_CONFLICT/],
+    ["ANCHOR_PRIVATE_KEY", issuer, /BORG_KEY_REUSED/],
+    ["CAFECA_MODE", "production", /SEALED_BORG_KEY/],
+    ["CAFECA_RECORD_SECRET", ticket(), /BORG_KEY_MISMATCH/],
+  ] as const) {
+    const previous = process.env[name];
+    try {
+      process.env[name] = value;
+      assert.throws(() => run({}), expected);
+    } finally {
+      if (previous === undefined) delete process.env[name];
+      else process.env[name] = previous;
+    }
+  }
+});
+
+test("原站核對推導金鑰，兩端重算主人合約。拒絕漏件、錯誤 salt、Passkey 或工廠", async () => {
+  const { source, target, store, owner, other, keys } = await borgFixture();
+  assert.throws(() => files.transform({ ...store, borgOwners: {} }, 5, source), /BORG_OWNER_MISMATCH/);
+  const changed = {
+    ...store,
+    borgSettings: { ...store.borgSettings, keys: { ...keys, secret: sealFixture(generatePrivateKey()) } },
+  };
+  assert.throws(() => files.transform(changed, 5, source), /BORG_OWNER_MISMATCH/);
+  const projected = files.transform(store, 5, source).store;
+  for (const patch of [
+    { account: other.account },
+    { owner: other.owner },
+    { salt: ZERO32 },
+    { factory: addr(50) },
+    { chainId: 1 },
+    { qx: ZERO32 },
+    { rpIdHash: ZERO32 },
+    { keyId: ZERO32 },
+  ]) {
+    const borgOwners = { ...store.borgOwners, [owner.account]: { ...owner, ...patch } };
+    assert.throws(() => files.transform({ ...store, borgOwners }, 5, source), /BORG_OWNER_MISMATCH/);
+    assert.throws(() => files.transform({ ...projected, borgOwners }, 5, target), /BORG_OWNER_MISMATCH/);
+  }
+});
+
+test("原站不得輸入 BORG 參照，目標不得解封。一般配對、過期、離線或正式移交均維持阻擋", async () => {
+  const { src, source, target, ordinary, ordinaryTarget, store, keys, refs } = await borgFixture();
+  const input = { ...store, agents: {} };
+  const projected = files.transform(input, 5, source).store;
+  for (const p of [undefined, ordinary, ordinaryTarget, { ...source, expires: 1 }]) {
+    assert.throws(() => files.transform(input, 5, p), /SEALED_BORG_KEY/);
+    assert.throws(() => files.transform(projected, 5, p), /SEALED_BORG_KEY/);
+  }
+  assert.throws(() => files.transform(input, 5, target), /SEALED_BORG_KEY/);
+  assert.throws(() => files.transform(projected, 5, source), /SEALED_BORG_KEY/);
+  const candidate = (changes: object) =>
+    files.transform({ ...projected, borgSettings: { ...projected.borgSettings, ...changes } }, 5, target);
+  assert.throws(() => candidate({ keys }), /SEALED_BORG_KEY/);
+  for (const patch of [
+    { issuer: refs.relayer },
+    { secret: refs.issuer },
+    { relayer: "https://invalid.example/" },
+    { issuer: keys.issuer.sealed },
+    { extra: 1 },
+  ])
+    assert.throws(() => candidate({ sourceKeyRefs: { ...refs, ...patch } }), /BORG_REFERENCE_INVALID/);
+  await assert.rejects(pkg.pack(src, source, "final", 2, "same", "old", deployment), /REHEARSAL_ONLY/);
+  await assert.rejects(pkg.pack(src, source, "rehearsal", 2, "same", "old", deployment), /PREFLIGHT_CHANGED/);
+});
+
+test("BORG 公開參照和主人合約綁定預檢，換鑰或移除主人後不能沿用原核准", async () => {
+  const { src, source, target, store, storePath, settings, keys, other, refs } = await borgFixture();
+  const { storedKeyProof } = await import("./readiness");
+  const input = { ...store, agents: {} };
+  const projected = files.transform(input, 5, source).store;
+  const proof = await storedKeyProof(source, projected);
+  const key = generatePrivateKey();
+  const updated = {
+    ...settings,
+    keys: { ...keys, issuer: { ...sealFixture(key), address: privateKeyToAddress(key) } },
+  };
+  for (const patch of [{ borgSettings: updated }, { borgOwners: { [other.account]: other } }]) {
+    writeFileSync(storePath, JSON.stringify({ ...input, ...patch }));
+    await assert.rejects(
+      pkg.pack(src, source, "rehearsal", 2, "same", "old", deployment, Date.now(), undefined, proof),
+      /PREFLIGHT_CHANGED/,
+    );
+  }
+  const incoming = {
+    ...projected,
+    borgSettings: { ...projected.borgSettings, sourceKeyRefs: { ...refs, issuer: origin + "#" + addr(51) } },
+  };
+  assert.notEqual(await storedKeyProof(target, files.transform(incoming, 5, target).store), proof);
+  assert.ok(!existsSync(jobRoot(src, source.id)));
+});
+
+test("原站保管時，預檢和還原都拒絕夾帶 BORG 服務金鑰，保留公開工廠與其他服務欄位", async () => {
+  const { rehearsalMaterial } = await import("./continuity");
+  const { checkReferences } = await import("./readiness");
+  const { source, store, settings } = await borgFixture();
+  const e = {
+    NODE_ENV: "test" as const,
+    BORG_OWNER_FACTORY: settings.ownerFactory,
+    BORG_SECRET: "",
+    BORG_RELAYER_KEY: "",
+    BORG_ISSUER_KEY: "",
+    SESSION_SECRET: ticket(),
+  };
+  const service = rehearsalMaterial(e, true);
+  assert.deepEqual(service, { BORG_OWNER_FACTORY: settings.ownerFactory, CAFECA_RECORD_SECRET: e.SESSION_SECRET });
+  const projected = files.transform(store, 5, source).store;
+  checkReferences(projected, deployment, undefined, service);
+  for (const role of ["BORG_SECRET", "BORG_RELAYER_KEY", "BORG_ISSUER_KEY"] as const) {
+    const key = generatePrivateKey();
+    assert.throws(() => rehearsalMaterial({ ...e, [role]: key }, true), /BORG_KEY_CONFLICT/);
+    assert.throws(
+      () => checkReferences(projected, deployment, undefined, { ...service, [role]: key }),
+      /BORG_KEY_CONFLICT/,
+    );
+    assert.ok(rehearsalMaterial({ ...e, [role]: key })[role] === key);
+  }
+});
+
+test("只接受限本次演練的三把 BORG 參照和正確主人件數，拒絕清單不符或不完整", async () => {
+  const { src, dst, source, target, ordinaryTarget, store, storePath, pull } = await borgFixture();
+  const { storedKeyProof } = await import("./readiness");
+  writeFileSync(storePath, JSON.stringify({ ...store, agents: {} }));
+  const inv = files.inspect(src.original, Date.now(), deployment, false, source);
+  const proof = await storedKeyProof(source, inv.store);
+  const { bundle, digest } = await pkg.pack(
+    src,
+    source,
+    "rehearsal",
+    2,
+    "same",
+    "old",
+    deployment,
+    Date.now(),
+    undefined,
+    proof,
+  );
+  await assert.rejects(
+    pkg.manifest(ordinaryTarget, digest, await pull("manifest", digest), "rehearsal"),
+    /BORG_REFERENCE_INVALID/,
+  );
+  for (const delta of [
+    { sourceOnlyBorgKeys: 1 },
+    { sourceOnlyBorgKeys: undefined },
+    { verifiedBorgOwners: 0 },
+    { verifiedBorgOwners: undefined },
+    { verifiedBorgOwners: 3 },
+  ]) {
+    const bytes = Buffer.from(JSON.stringify({ ...bundle, summary: { ...bundle.summary, ...delta } }));
+    const hash = sha(bytes);
+    const text = await transport.seal(source, "manifest/" + hash, bytes);
+    await assert.rejects(
+      pkg.restore(
+        dst,
+        target,
+        "rehearsal",
+        hash,
+        async (type, id) => (type === "manifest" ? text : pull(type, id)),
+        "same",
+        "new",
+      ),
+      delta.verifiedBorgOwners === 3 ? /INVENTORY_MISMATCH/ : /BORG_REFERENCE_INVALID/,
+    );
+    assert.ok(!existsSync(candidate(dst, target, "rehearsal")));
+  }
 });

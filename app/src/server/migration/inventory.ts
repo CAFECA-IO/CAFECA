@@ -11,6 +11,7 @@ import { BORG_NODE } from "../borg-node";
 import { rootKeyIdOf } from "../passkey-auth/identities";
 import type { DirectoryKey, IdentityKey, Store } from "../store";
 import { regular } from "./control";
+import { prepareBorgReferences } from "./borg-references";
 import { chatDirectory, chatFileId, checkChatFiles, validateLegacyChat } from "./legacy-chat";
 import { prepareOperators } from "./legacy-operators";
 import { check, maxBytes, maxFiles, sha, type Pair, type Summary } from "./model";
@@ -133,8 +134,10 @@ export function transform(raw: unknown, time: number, pair?: Pair) {
   validateStore(raw);
   validateLegacyChat(raw);
   const s = structuredClone(raw);
+  const verifiedBorgOwners = prepareBorgReferences(s, pair);
   const sourceOnlyOperators = prepareOperators(s, pair);
-  check(!Object.values(s.borgSettings?.keys ?? {}).some((k) => k.source !== "hsm"), "SEALED_BORG_KEY");
+  // Info: (20261221 - Luphia) 在停用短期憑證之前計算來源摘要。原站保管的金鑰及其密文都已替換為公開參照。
+  const originalDigest = sha(JSON.stringify(s));
   check(!s.anchorOutbox?.some((j) => !!j.pendingTx), "PENDING_TRANSACTION");
   anchors(s);
   check(
@@ -242,11 +245,12 @@ export function transform(raw: unknown, time: number, pair?: Pair) {
     invalidated,
     contracts: 0,
     ...(sourceOnlyOperators ? { sourceOnlyOperators } : {}),
+    ...(verifiedBorgOwners ? { sourceOnlyBorgKeys: 3, verifiedBorgOwners } : {}),
     ...(s.messages || s.chatBlobs
       ? { legacyMessages: s.messages?.length ?? 0, legacyAttachments: count(s.chatBlobs) }
       : {}),
   };
-  return { store: s, summary };
+  return { store: s, summary, originalDigest };
 }
 
 export const contractFile = "contracts-borgchain.json";
@@ -384,7 +388,7 @@ export function inspect(root: string, at: number, fallback?: Deployment, candida
   }
   visit("", 0);
   const original = readJson(join(root, "store.json"));
-  const { store, summary } = transform(original, at, pair);
+  const { store, summary, originalDigest } = transform(original, at, pair);
   addressFiles(root, store, files);
   checkChatFiles(root, store, files);
   const settings = files.has(contractFile)
@@ -414,10 +418,6 @@ export function inspect(root: string, at: number, fallback?: Deployment, candida
   summary.audit = proof.count;
   summary.files = files.size;
   summary.bytes = size;
-  // Info: (20261221 - Luphia) 來源比對基準也使用已移除付款代理私鑰的副本，不讓原始代理物件流入打包程序。
-  const originalDigest = sha(
-    JSON.stringify(summary.sourceOnlyOperators ? { ...original, agents: store.agents } : original),
-  );
   return { files, summary, proof, store, originalDigest, settings, deployment };
 }
 

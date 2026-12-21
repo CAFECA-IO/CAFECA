@@ -126,7 +126,7 @@ export async function pack(
   check(!p.rehearsalOnly || kind === "rehearsal", "REHEARSAL_ONLY", 403);
   const inv = inspect(dir.original, at, fallback, false, p);
   const storeKeys = await storedKeyProof(p, inv.store);
-  if (expectedStoreKeys !== undefined || inv.summary.sourceOnlyOperators) {
+  if (expectedStoreKeys !== undefined || inv.summary.sourceOnlyOperators || inv.summary.sourceOnlyBorgKeys) {
     check(expectedStoreKeys === storeKeys, "PREFLIGHT_CHANGED", 409);
   }
   const root = jobRoot(dir, p.id);
@@ -187,6 +187,18 @@ export async function manifest(p: Pair, digest: string, encrypted: string, kind:
     operators === undefined ||
       (p.rehearsalOnly && kind === "rehearsal" && Number.isSafeInteger(operators) && operators > 0),
     "OPERATOR_REFERENCE_INVALID",
+  );
+  const borg = m.summary?.sourceOnlyBorgKeys;
+  const owners = m.summary?.verifiedBorgOwners;
+  check(
+    (borg === undefined && owners === undefined) ||
+      (p.rehearsalOnly &&
+        kind === "rehearsal" &&
+        borg === 3 &&
+        owners !== undefined &&
+        Number.isSafeInteger(owners) &&
+        owners > 0),
+    "BORG_REFERENCE_INVALID",
   );
   check(
     m.schema === schema &&

@@ -61,12 +61,16 @@ export default function Migration() {
   async function act(action: Action) {
     if (busy || !data) return;
     const [title, body] = operations[action];
+    const summary = action === "retry" ? (data.report?.summary ?? data.summary) : data.summary;
     const notice =
       data.rehearsalOnly && ["preflight", "rehearse", "retry"].includes(action)
-        ? " 這次操作會把資料密鑰與本機服務簽署金鑰加密送至指定的 production 做記憶體內驗證。" +
+        ? " 這次操作會把資料密鑰與指定的本機服務簽署金鑰加密送至 production 做記憶體內驗證。" +
           (data.usesLegacySecret ? " 原站沿用登入密鑰保護既有資料，該密鑰也會送驗。" : "") +
-          (data.summary?.sourceOnlyOperators
-            ? ` 舊版付款代理共 ${data.summary.sourceOnlyOperators} 筆，私鑰留在原站。演練只核對代理紀錄和公開地址參照，無法驗證付款能力。`
+          (summary?.sourceOnlyBorgKeys
+            ? " BORG 推導、發行者、代送金鑰與密文只留原站。目標僅驗證公開參照與主人合約地址，無法驗證簽發或代送能力。"
+            : "") +
+          (summary?.sourceOnlyOperators
+            ? ` 舊版付款代理共 ${summary.sourceOnlyOperators} 筆，私鑰留在原站。演練只核對代理紀錄和公開地址參照，無法驗證付款能力。`
             : "")
         : "";
     const reason = await confirm({
@@ -196,7 +200,9 @@ function Dashboard({ data: d, busy, act }: { data: Status; busy?: Action; act: (
         <Notice tone="warn">
           <strong>僅限演練</strong> · {d.target}　原站維持寫入，這組配對無法停寫或切換。
           {d.pendingPin && <div className="mt-2 break-all font-mono text-xs">公開指紋 {d.pendingPin}</div>}
-          <div className="mt-2">預檢與演練會分別要求 Passkey 核准，僅在目標的記憶體中核驗原站簽署金鑰與資料密鑰。</div>
+          <div className="mt-2">
+            預檢與演練會分別要求 Passkey 核准，僅在目標的記憶體中核驗指定的服務簽署金鑰與資料密鑰。
+          </div>
           {d.usesLegacySecret && (
             <div>原站使用登入密鑰保護舊資料。核准送驗時也會包含此密鑰，目標登入仍使用獨立密鑰。</div>
           )}
@@ -281,6 +287,8 @@ function Dashboard({ data: d, busy, act }: { data: Status; busy?: Action; act: (
                 ["舊版聊天訊息", summary.legacyMessages ?? 0],
                 ["舊版聊天附件", summary.legacyAttachments ?? 0],
                 ["私鑰留在原站的付款代理", summary.sourceOnlyOperators ?? 0],
+                ["留在原站的 BORG 金鑰", summary.sourceOnlyBorgKeys ?? 0],
+                ["已核對的 BORG 主人合約", summary.verifiedBorgOwners ?? 0],
                 ["失效項目", summary.invalidated],
                 ["檔案", summary.files],
                 ["容量（MiB）", (summary.bytes / 1048576).toFixed(2)],
@@ -292,6 +300,13 @@ function Dashboard({ data: d, busy, act }: { data: Status; busy?: Action; act: (
               </div>
             ))}
           </dl>
+          {!!summary.sourceOnlyBorgKeys && (
+            <p className="mt-4 text-sm text-ink-2">
+              原站已核對 BORG
+              主人合約的推導金鑰、發行者與代送地址。三把金鑰和密文只留原站。目標只核對公開參照和主人合約地址，無法驗證簽發或代送能力。正式移交前仍須完成
+              HSM 驗收。
+            </p>
+          )}
           {!!summary.sourceOnlyOperators && (
             <p className="mt-4 text-sm text-ink-2">
               舊版付款代理已在原站核對私鑰和登記地址。隔離卷僅保存代理紀錄與公開地址參照。這次演練無法驗證付款能力，正式移交仍須另行完成金鑰保管與驗收。

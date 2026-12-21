@@ -1,13 +1,13 @@
 import "server-only";
 import { createCipheriv, createDecipheriv, createHash, createHmac, randomBytes } from "crypto";
 import { hashMessage, hashTypedData, keccak256, parseSignature, serializeTransaction, type Address, type Hex } from "viem";
-import { privateKeyToAccount, toAccount } from "viem/accounts";
+import { privateKeyToAccount, privateKeyToAddress, toAccount } from "viem/accounts";
 import { env } from "../env";
 import { backendName, borgIssuer, borgMac, type DigestSigner, type Mac } from "../keys";
 import { pkcs11DigestSignerByLabel, pkcs11Generate, pkcs11MacByLabel } from "../keys-pkcs11";
 import { productionMode } from "../mode";
 import { HttpError } from "../session";
-import { read, update, type BorgKeyRef, type BorgSettings } from "../store";
+import { read, update, type BorgKeyRef, type BorgOwner, type BorgSettings } from "../store";
 
 /**
  * Info: (20261210 - Luphia)
@@ -23,6 +23,7 @@ import { read, update, type BorgKeyRef, type BorgSettings } from "../store";
  */
 
 export type BorgKey = "secret" | "issuer" | "relayer";
+export const ownerSaltInput = (identityId: string) => `cafeca-borg-owner-salt|${identityId.toLowerCase()}`;
 
 const sealKey = () => createHash("sha256").update(`${env.recordSecret()}:borg-key-seal`).digest();
 function seal(plain: string) {
@@ -40,6 +41,35 @@ function unseal(sealed: string) {
 
 function sealedAllowed(ref: BorgKeyRef) {
   if (ref.source === "sealed" && productionMode()) throw new HttpError(503, "正式模式只允許 HSM 內的 Borg 金鑰，請在 HSM 重新產生");
+}
+
+// Info: (20261221 - Luphia) 只在原站核對既有密文、地址和主人合約 salt。解封值不離開此函式，也不提供簽章或任意訊息的 MAC。
+export function verifySealedBorgKeys(
+  refs: Record<BorgKey, Extract<BorgKeyRef, { source: "sealed" }>>,
+  owners: BorgOwner[],
+  recordsAndServices: string,
+) {
+  if (productionMode() || backendName() !== "local") return "SEALED_BORG_KEY";
+  try {
+    const used = new Set<string>();
+    const normalized = recordsAndServices.toLowerCase();
+    for (const role of ["secret", "issuer", "relayer"] as const) {
+      const ref = refs[role];
+      const key = unseal(ref.sealed);
+      if (!/^0x[0-9a-f]{64}$/.test(key)) return "BORG_KEY_MISMATCH";
+      if (used.has(key) || normalized.includes(key.slice(2)) || recordsAndServices.includes(ref.sealed)) return "BORG_KEY_REUSED";
+      used.add(key);
+      if (role === "secret") {
+        for (const owner of owners) {
+          const salt = createHmac("sha256", key).update(ownerSaltInput(owner.account)).digest("hex");
+          if (owner.salt.toLowerCase() !== "0x" + salt) return "BORG_OWNER_MISMATCH";
+        }
+      } else if (privateKeyToAddress(key as Hex).toLowerCase() !== ref.address?.toLowerCase()) return "BORG_KEY_MISMATCH";
+    }
+  } catch {
+    // Info: (20261221 - Luphia) 函式庫錯誤有可能含輸入內容，只回傳固定代碼。
+    return "BORG_KEY_MISMATCH";
+  }
 }
 
 const localSigner = (pk: Hex): DigestSigner => {

@@ -107,6 +107,8 @@ export type Summary = {
   legacyMessages?: number;
   legacyAttachments?: number;
   sourceOnlyOperators?: number;
+  sourceOnlyBorgKeys?: number;
+  verifiedBorgOwners?: number;
 };
 export type ChainReport = {
   height: number;

@@ -102,7 +102,9 @@ sequenceDiagram
 
 **加密與復原。** [配對](../app/src/server/migration/model.ts)綁定專案、環境、卷、時效、識別碼與維運公鑰。站間使用固定 HTTPS、請求 MAC 和綁定單次請求的加密回應。維運命令使用獨立 Ed25519 私鑰。[封裝程式](../app/src/server/migration/package.ts)以 512 KiB 分段，透過 JOSE A256GCM、用途區分的衍生金鑰及 SHA-256 核對內容。加密清單記錄來源、版本、工作、目的卷、時間、轉換前摘要、檔名、長度、分段順序、稽核鏈尾及密鑰證明。最終目錄依完整新清單建立，避免重引入已刪除資料。快照上限 200 GiB、10 萬個檔案，清單上限 16 MiB。JSON Store 以 128 MiB 為限。中斷後保留已驗證密文，成功驗收才標記 `.verified`。
 
-**舊版付款代理。** [僅限演練的處理方式](production-migration-runbook.md#原站有舊版付款代理)在來源驗證操作者地址。原站保留原始私鑰。清單中的來源摘要以代理私鑰已替換為公開參照的副本為準，其餘資料仍以短期憑證失效處理前的內容計算。目標只接受參照，核對同一作業的密鑰證明與件數。正式移交仍會阻擋兩種形式。
+**舊版付款代理。** [僅限演練的處理方式](production-migration-runbook.md#原站有舊版付款代理)在來源驗證操作者地址。原站保留原始私鑰。清單中的來源摘要以原站保管的私鑰、封存密文已替換為公開參照的副本為準，其餘資料仍以短期憑證失效處理前的內容計算。目標只接受參照，核對同一作業的密鑰證明與件數。正式移交仍會阻擋兩種形式。
+
+**BORG 主人合約。** [僅限演練的原站保管流程](production-migration-runbook.md#原站保管三把-borg-金鑰)由原站核對推導金鑰與既有 salt、發行者和代送地址。三把金鑰及密文均留在原站。兩端依相同的根 Passkey、工廠、協定與 salt 重算主人合約地址，並比對預檢、打包及還原的公開參照證明。這只能驗證既有合約對應與資料完整性，目標簽發、代送及正式 HSM 保管仍待獨立驗收。
 
 **介面。** [管理 API](../app/src/app/api/admin/migrations/route.ts) 的 GET 回傳遮罩摘要。POST 的 `challenge` 和 `approve` 兩步驟綁定動作、原因、作業、登入人與版本。接收作業回 202。另有[站間與維運端點](../app/src/app/api/migration/%5Bkind%5D/route.ts) `/api/migration/peer`、`/api/migration/control`、`/api/migration/verify`，分別驗證站間 MAC、維運簽章與正式網域 Passkey。拒絕未配對、過期或錯誤環境的操作。不提供可上傳任意資料或設定接收網址的入口。
 
