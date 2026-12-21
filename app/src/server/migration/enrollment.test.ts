@@ -41,6 +41,8 @@ test("公開指紋不授予配對權限。限制正式主機、分支、操作�
     { CALOUD_HOST: "other.caloud.tw" },
     { CALOUD_ORIGIN: "https://other.caloud.tw" },
     { CALOUD_BRANCH: "dev" },
+    { CAFECA_MIGRATION_PROJECT: "" },
+    { CAFECA_MIGRATION_PROJECT: undefined },
     { CAFECA_MIGRATION_PROJECT: ticket() },
     { CAFECA_MIGRATION_ROLE: "source" },
     { CAFECA_MIGRATION_PAIR: raw },
@@ -82,6 +84,39 @@ test("雙重簽署安裝只接受原配對，明文不落盤。重啟及重送�
   await assert.rejects(activePair(dir, e), /INVALID_PACKAGE/);
   await assert.rejects(enroll(request, dir, e), /INVALID_PACKAGE/);
   assert.deepEqual(readdirSync(dir.original), []);
+});
+
+test("目標已寫入控制紀錄後，使用原專案設定重啟仍可驗簽並停寫，演練資料不掛載", async () => {
+  const { dir, e, raw, command } = setup();
+  const { mount } = await import("./startup");
+  const to = await enroll(command("recipient"), dir, e);
+  await enroll(command("install", JSON.stringify(await deliver(to, raw))), dir, e);
+  const p = await activePair(dir, e);
+  commit(
+    p,
+    change("receive", "peer", 0),
+    (s) => {
+      s.phase = "TRANSFERRING";
+    },
+    dir,
+    e.SESSION_SECRET,
+  );
+  const old = { ...process.env };
+  try {
+    Object.assign(process.env, e);
+    const state = mount(dir);
+    assert.equal(state?.phase, "TRANSFERRING");
+    assert.equal(state?.epoch, 0);
+    assert.equal(state?.id, (await activePair(dir)).id);
+    assert.equal(frozen(dir), true);
+    assert.equal(process.env.CAFECA_MIGRATION_MOUNT, undefined);
+    delete process.env.CAFECA_MIGRATION_PROJECT;
+    await assert.rejects(activePair(dir), /ENROLLMENT_DISABLED/);
+    assert.throws(() => mount(dir), /WRONG_ENVIRONMENT/);
+    assert.equal(frozen(dir), true);
+  } finally {
+    process.env = old;
+  }
 });
 
 test("收件票證綁定站點、用途、工作暫存與時效", async (t) => {

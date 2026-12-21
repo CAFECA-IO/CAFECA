@@ -430,12 +430,55 @@ export function targetContents(root: string) {
   return { groups, areas };
 }
 
-export function requireEmpty(root: string) {
+// Info: (20261221 - Luphia) 未開站的目標也可能留下登入稽核。只接受完整且可逐筆核對的匿名失敗紀錄。
+export function targetAudit(root: string) {
+  const dir = join(root, "audit");
+  const path = join(root, auditFile);
+  if (!lstatSync(dir, { throwIfNoEntry: false })?.isDirectory()) return;
+  const files = readdirSync(dir);
+  if (!files.length) return;
+  check(files.length === 1 && regular(path) && lstatSync(path).size <= 4 * 1024 ** 2, "TARGET_NOT_EMPTY", 409);
+  const data = readFileSync(path);
+  const lines = data.toString("utf8").split("\n");
+  check(lines.pop() === "" && lines.length > 0 && lines.length <= 10_000, "AUDIT_MISMATCH", 409);
+  let bootstrap = 0;
+  let login = 0;
+  try {
+    const entries = lines.map((line) => {
+      const row = JSON.parse(line) as AuditEntry;
+      check(JSON.stringify(row) === line && new Date(row.at).toISOString() === row.at, "AUDIT_MISMATCH");
+      if (row.who === "anonymous") {
+        if (row.action === "staff.bootstrap.fail" && Object.keys(row).length === 6) bootstrap++;
+        if (
+          row.action === "staff.login.fail" &&
+          row.reason === "這把 Passkey 不是管理後台人員的 Passkey" &&
+          Object.keys(row).length === 7
+        )
+          login++;
+      }
+      return row;
+    });
+    check(verifyEntries(entries).ok, "AUDIT_MISMATCH");
+  } catch {
+    check(false, "AUDIT_MISMATCH", 409);
+  }
+  const other = lines.length - bootstrap - login;
+  return { count: lines.length, bootstrap, login, other, digest: sha(data), eligible: other === 0 };
+}
+
+export function requireEmpty(root: string, preservedAudit?: string) {
+  let verified = false;
   check(lstatSync(root).isDirectory(), "TARGET_NOT_EMPTY", 409);
   for (const name of readdirSync(root)) {
     const file = join(root, name);
     if (["index", "map-tiles"].includes(name) && lstatSync(file).isDirectory()) continue;
     if (name === ".migration-fence" && regular(file)) continue;
+    if (name === "audit" && preservedAudit) {
+      const report = targetAudit(root);
+      check(report?.eligible && report.digest === preservedAudit, "TARGET_AUDIT_CHANGED", 409);
+      verified = true;
+      continue;
+    }
     if (name === "store.json") {
       const store = readJson(file);
       validateStore(store);
@@ -450,4 +493,5 @@ export function requireEmpty(root: string) {
       continue;
     check(false, "TARGET_NOT_EMPTY", 409);
   }
+  check(!preservedAudit || verified, "TARGET_AUDIT_CHANGED", 409);
 }

@@ -145,6 +145,7 @@ export type Control = {
   id: string;
   side: Side;
   rehearsalOnly?: true;
+  preservedAudit?: string;
   binding: string;
   phase: Phase;
   revision: number;

@@ -15,6 +15,7 @@ import {
 } from "./receiver";
 import { authenticate, bounded, message } from "./transport";
 
+// Info: (20261221 - Luphia) 與啟動時的 mount 使用相同專案代碼，避免寫入控制紀錄後重啟才發現設定不完整。
 function targetScope(e: NodeJS.ProcessEnv): Scope {
   const pin = e.CAFECA_MIGRATION_PIN;
   check(
@@ -24,7 +25,7 @@ function targetScope(e: NodeJS.ProcessEnv): Scope {
       e.CALOUD_HOST === new URL(production).hostname &&
       e.CALOUD_BRANCH === "main" &&
       e.CAFECA_BORG_NODE === "1" &&
-      (!e.CAFECA_MIGRATION_PROJECT || e.CAFECA_MIGRATION_PROJECT === project) &&
+      e.CAFECA_MIGRATION_PROJECT === project &&
       (!e.CAFECA_MIGRATION_ROLE || e.CAFECA_MIGRATION_ROLE === "target") &&
       !e.CAFECA_MIGRATION_MOUNT &&
       !e.CAFECA_MIGRATION_PAIR &&
@@ -40,7 +41,6 @@ function decodePair(raw: string, scope: Scope, e: NodeJS.ProcessEnv): Pair {
   const p = pairFor({
     ...e,
     CAFECA_MIGRATION_ROLE: scope.side,
-    CAFECA_MIGRATION_PROJECT: project,
     CAFECA_MIGRATION_PAIR: raw,
   });
   check(equal(scope.pin, fingerprint(descriptor(p))), "PAIR_MISMATCH", 403);

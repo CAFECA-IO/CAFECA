@@ -34,6 +34,7 @@ const errors: Record<string, string> = {
   NODE_NOT_READY: "請確認 production 自有節點已連上同一條鏈並同步完成。",
   HISTORY_GAP: "請從創世區塊重播，核對第 235 塊起的歷史事件。",
   TARGET_NOT_EMPTY: "production 已有資料。請先備份並釐清來源，系統不會覆寫。",
+  TARGET_AUDIT_CHANGED: "目標保留的匿名失敗稽核已變動，請停止並由維運人員重新核對。",
   KEY_MISMATCH: "請保管人核對長期密鑰、HSM、DropHere 與工作階段密鑰。",
   KEY_MISSING: "未能使用必要的密鑰。請保管人確認憑證與 HSM 設定。",
   SESSION_NOT_ROTATED: "請為 production 設定獨立的工作階段密鑰。",

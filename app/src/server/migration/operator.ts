@@ -91,11 +91,19 @@ export async function operator(p: Pair, req: Envelope, schedule: Schedule, dir =
       }
     }
     const occupied = problems.length ? diagnoseTarget(dir, p) : undefined;
-    return { ...view(s), rehearsalOnly: true, expires: p.expires, problems, occupied };
+    return {
+      ...view(s),
+      rehearsalOnly: true,
+      expires: p.expires,
+      problems,
+      occupied,
+      preservedAudit: s.preservedAudit,
+    };
   }
-  check(!p.rehearsalOnly || ["abort", "retire"].includes(req.action), "REHEARSAL_ONLY", 403);
+  check(!p.rehearsalOnly || ["abort", "retire", "preserve-audit"].includes(req.action), "REHEARSAL_ONLY", 403);
   const c = change(req.action, "operator", req.revision, req.request, req.payload);
   if (req.action === "abort" && replay(s, c)) return cancellation(p, s);
+  if (req.action === "preserve-audit" && replay(s, c)) return { ...view(s), preservedAudit: s.preservedAudit };
   if (replay(s, c))
     return {
       ...view(s),
@@ -104,6 +112,31 @@ export async function operator(p: Pair, req: Envelope, schedule: Schedule, dir =
     };
   check(req.revision === s.revision, "STALE_REVISION", 409);
   const payload = message(req.payload);
+  // Info: (20261221 - Luphia) 簽署核對過的原檔摘要，檔案留在原卷。同一作業不得更換摘要或將其用於正式移交。
+  if (req.action === "preserve-audit") {
+    const digest = payload.digest;
+    check(p.side === "target" && p.rehearsalOnly, "REHEARSAL_ONLY", 403);
+    check(
+      payload.hostname === "cafeca.io" &&
+        payload.confirm === req.action &&
+        typeof digest === "string" &&
+        /^[a-f0-9]{64}$/.test(digest),
+      "CONFIRMATION_REQUIRED",
+      403,
+    );
+    const next = commit(
+      p,
+      c,
+      (v) => {
+        requirePhase(v, "PREFLIGHT");
+        check(!v.preservedAudit && !v.incoming && !v.report, "JOB_CONFLICT", 409);
+        cleanTarget(dir, p, digest);
+        v.preservedAudit = digest;
+      },
+      dir,
+    );
+    return { ...view(next), preservedAudit: next.preservedAudit };
+  }
   check(
     payload.hostname === "cafeca.io" && payload.confirm === req.action && payload.digest === (s.report?.digest ?? null),
     "CONFIRMATION_REQUIRED",

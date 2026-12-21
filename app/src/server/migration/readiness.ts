@@ -17,7 +17,7 @@ import { serviceKeys, type Material } from "./continuity";
 import { activePair, pendingPair } from "./enrollment";
 import { descriptor, fingerprint } from "./receiver";
 import { requireHistory } from "./history";
-import { inspect, requireEmpty, targetContents } from "./inventory";
+import { inspect, requireEmpty, targetAudit, targetContents } from "./inventory";
 import {
   check,
   derive,
@@ -184,8 +184,12 @@ export function productionGate() {
   }
 }
 
-export function cleanTarget(dir: Paths, p: Pair) {
-  requireEmpty(dir.original);
+export function cleanTarget(dir: Paths, p: Pair, proposedAudit?: string) {
+  const rehearsal = p.rehearsalOnly && p.side === "target";
+  check(!proposedAudit || rehearsal, "REHEARSAL_ONLY", 403);
+  const retained = rehearsal ? controlFor(p, dir).preservedAudit : undefined;
+  check(!retained || !proposedAudit || retained === proposedAudit, "TARGET_AUDIT_CHANGED", 409);
+  requireEmpty(dir.original, retained ?? proposedAudit);
   if (!process.env.CAFECA_MIGRATION_MOUNT) check(!deploymentSnapshot().deployed, "TARGET_NOT_EMPTY", 409);
   checkSlot(dir, p);
 }
@@ -200,7 +204,7 @@ export function diagnoseTarget(dir: Paths, p: Pair) {
   }
   const deployment = deploymentSnapshot().deployed;
   try {
-    return { slot, deployment, ...targetContents(dir.original) };
+    return { slot, deployment, ...targetContents(dir.original), audit: targetAudit(dir.original) };
   } catch (e) {
     return { slot, deployment, error: issue(e) };
   }
@@ -237,7 +241,7 @@ export async function localReport(dir = paths()) {
     }
     if (!state || !["ACTIVE", "COMPLETE", "OPENING"].includes(state.phase)) {
       try {
-        requireEmpty(dir.original);
+        requireEmpty(dir.original, p?.rehearsalOnly && p.side === "target" ? state?.preservedAudit : undefined);
       } catch (error) {
         errors.push(issue(error));
       }

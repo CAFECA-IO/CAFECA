@@ -17,11 +17,12 @@ const usage = [
   "npm run migration -- status <私有目錄> source|target",
   "npm run migration -- <操作> <私有目錄> source|target --revision=N --digest=SHA256或none --confirm=cafeca.io [核對旗標]",
   "source  seal --drained --backup | retry | abort --originalRoute | release",
+  "target  preserve-audit（限演練，--digest 指定已核對的匿名失敗稽核摘要）",
   "target  route --tls --dns --oauth | activate --traffic | halt | finish --reconciled --restored | retire",
 ].join("\n");
 const commands = {
   source: ["enroll", "status", "seal", "retry", "abort", "release"],
-  target: ["pin", "enroll", "status", "route", "activate", "halt", "finish", "retire"],
+  target: ["pin", "enroll", "status", "preserve-audit", "route", "activate", "halt", "finish", "retire"],
 };
 
 async function run() {

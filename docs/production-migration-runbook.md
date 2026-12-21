@@ -37,7 +37,7 @@ npm run migration -- pair "$JOB" --hours=48
 
 Caloud 的一般專案變數可能由 staging 繼承，也可能提供給驗證容器。此流程只在平台保存公開指紋，使用原站既有管理員核准。兩端都需更新到含 `/api/migration/enroll` 的版本。適用於自管的 `https://cafeca.io` 和指定的 Caloud production，兩端使用本機金鑰後端。使用硬體金鑰時須由保管人另行設定兩端 HSM，不能匯出或改用測試金鑰。
 
-1. 在維運工作站執行 `npm run migration -- pin "$JOB" target`。僅將回傳的 64 位公開指紋存入指定專案 production 的 `CAFECA_MIGRATION_PIN`。保留平台提供的環境、主機、工作階段密鑰、Borg 設定及所有資料卷。不要輸入配對檔、私鑰、業務機密或原站登入密鑰。重新部署 main 後，只有 production 進入接收維護模式，暫時網址維持 `https://a1txikal.caloud.tw`。原站維持現行網址與寫入權，不設定 `CAFECA_MIGRATION_ROLE`、`CAFECA_MIGRATION_PAIR` 或 `CAFECA_MIGRATION_PIN`。
+1. 在維運工作站執行 `npm run migration -- pin "$JOB" target`。在指定專案的 production 將回傳的 64 位公開指紋存入 `CAFECA_MIGRATION_PIN`，並設定公開專案代碼 `CAFECA_MIGRATION_PROJECT=b391289b-6432-4527-b8e5-4e437c230de9`。收件及重啟都會核對專案代碼，請保留此值。保留平台提供的環境、主機、工作階段密鑰、Borg 設定及所有資料卷。不要輸入配對檔、私鑰、業務機密或原站登入密鑰。重新部署 main 後，只有 production 進入接收維護模式，暫時網址維持 `https://a1txikal.caloud.tw`。原站維持現行網址與寫入權，不設定 `CAFECA_MIGRATION_PROJECT`、`CAFECA_MIGRATION_ROLE`、`CAFECA_MIGRATION_PAIR` 或 `CAFECA_MIGRATION_PIN`。
 2. 依序執行下列命令。目標的 `problems` 須為空才繼續原站。維運使用 Ed25519 分別簽署收件要求與密文，固定 HTTPS 站點不跟隨轉址。收件金鑰以 90 秒票證綁定站點、操作和指紋。配對以各站獨立的工作階段密鑰派生專用金鑰加密，存於受限控制卷。原站向目標確認同一筆已安裝的作業才收件。
 
 ```sh
@@ -71,6 +71,17 @@ sequenceDiagram
 ```
 
 若目標回報 `TARGET_NOT_EMPTY`，由維運查詢 `status "$JOB" target` 的 `occupied`。其中 `slot` 是候選卷檢查、`deployment` 表示現行部署是否存在、`areas` 是檔案分類計數、`groups` 列出非空資料類別及件數。報告不回傳檔名、帳號或內容。先釐清資料來源和保留方式，禁止清空原卷或繞過檢查。
+
+#### 演練保留既有匿名失敗稽核
+
+若 `occupied.groups` 為空、合約未設定、候選卷空白且只有管理介面登入或註冊失敗的匿名稽核，核對 `occupied.audit` 的逐筆驗證結果。`eligible` 必須是 true，`other` 必須是 0。逐一核對登入、註冊失敗件數與完整檔案摘要後，維運才可使用本次 `status` 所列的版本和**目標原檔**摘要執行下方命令。
+
+```sh
+npm run migration -- preserve-audit "$JOB" target --revision="$REV" --digest="$AUDIT_SHA256" --confirm=cafeca.io
+npm run migration -- status "$JOB" target
+```
+
+原檔留在目標原卷，演練快照另存候選卷。此操作將摘要簽入目標控制紀錄，建立目標停寫標記，保持 `PREFLIGHT` 和寫入世代 0。確認 `preservedAudit` 等於原摘要且 `problems` 為空。預檢、還原前後和狀態查核均會重驗原檔。增加、刪除、替換紀錄，存在其他檔案、帳號或合約都會阻擋。正式接管仍要求空卷，應另行完成稽核保存和核准。
 
 ### 具備獨立機密管理管道的正式移交
 
