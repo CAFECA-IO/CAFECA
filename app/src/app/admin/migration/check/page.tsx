@@ -1,8 +1,9 @@
 "use client";
 
 import { useState } from "react";
-import { adminCall, passkeyAssertion } from "@/components/admin-login";
+import { adminCall, passkeyAssertion, useSiteOrigin } from "@/components/admin-login";
 import { Button, Notice, Panel } from "@/components/ui";
+import { origin } from "@/lib/migration-sites";
 import type { Proof } from "@/server/migration/approval";
 import { explain } from "../messages";
 
@@ -10,11 +11,13 @@ const url = "/api/migration/verify";
 type Role = "admin" | "member";
 
 export default function CheckMigration() {
+  const site = useSiteOrigin();
+  const canVerify = site === origin;
   const [busy, setBusy] = useState<Role>();
   const [error, setError] = useState("");
   const [passed, setPassed] = useState<Role>();
   async function verify(role: Role) {
-    if (busy) return;
+    if (busy || !canVerify) return;
     setBusy(role);
     setPassed(undefined);
     setError("");
@@ -38,16 +41,19 @@ export default function CheckMigration() {
       <p className="text-sm leading-relaxed text-ink-2">
         僅限維護時段，在 cafeca.io 驗收 production 的最終資料。成功後只記錄角色與驗證時間，不會登入、註冊或送出交易。
       </p>
+      {site && !canVerify && (
+        <Notice tone="warn">此網址無法驗收。請等維運人員確認路由，再從 https://cafeca.io 開啟驗收頁面。</Notice>
+      )}
       <Panel title="選擇要驗證的身分">
         <div className="space-y-3">
-          <Button className="w-full" busy={busy === "admin"} disabled={!!busy} onClick={() => verify("admin")}>
+          <Button className="w-full" busy={busy === "admin"} disabled={!!busy || !canVerify} onClick={() => verify("admin")}>
             管理員 Passkey
           </Button>
           <Button
             className="w-full"
             variant="secondary"
             busy={busy === "member"}
-            disabled={!!busy}
+            disabled={!!busy || !canVerify}
             onClick={() => verify("member")}
           >
             會員 Passkey

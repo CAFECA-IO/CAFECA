@@ -370,8 +370,15 @@ test("既有 Passkey 必須綁定網域、操作、版本、原因與使用者�
   const id = verified.keys.find((c) => c.qx === key.qx)!.keyId;
   const record = { ...key, rpIdHash: verified.rpIdHash, revokedAt: 0 };
   const group = { account: { [id]: record } };
-  const store = { identityKeys: group, keyDirectory: structuredClone(group) } as unknown as Store;
+  const { deploymentTag } = await import("@/lib/config");
+  const store = {
+    identityKeys: group,
+    keyDirectory: structuredClone(group),
+    keyDirectoryDeployment: deploymentTag(),
+  } as unknown as Store;
   assert.equal(matchMember(store, credential, verified), true);
+  assert.equal(matchMember(store, { ...credential, credentialId: "other-device" }, verified), false);
+  assert.equal(matchMember({ ...store, identityKeys: {} }, credential, verified), true);
   record.revokedAt = 10;
   assert.equal(matchMember(store, credential, verified), false);
 });

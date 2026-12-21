@@ -1,11 +1,11 @@
 import "server-only";
 import { createHash, createHmac, hkdfSync, randomUUID, timingSafeEqual } from "node:crypto";
 import { join } from "node:path";
+import { origin, production } from "@/lib/migration-sites";
 import { HttpError } from "../http-error";
 
+export { origin, production };
 export const project = "b391289b-6432-4527-b8e5-4e437c230de9";
-export const origin = "https://cafeca.io";
-export const production = "https://a1txikal.caloud.tw";
 export const volume = "app-data-next";
 export const schema = 1;
 export const chunkSize = 512 * 1024;

@@ -2,7 +2,8 @@
 
 import { SkeletonText } from "./skeleton";
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
+import { origin, production } from "@/lib/migration-sites";
 import { b64urlDecode, b64urlEncode, registerPasskey } from "@/lib/webauthn";
 import type { AdminSetupStatus } from "@/server/kyc-review";
 import { Button, Field, Notice, Panel, errMsg, inputCls } from "./ui";
@@ -47,6 +48,12 @@ export async function newStaffPasskey(name: string) {
 }
 
 const sessionUrl = "/api/admin/session";
+
+// Info: (20261221 - Luphia) 站點只在完整導覽時改變。伺服器端先保留空值，瀏覽器核對網址後才開放驗收。
+const subscribe = () => () => {};
+export function useSiteOrigin() {
+  return useSyncExternalStore(subscribe, () => window.location.origin, () => "");
+}
 
 function registrationMessage(error: unknown) {
   if (error instanceof DOMException) {
@@ -116,6 +123,7 @@ export function AdminLogin({ title, onDone, migration = false }: { title: string
   };
 
   const setup = status?.setup;
+  const site = useSiteOrigin();
   return (
     <div className="mx-auto max-w-md space-y-4 px-5 py-16">
       <h1 className="text-2xl font-bold">{title}</h1>
@@ -125,8 +133,15 @@ export function AdminLogin({ title, onDone, migration = false }: { title: string
         ) : migration && status && setup !== "complete" ? (
           <div className="space-y-4">
             <h2 className="font-semibold">由現有管理員發起移交</h2>
-            <p className="text-sm leading-relaxed text-ink-2">請在 cafeca.io 的管理後台登入，從「設定」開啟「環境遷移」。接收端透過限時配對取得移交資格，請保留空白環境。</p>
-            <a href="https://cafeca.io/admin/migration" className="text-sm font-medium text-brand underline">前往 cafeca.io 管理後台</a>
+            <p className="text-sm leading-relaxed text-ink-2">請保留接收端的空白資料卷，無須在這裡註冊管理員。兩站完成限時配對後，請以原管理員身分登入 cafeca.io，在「設定」選擇「環境遷移」。</p>
+            <p className="text-sm leading-relaxed text-ink-2">若原站沒有這個選項，請先確認管理員權限，並請維運人員將原站升級至支援遷移的版本。</p>
+            <a href={origin + "/admin"} className="text-sm font-medium text-brand underline">前往 cafeca.io 管理後台</a>
+          </div>
+        ) : site === production && setup === "missing" ? (
+          <div className="space-y-3">
+            <h2 className="font-semibold">準備接收 cafeca.io 資料</h2>
+            <p className="text-sm leading-relaxed text-ink-2">移交時會保留原站管理員與 Passkey。請先保持此站空白，避免建立帳號或匯入合約。</p>
+            <Link href="/admin/migration" className="text-sm font-medium text-brand underline">查看環境遷移說明</Link>
           </div>
         ) : setup === "ready" ? (
           <div className="space-y-4" data-testid="staff-bootstrap">

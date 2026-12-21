@@ -59,10 +59,14 @@ export function matchMember(store: Store, a: DeviceAssertion, verified: Verified
     const id = c.keyId.toLowerCase();
     for (const accounts of [store.identityKeys, directoryOf(store)]) {
       for (const [user, keys] of Object.entries(accounts ?? {})) {
+        // Info: (20261221 - Luphia) 鏈上目錄不含裝置憑證 ID。已有本機紀錄時，必須沿用它的撤銷狀態與憑證綁定。
+        const local = store.identityKeys?.[user]?.[id];
         const key = keys[id];
         if (
           !key ||
-          store.identityKeys?.[user]?.[id]?.revokedAt ||
+          (accounts !== store.identityKeys && local) ||
+          local?.revokedAt ||
+          (local?.credentialId && local.credentialId !== a.credentialId) ||
           store.identities?.[user]?.closedAt ||
           store.accountDeletions?.[user]?.status === "deleted"
         )
@@ -70,10 +74,7 @@ export function matchMember(store: Store, a: DeviceAssertion, verified: Verified
         if (
           key.qx.toLowerCase() === c.qx.toLowerCase() &&
           key.qy.toLowerCase() === c.qy.toLowerCase() &&
-          key.rpIdHash.toLowerCase() === verified.rpIdHash &&
-          (accounts !== store.identityKeys ||
-            !store.identityKeys?.[user]?.[id]?.credentialId ||
-            store.identityKeys?.[user]?.[id]?.credentialId === a.credentialId)
+          key.rpIdHash.toLowerCase() === verified.rpIdHash
         )
           return true;
       }
