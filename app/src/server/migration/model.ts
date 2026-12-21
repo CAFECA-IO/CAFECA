@@ -106,6 +106,7 @@ export type Summary = {
   contracts: number;
   legacyMessages?: number;
   legacyAttachments?: number;
+  sourceOnlyOperators?: number;
 };
 export type ChainReport = {
   height: number;
@@ -154,6 +155,7 @@ export type Control = {
   updated: number;
   epoch: number;
   preflight?: string;
+  preflightStoreKeys?: string;
   targetCheck?: TargetCheck;
   preparedAt?: number;
   rehearsal?: Report;

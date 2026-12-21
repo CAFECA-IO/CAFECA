@@ -64,7 +64,10 @@ export default function Migration() {
     const notice =
       data.rehearsalOnly && ["preflight", "rehearse", "retry"].includes(action)
         ? " 這次操作會把資料密鑰與本機服務簽署金鑰加密送至指定的 production 做記憶體內驗證。" +
-          (data.usesLegacySecret ? " 原站沿用登入密鑰保護既有資料，該密鑰也會送驗。" : "")
+          (data.usesLegacySecret ? " 原站沿用登入密鑰保護既有資料，該密鑰也會送驗。" : "") +
+          (data.summary?.sourceOnlyOperators
+            ? ` 舊版付款代理共 ${data.summary.sourceOnlyOperators} 筆，私鑰留在原站。演練只核對代理紀錄和公開地址參照，無法驗證付款能力。`
+            : "")
         : "";
     const reason = await confirm({
       title,
@@ -277,6 +280,7 @@ function Dashboard({ data: d, busy, act }: { data: Status; busy?: Action; act: (
                 ["稽核紀錄", summary.audit],
                 ["舊版聊天訊息", summary.legacyMessages ?? 0],
                 ["舊版聊天附件", summary.legacyAttachments ?? 0],
+                ["私鑰留在原站的付款代理", summary.sourceOnlyOperators ?? 0],
                 ["失效項目", summary.invalidated],
                 ["檔案", summary.files],
                 ["容量（MiB）", (summary.bytes / 1048576).toFixed(2)],
@@ -288,6 +292,11 @@ function Dashboard({ data: d, busy, act }: { data: Status; busy?: Action; act: (
               </div>
             ))}
           </dl>
+          {!!summary.sourceOnlyOperators && (
+            <p className="mt-4 text-sm text-ink-2">
+              舊版付款代理已在原站核對私鑰和登記地址。隔離卷僅保存代理紀錄與公開地址參照。這次演練無法驗證付款能力，正式移交仍須另行完成金鑰保管與驗收。
+            </p>
+          )}
           {!!(summary.legacyMessages || summary.legacyAttachments) && (
             <p className="mt-4 text-sm text-ink-3">
               舊版訊息與附件密文會原樣保存。演練核對附件索引、大小與傳輸摘要，不解密或匯入 DropHere。

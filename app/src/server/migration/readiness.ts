@@ -36,6 +36,12 @@ import {
 // Info: (20261221 - Luphia) 後台指定的 HSM 物件可能與環境變數不同。標籤只存在加密快照，兩端必須取得同一個地址或 MAC。
 export async function storedKeyProof(p: Pair, s: Store) {
   const proof: string[] = [];
+  // Info: (20261221 - Luphia) 代理、擁有人、通道與操作者參照共同綁定到本次預檢，還原時由接收端重算。
+  for (const id of Object.keys(s.agents).sort()) {
+    const a = s.agents[id];
+    check(p.rehearsalOnly && a.operatorKeyRef && !Object.hasOwn(a, "operatorKey"), "OPERATOR_KEY_IN_STORE");
+    proof.push("source-operator", id, a.owner, a.channel ?? "", a.operatorKeyRef);
+  }
   for (const role of ["issuer", "relayer", "secret"] as const) {
     const ref = s.borgSettings?.keys?.[role];
     if (!ref) continue;
@@ -250,7 +256,7 @@ export async function localReport(dir = paths()) {
   let summary: Summary | undefined;
   if (side === "source" && (site === origin || p)) {
     try {
-      const inv = inspect(dir.original, Date.now(), deploymentSnapshot());
+      const inv = inspect(dir.original, Date.now(), deploymentSnapshot(), false, p ?? pending);
       summary = inv.summary;
       checkReferences(inv.store, inv.deployment);
     } catch (error) {

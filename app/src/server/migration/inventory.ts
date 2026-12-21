@@ -12,7 +12,8 @@ import { rootKeyIdOf } from "../passkey-auth/identities";
 import type { DirectoryKey, IdentityKey, Store } from "../store";
 import { regular } from "./control";
 import { chatDirectory, chatFileId, checkChatFiles, validateLegacyChat } from "./legacy-chat";
-import { check, maxBytes, maxFiles, sha, type Summary } from "./model";
+import { prepareOperators } from "./legacy-operators";
+import { check, maxBytes, maxFiles, sha, type Pair, type Summary } from "./model";
 
 // Info: (20261221 - Luphia) Store 新增欄位時，型別檢查強制決定移交策略。從未知版本讀到額外欄位時禁止靜默捨棄。
 const fields = {
@@ -128,11 +129,11 @@ export function validateStore(raw: unknown): asserts raw is Store {
     check(Object.hasOwn(raw as object, key), "STORE_INCOMPLETE");
 }
 
-export function transform(raw: unknown, time: number) {
+export function transform(raw: unknown, time: number, pair?: Pair) {
   validateStore(raw);
   validateLegacyChat(raw);
   const s = structuredClone(raw);
-  check(!Object.values(s.agents).some((a) => !!a.operatorKey), "OPERATOR_KEY_IN_STORE");
+  const sourceOnlyOperators = prepareOperators(s, pair);
   check(!Object.values(s.borgSettings?.keys ?? {}).some((k) => k.source !== "hsm"), "SEALED_BORG_KEY");
   check(!s.anchorOutbox?.some((j) => !!j.pendingTx), "PENDING_TRANSACTION");
   anchors(s);
@@ -240,6 +241,7 @@ export function transform(raw: unknown, time: number) {
     audit: 0,
     invalidated,
     contracts: 0,
+    ...(sourceOnlyOperators ? { sourceOnlyOperators } : {}),
     ...(s.messages || s.chatBlobs
       ? { legacyMessages: s.messages?.length ?? 0, legacyAttachments: count(s.chatBlobs) }
       : {}),
@@ -341,7 +343,8 @@ export function settingsFor(d: Deployment, at: number) {
 }
 
 // Info: (20261221 - Luphia) 排除可重建索引及圖磚快取，未知業務檔案必須人工對照版本。只走白名單，拒絕連結。
-export function inspect(root: string, at: number, fallback?: Deployment, candidate = false) {
+export function inspect(root: string, at: number, fallback?: Deployment, candidate = false, pair?: Pair) {
+  check(!pair || pair.side === (candidate ? "target" : "source"), "WRONG_ENVIRONMENT", 403);
   const files = new Map<string, string | undefined>();
   let size = 0;
   function visit(path: string, depth: number) {
@@ -381,7 +384,7 @@ export function inspect(root: string, at: number, fallback?: Deployment, candida
   }
   visit("", 0);
   const original = readJson(join(root, "store.json"));
-  const { store, summary } = transform(original, at);
+  const { store, summary } = transform(original, at, pair);
   addressFiles(root, store, files);
   checkChatFiles(root, store, files);
   const settings = files.has(contractFile)
@@ -411,7 +414,11 @@ export function inspect(root: string, at: number, fallback?: Deployment, candida
   summary.audit = proof.count;
   summary.files = files.size;
   summary.bytes = size;
-  return { files, summary, proof, store, original: original as Store, settings, deployment };
+  // Info: (20261221 - Luphia) 來源比對基準也使用已移除付款代理私鑰的副本，不讓原始代理物件流入打包程序。
+  const originalDigest = sha(
+    JSON.stringify(summary.sourceOnlyOperators ? { ...original, agents: store.agents } : original),
+  );
+  return { files, summary, proof, store, originalDigest, settings, deployment };
 }
 
 // Info: (20261221 - Luphia) 只回覆固定類別與件數，帳號、未知欄位、檔名和檔案內容不進入維運報告。

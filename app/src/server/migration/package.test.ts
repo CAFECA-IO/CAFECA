@@ -11,9 +11,11 @@ import {
   writeFileSync,
 } from "node:fs";
 import { join } from "node:path";
+import { keccak256, toHex } from "viem";
+import { generatePrivateKey, privateKeyToAddress } from "viem/accounts";
 import { addr } from "@/test/sandbox";
 import { dataset, deployment, folder, pair } from "@/test/migration";
-import { chunkSize, jobRoot, paths, sha, ticket } from "./model";
+import { chunkSize, jobRoot, origin, paths, sha, ticket } from "./model";
 import { candidate } from "./control";
 import { headerHashOf, ZERO32 } from "../anchor/header";
 
@@ -385,4 +387,178 @@ test("密文清單只接受原版 UUID 檔名和大小，不允許任意路徑�
     const sealed = await transport.seal(source, "manifest/" + digest, bytes);
     await assert.rejects(pkg.manifest(target, digest, sealed, "rehearsal"), /INVALID_ENTRY/);
   }
+});
+
+function oldOperators() {
+  const f = oldChat();
+  const id = ticket();
+  const operatorKey = generatePrivateKey();
+  const operator = privateKeyToAddress(operatorKey);
+  const info = {
+    owner: addr(22),
+    name: "fixture",
+    operator,
+    salt: keccak256(toHex("agent|" + id)),
+    channel: addr(23),
+    createdAt: 1,
+    log: [{ ts: 2, text: "test", tx: ZERO32 }],
+  };
+  const agent = { ...info, operatorKey };
+  const record = { ...info, operatorKeyRef: origin + "#" + operator.toLowerCase() };
+  const input = { ...f.store, agents: { [id]: agent } };
+  const raw = JSON.stringify(input);
+  writeFileSync(f.storePath, raw);
+  const source = { ...f.source, rehearsalOnly: true as const };
+  const target = { ...f.target, rehearsalOnly: true as const };
+  return {
+    ...f,
+    source,
+    target,
+    ordinary: f.source,
+    ordinaryTarget: f.target,
+    id,
+    input,
+    raw,
+    agent,
+    record,
+    operatorKey,
+  };
+}
+
+test("僅限演練的快照逐筆核對原站付款代理，以公開參照還原且不傳輸私鑰", async () => {
+  const { src, dst, source, target, pull, storePath, raw, id, record, operatorKey, ordinaryTarget } = oldOperators();
+  const { storedKeyProof } = await import("./readiness");
+  const inv = files.inspect(src.original, Date.now(), deployment, false, source);
+  const proof = await storedKeyProof(source, inv.store);
+  assert.equal(inv.summary.sourceOnlyOperators, 1);
+  assert.deepEqual(inv.store.agents[id], record);
+  assert.ok(!JSON.stringify(inv).includes(operatorKey.slice(2)));
+  const { digest, bundle } = await pkg.pack(
+    src,
+    source,
+    "rehearsal",
+    2,
+    "same",
+    "old",
+    deployment,
+    Date.now(),
+    undefined,
+    proof,
+  );
+  assert.equal(bundle.storeKeys, proof);
+  assert.equal(bundle.original, sha(JSON.stringify({ ...JSON.parse(raw), agents: { [id]: record } })));
+  assert.notEqual(bundle.original, sha(raw));
+  await assert.rejects(
+    pkg.manifest(ordinaryTarget, digest, await pull("manifest", digest), "rehearsal"),
+    /OPERATOR_REFERENCE_INVALID/,
+  );
+  assert.ok(!JSON.stringify(bundle).includes(operatorKey.slice(2)));
+  assert.ok(!JSON.stringify(bundle.summary).includes(id));
+  const item = bundle.files.find((entry) => entry.name === "store.json")!;
+  for (const hash of item.chunks) {
+    const clear = await transport.unseal(target, "chunk/" + hash, await pull("chunk", hash));
+    assert.ok(!clear.includes(operatorKey.slice(2)));
+  }
+  const copy = await pkg.restore(dst, target, "rehearsal", digest, pull, "same", "new");
+  const restored = readFileSync(join(copy.dir, "store.json"), "utf8");
+  assert.deepEqual(JSON.parse(restored).agents, { [id]: record });
+  assert.ok(!restored.includes(operatorKey.slice(2)));
+  assert.equal(sha(readFileSync(storePath)), sha(raw));
+  assert.equal(await storedKeyProof(target, copy.store), proof);
+  assert.throws(() => files.inspect(copy.dir, bundle.at, undefined, true, ordinaryTarget), /OPERATOR_KEY_IN_STORE/);
+  assert.throws(() => files.inspect(copy.dir, bundle.at, undefined, true), /OPERATOR_KEY_IN_STORE/);
+  assert.equal(bundle.summary.legacyAttachments, 1);
+  assert.equal(bundle.summary.legacyMessages, 2);
+});
+
+test("一般配對、最終快照、過期配對及跨站角色都不能使用原站私鑰或演練參照", async () => {
+  const { src, source, target, ordinary, input, record, id } = oldOperators();
+  assert.throws(() => files.transform(input, 5), /OPERATOR_KEY_IN_STORE/);
+  assert.throws(() => files.transform(input, 5, { ...source, expires: 1 }), /OPERATOR_KEY_IN_STORE/);
+  assert.throws(() => files.transform(input, 5, target), /OPERATOR_KEY_IN_STORE/);
+  assert.throws(() => files.inspect(src.original, 5, deployment, false, target), /WRONG_ENVIRONMENT/);
+  assert.throws(() => files.transform({ ...input, agents: { [id]: record } }, 5, ordinary), /OPERATOR_KEY_IN_STORE/);
+  assert.throws(() => files.transform({ ...input, agents: { [id]: record } }, 5, source), /OPERATOR_RECORD_INVALID/);
+  for (const kind of ["final", "rehearsal"] as const) {
+    await assert.rejects(pkg.pack(src, ordinary, kind, 2, "same", "old", deployment), /OPERATOR_KEY_IN_STORE/);
+  }
+  await assert.rejects(pkg.pack(src, source, "final", 2, "same", "old", deployment), /REHEARSAL_ONLY/);
+  await assert.rejects(pkg.manifest(target, sha("x"), "dummy", "final"), /REHEARSAL_ONLY/);
+  assert.ok(!existsSync(jobRoot(src, source.id)));
+});
+
+test("不合法或重複的代理金鑰、地址、摘要、原始欄位及送驗設定在打包前被擋下", () => {
+  const { source, target, input, id, agent, record, operatorKey } = oldOperators();
+  const run = (value: object) => files.transform({ ...input, agents: { [id]: value } }, 10, source);
+  for (const patch of [
+    { operator: addr(24) },
+    { operatorKey: ZERO32 },
+    { operatorKey: "invalid" },
+    { operatorKey: "" },
+  ])
+    assert.throws(() => run({ ...agent, ...patch }), /OPERATOR_KEY_MISMATCH/);
+  for (const patch of [
+    { salt: ZERO32 },
+    { extra: operatorKey },
+    { operatorKeyRef: record.operatorKeyRef },
+    { log: [{ ts: 1, text: "ok", key: operatorKey }] },
+    { owner: "a" },
+    { channel: "unknown" },
+  ])
+    assert.throws(() => run({ ...agent, ...patch }), /OPERATOR_RECORD_INVALID/);
+  const second = ticket();
+  const duplicate = { ...agent, salt: keccak256(toHex("agent|" + second)) };
+  assert.throws(
+    () => files.transform({ ...input, agents: { [id]: agent, [second]: duplicate } }, 5, source),
+    /OPERATOR_KEY_MISMATCH/,
+  );
+  assert.throws(() => run({ ...agent, name: operatorKey.slice(2).toUpperCase() }), /OPERATOR_KEY_REUSED/);
+  assert.throws(() => files.transform({ ...input, otherSecret: operatorKey }, 5, source), /UNKNOWN_SCHEMA/);
+  assert.throws(
+    () => files.transform({ ...input, profiles: { nested: { name: operatorKey } } }, 5, source),
+    /OPERATOR_KEY_REUSED/,
+  );
+  const bad = { ...record, operatorKeyRef: origin + "#" + addr(1) };
+  assert.throws(() => files.transform({ ...input, agents: { [id]: bad } }, 5, target), /OPERATOR_REFERENCE_INVALID/);
+  assert.throws(
+    () =>
+      files.transform({ ...input, agents: { [id]: record, [second]: { ...record, salt: duplicate.salt } } }, 5, target),
+    /OPERATOR_REFERENCE_INVALID/,
+  );
+  const previous = process.env.PAYMASTER_SIGNER_KEY;
+  try {
+    process.env.PAYMASTER_SIGNER_KEY = operatorKey;
+    assert.throws(() => run(agent), /OPERATOR_KEY_REUSED/);
+  } finally {
+    if (previous === undefined) delete process.env.PAYMASTER_SIGNER_KEY;
+    else process.env.PAYMASTER_SIGNER_KEY = previous;
+  }
+});
+
+test("預檢後更換代理身分或通道必須重驗，Borg 私鑰與未決交易的限制仍生效", async () => {
+  const { src, source, storePath, input, id, agent } = oldOperators();
+  const { storedKeyProof } = await import("./readiness");
+  const proof = await storedKeyProof(source, files.inspect(src.original, Date.now(), deployment, false, source).store);
+  const key = generatePrivateKey();
+  for (const patch of [
+    { channel: addr(25) },
+    { owner: addr(26) },
+    { operatorKey: key, operator: privateKeyToAddress(key) },
+  ]) {
+    writeFileSync(storePath, JSON.stringify({ ...input, agents: { [id]: { ...agent, ...patch } } }));
+    await assert.rejects(
+      pkg.pack(src, source, "rehearsal", 2, "same", "old", deployment, Date.now(), undefined, proof),
+      /PREFLIGHT_CHANGED/,
+    );
+  }
+  await assert.rejects(pkg.pack(src, source, "rehearsal", 2, "same", "old", deployment), /PREFLIGHT_CHANGED/);
+  assert.ok(!existsSync(jobRoot(src, source.id)));
+  assert.throws(
+    () => files.transform({ ...input, borgSettings: { keys: { secret: { source: "sealed" } } } }, 5, source),
+    /SEALED_BORG_KEY/,
+  );
+  assert.throws(
+    () => files.transform({ ...input, anchorOutbox: [{ pendingTx: {} }] }, 5, source),
+    /PENDING_TRANSACTION/,
+  );
 });

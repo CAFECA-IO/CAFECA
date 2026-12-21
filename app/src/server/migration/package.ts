@@ -120,9 +120,15 @@ export async function pack(
   fallback?: Deployment,
   at = Date.now(),
   active = () => true,
+  expectedStoreKeys?: string,
 ) {
   check(p.side === "source" && p.expires > at, "INVALID_SOURCE");
-  const inv = inspect(dir.original, at, fallback);
+  check(!p.rehearsalOnly || kind === "rehearsal", "REHEARSAL_ONLY", 403);
+  const inv = inspect(dir.original, at, fallback, false, p);
+  const storeKeys = await storedKeyProof(p, inv.store);
+  if (expectedStoreKeys !== undefined || inv.summary.sourceOnlyOperators) {
+    check(expectedStoreKeys === storeKeys, "PREFLIGHT_CHANGED", 409);
+  }
   const root = jobRoot(dir, p.id);
   directory(root);
   check(diskSpace(root) >= inv.summary.bytes * 1.5, "SPACE_INSUFFICIENT");
@@ -143,8 +149,8 @@ export async function pack(
     auditHead: inv.proof.head,
     session,
     keys,
-    storeKeys: await storedKeyProof(p, inv.store),
-    original: sha(JSON.stringify(inv.original)),
+    storeKeys,
+    original: inv.originalDigest,
   };
   for (const [name, expected] of [...inv.files.entries()].sort(([a], [b]) => a.localeCompare(b))) {
     const value = name === contractFile ? inv.settings : name === "store.json" ? JSON.stringify(inv.store) : undefined;
@@ -171,10 +177,17 @@ export async function pack(
 }
 
 export async function manifest(p: Pair, digest: string, encrypted: string, kind: Kind) {
+  check(!p.rehearsalOnly || kind === "rehearsal", "REHEARSAL_ONLY", 403);
   check(hashPattern.test(digest), "INVALID_DIGEST");
   const data = await unseal(p, "manifest/" + digest, encrypted, manifestSize);
   check(sha(data) === digest, "MANIFEST_MISMATCH");
   const m = JSON.parse(data.toString("utf8")) as Bundle;
+  const operators = m.summary?.sourceOnlyOperators;
+  check(
+    operators === undefined ||
+      (p.rehearsalOnly && kind === "rehearsal" && Number.isSafeInteger(operators) && operators > 0),
+    "OPERATOR_REFERENCE_INVALID",
+  );
   check(
     m.schema === schema &&
       m.project === project &&
@@ -295,7 +308,7 @@ export async function restore(
       }
       check(size === entry.size && hash.digest("hex") === entry.hash, "FILE_MISMATCH");
     }
-    const inventory = inspect(temp, m.at, undefined, true);
+    const inventory = inspect(temp, m.at, undefined, true, p);
     check(m.storeKeys === (await storedKeyProof(p, inventory.store)), "KEY_MISMATCH");
     check(
       inventory.proof.head === m.auditHead &&

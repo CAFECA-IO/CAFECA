@@ -34,7 +34,8 @@ export const reload = () => {
 };
 
 async function preflight(p: Pair, dir: Paths, final = false) {
-  const inv = inspect(dir.original, Date.now(), deploymentSnapshot());
+  check(!p.rehearsalOnly || !final, "REHEARSAL_ONLY", 403);
+  const inv = inspect(dir.original, Date.now(), deploymentSnapshot(), false, p);
   checkReferences(inv.store, inv.deployment);
   directory(dir.control);
   check(diskSpace(dir.control) >= inv.summary.bytes * 1.5, "SPACE_INSUFFICIENT");
@@ -53,6 +54,7 @@ async function preflight(p: Pair, dir: Paths, final = false) {
     ),
   );
   check(probe.binding === pairTag(p) && probe.keys === local.keys && probe.session !== local.session, "KEY_MISMATCH");
+  check(!inv.summary.sourceOnlyOperators || probe.operatorReferences === true, "OPERATOR_TARGET_UPDATE");
   const target = probe.check as TargetCheck;
   check(
     target &&
@@ -68,7 +70,7 @@ async function preflight(p: Pair, dir: Paths, final = false) {
   const binding = sha(
     JSON.stringify([version, local.keys, storeKeys, local.session, probe.binding, probe.session, probe.codes]),
   );
-  return { binding, target };
+  return { binding, target, storeKeys };
 }
 
 function failure(p: Pair, current: Control, e: unknown, dir: Paths) {
@@ -107,6 +109,7 @@ async function runExport(p: Pair, state: Control, dir: Paths, kind: Kind) {
       deploymentSnapshot(),
       Date.now(),
       () => current(p, dir).revision === state.revision,
+      state.preflightStoreKeys,
     );
     active = commit(
       p,
@@ -157,6 +160,7 @@ export async function sourceAction(p: Pair, c: Change, schedule: Schedule, reaso
       } else if (op === "preflight") {
         s.phase = "PREFLIGHT";
         s.preflight = verified!.binding;
+        s.preflightStoreKeys = verified!.storeKeys;
         delete s.rehearsal;
         delete s.report;
         delete s.preparedAt;
@@ -324,6 +328,7 @@ export async function peerAction(p: Pair, req: Envelope, schedule: Schedule, dir
         ...(await keyProof(p, material)),
         codes: checked.codes,
         binding: pairTag(p),
+        operatorReferences: p.rehearsalOnly,
         check: evidence,
       });
     }

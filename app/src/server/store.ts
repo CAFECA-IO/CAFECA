@@ -9,12 +9,15 @@ export type AgentRecord = {
   owner: string;
   name: string;
   salt: string;
-  operatorKey: string; // Info: (20260927 - Luphia) 測試網：伺服器保管（代表 TEE），正式版放在 TDX enclave
   operator: string;
   channel?: string;
   createdAt: number;
   log: { ts: number; text: string; tx?: string }[];
-};
+} & (
+  // Info: (20261221 - Luphia) 舊版付款私鑰留在原站。隔離演練只保留原站與公開地址的參照，不能用於簽署或正式移交。
+  | { operatorKey: string; operatorKeyRef?: never }
+  | { operatorKey?: never; operatorKeyRef: string }
+);
 
 export type VisaAuth = {
   id: string;
