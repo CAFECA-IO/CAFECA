@@ -55,6 +55,7 @@ flowchart LR
 - 只公開 `app:10002`。保留 `borg-data` 和 `borg-bootstrap` 供 staging 使用及保全原 production 快照。production 使用 `borg-history:/history` 以及 `borg-history-init:/history-init:ro`，app 從 `/app/borg-history-init` 寫入公開創世、起點和預取標記。每個環境的卷與節點金鑰分離。驗證沙箱不參與 P2P。
 - [公開創世檔](../app/scripts/borg/genesis.json) 來自[測試網](https://borg-rpc.caloud.tw/.well-known/borgchain-genesis.json)，檔案 SHA-256 為 `4db4c62f351798f2dc8cfc95f4e617bf2cee8838e941cb0dbc36efa18af1837f`。執行時另比對第 0 塊雜湊 `0x57cf525af680a42954a35840de02baafba1521e5a4136a17f1f857108d22bc6c`。遇到鏈重置，先核對新鏈和部署資料，切勿跳過檢查。
 - production 固定由創世開始，沿用已有的 `borg-history`。新空卷透過自己的 P2P 節點預取各週期與尾段，再由節點逐塊執行。`--archive` 不保證永久保存每一高度的歷史狀態。使用 `cd app && npm run migration:history` 核對第 235 塊以來的日誌、收據與近期共同高度的合約。
+- 每次 Caloud 發布會將 `CALOUD_DEPLOYED_AT` 帶入跟隨節點的 `CAFECA_PEER_DEPLOYMENT`。即使節點映像與程式版本相同，也會等 app 健康後用原卷重新撥號。c054 在中繼容器更換後可能持續停留在零連線。若中繼意外重啟後未恢復，請保留所有卷，在 Caloud 重新部署同一版本並核對兩次確認高度。管理後台套用合約時只重啟 Next.js 子程序，中繼不受影響。
 - staging 新卷由[啟動程式](../app/scripts/borg-bootstrap.mjs)向指定瀏覽器核對創世與已確認週期末的快照。也可在首次啟動前指定已獨立核對的 `BORG_CHECKPOINT=高度:0x區塊雜湊`，高度須為 14,400 的正整數倍。既有節點重啟仍使用本地資料。
 - 自動模式首次啟動或舊卷首次升級時，[預取程式](../app/scripts/borg-prefetch.mjs) 從區塊瀏覽器取得週期索引與分段起點，再透過內網 `borg-node:8556` 讓自己的節點以 P2P 批次取得資料並核對 CID，減少逐塊等待的時間。最多同時兩批，每批最多 64 筆。指定 `BORG_BOOTNODE` 時略過預取。staging 人工指定 `BORG_CHECKPOINT` 時也略過。
 - 預取結束（含失敗）會寫入 `prefetched`。每個同步起點僅執行一次，production 最多等候 80 分鐘，staging 最多等候 12 分鐘，接著關閉暫用服務，以原生同步驗證快照及後續區塊。正常模式只在內網提供 RPC 8555 和監控 9017，關閉 `--rpc-storage`。切勿以標記或容器啟動判斷同步完成，請依下方步驟驗收。

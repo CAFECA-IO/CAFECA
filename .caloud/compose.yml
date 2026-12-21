@@ -31,8 +31,11 @@ services:
     depends_on:
       app:
         condition: service_healthy
+        restart: true
     environment:
       CALOUD_ENV: ${CALOUD_ENV:-production}
+      # Info: (20261221 - Luphia) app 更新會關閉 P2P 中繼。讓 c054 每次發布都從原卷重新撥號，包含同一 commit 重新部署。
+      CAFECA_PEER_DEPLOYMENT: ${CALOUD_DEPLOYED_AT:-}
       BORG_BOOTNODE: ${BORG_BOOTNODE:-}
       TOKIO_WORKER_THREADS: "2"
     volumes:
