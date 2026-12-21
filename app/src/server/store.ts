@@ -1,6 +1,7 @@
 import "server-only";
 import { promises as fs } from "fs";
 import path from "path";
+import { dataRoot, requireWritable } from "./migration/control";
 
 /** Info: (20260927 - Luphia) 原型用的 JSON 檔案儲存（data/store.json）。正式環境換成資料庫。 */
 
@@ -651,20 +652,20 @@ export type KycCase = {
 
 export type CardOrder = { owner: string; txHash: string; amount: string; paidAt: number; used: boolean; replaces?: string; issuedFor?: string };
 
-const FILE = path.join(process.cwd(), "data", "store.json");
+const storeFile = () => path.join(dataRoot(), "store.json");
 const EMPTY: Store = { handles: {}, profiles: {}, agents: {}, visa: [], visaChannels: {}, kyc: {}, kycChallenges: {}, cardOrders: {}, pairings: {}, tickets: {} };
 
 let lock: Promise<unknown> = Promise.resolve();
 
 async function load(): Promise<Store> {
   try {
-    const raw = JSON.parse(await fs.readFile(FILE, "utf8"));
+    const raw = JSON.parse(await fs.readFile(storeFile(), "utf8"));
     if (!raw || typeof raw !== "object" || Array.isArray(raw) ||
         ("staff" in raw && (!raw.staff || typeof raw.staff !== "object" || Array.isArray(raw.staff)))) throw new Error();
     return { ...structuredClone(EMPTY), ...raw };
   } catch (e) {
     // Info: (20261220 - Luphia) 只有首次啟動沒有檔案時才使用空資料。讀取失敗不得重開管理員註冊或覆寫資料。
-    if ((e as NodeJS.ErrnoException).code === "ENOENT") return structuredClone(EMPTY);
+    if ((e as NodeJS.ErrnoException).code === "ENOENT" && !process.env.CAFECA_MIGRATION_MOUNT) return structuredClone(EMPTY);
     throw new Error("無法讀取網站資料，請檢查資料卷或還原備份");
   }
 }
@@ -676,8 +677,11 @@ export async function read(): Promise<Store> {
 
 export function update<T>(fn: (s: Store) => T | Promise<T>): Promise<T> {
   const run = async () => {
+    requireWritable();
+    const FILE = storeFile();
     const s = await load();
     const out = await fn(s);
+    requireWritable();
     await fs.mkdir(path.dirname(FILE), { recursive: true });
     await fs.writeFile(FILE + ".tmp", JSON.stringify(s, null, 2));
     await fs.rename(FILE + ".tmp", FILE);

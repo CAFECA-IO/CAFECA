@@ -8,10 +8,11 @@ import { writeAudit } from "./audit";
 import { checkContracts, type ContractReader } from "./contract-checks";
 import { env } from "./env";
 import { HttpError } from "./session";
+import { dataRoot, requireWritable } from "./migration/control";
 
 type Version = { revision: number; deployment: Deployment; who: string; at: number; reason: string };
 type RecordFile = { current: Version; previous: Version[] };
-const file = () => path.join(/*turbopackIgnore: true*/ process.cwd(), "data", `contracts-${NETWORK.key}.json`);
+const file = () => path.join(dataRoot(), `contracts-${NETWORK.key}.json`);
 const revision = () => Number(process.env.CAFECA_ACTIVE_REVISION ?? 0);
 const automatic = () => process.env.CAFECA_SUPERVISED === "1" && !!process.send && process.connected;
 const digest = (data: unknown) => createHash("sha256").update(JSON.stringify(data)).digest("hex");
@@ -95,6 +96,7 @@ export type ContractPreview = Awaited<ReturnType<typeof previewContracts>>;
 let saving = false;
 
 export async function applyContracts(who: string, body: RequestBody, reader?: ContractReader) {
+  requireWritable();
   const reason = typeof body.reason === "string" ? body.reason.trim() : "";
   if (!reason || reason.length > 200 || /(?:0x)?[a-f\d]{64}/i.test(reason)) throw new HttpError(400, "請填寫 1 至 200 字的變更原因，避免含有金鑰或雜湊");
   const { token, expires } = body;
@@ -111,7 +113,8 @@ export async function applyContracts(who: string, body: RequestBody, reader?: Co
   // Info: (20261220 - Luphia) Caloud 單實例。RPC 在鎖外，寫入前再核對磁碟版本，避免兩個分頁互相覆蓋。
   if (saving) throw new HttpError(409, "另一筆變更正在儲存，請重新整理");
   saving = true;
-  const temp = file() + "." + randomUUID();
+    requireWritable();
+    const temp = file() + "." + randomUUID();
   try {
     const saved = await readVersions();
     ensureCurrent(body.revision, saved);

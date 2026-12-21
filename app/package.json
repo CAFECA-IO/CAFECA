@@ -12,6 +12,8 @@
     "demo:signin": "tsx examples/signin-demo/server.ts",
     "lint": "eslint",
     "admin:setup": "tsx --conditions react-server scripts/admin-setup.mts",
+    "migration:history": "tsx --conditions react-server scripts/migration-history.mts",
+    "migration": "tsx --conditions react-server scripts/migration.mts",
     "deploy": "tsx scripts/deploy.ts",
     "deploy:server": "bash scripts/deploy-server.sh",
     "typecheck": "tsc --noEmit",

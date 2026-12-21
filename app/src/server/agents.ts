@@ -76,7 +76,7 @@ function eqHash(a: string, b: string) {
 
 /** Info: (20261209 - Luphia) 用戶在某個 Agent 的專屬代號：HMAC(金鑰, agentId ‖ 帳戶)，不同 Agent 無法比對是否為同一人 */
 function subOf(agentId: string, account: string) {
-  const key = process.env.AGENT_PAIRWISE_KEY || `${env.sessionSecret()}:agent-pairwise`;
+  const key = process.env.AGENT_PAIRWISE_KEY || `${env.recordSecret()}:agent-pairwise`;
   return "u_" + b64url(createHmac("sha256", key).update(`${agentId}|${lower(account)}`).digest()).slice(0, 22);
 }
 

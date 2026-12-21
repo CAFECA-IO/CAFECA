@@ -24,7 +24,7 @@ import { read, update, type BorgKeyRef, type BorgSettings } from "../store";
 
 export type BorgKey = "secret" | "issuer" | "relayer";
 
-const sealKey = () => createHash("sha256").update(`${env.sessionSecret()}:borg-key-seal`).digest();
+const sealKey = () => createHash("sha256").update(`${env.recordSecret()}:borg-key-seal`).digest();
 function seal(plain: string) {
   const iv = randomBytes(12);
   const c = createCipheriv("aes-256-gcm", sealKey(), iv);

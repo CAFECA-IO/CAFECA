@@ -2,6 +2,7 @@ import "server-only";
 import { createHash } from "crypto";
 import { promises as fs } from "fs";
 import path from "path";
+import { dataRoot, requireWritable } from "./migration/control";
 
 /**
  * Info: (20260929 - Luphia)
@@ -14,9 +15,9 @@ import path from "path";
  * 正式環境建議把每日最後一筆的 hash 寫上鏈或交給第三方時戳，才能證明整份紀錄沒有被整批重寫。
  */
 
-const FILE = () => path.join(/*turbopackIgnore: true*/ process.cwd(), "data", "audit", "audit.jsonl");
+const FILE = () => path.join(dataRoot(), "audit", "audit.jsonl");
 /** Info: (20260929 - Luphia) 舊版（P0-b）的未串接紀錄，保留供查閱 */
-export const LEGACY_FILE = () => path.join(/*turbopackIgnore: true*/ process.cwd(), "data", "kyc", "review-log.jsonl");
+export const LEGACY_FILE = () => path.join(dataRoot(), "kyc", "review-log.jsonl");
 
 export type AuditEntry = { seq: number; at: string; who: string; action: string; prev: string; hash: string; [k: string]: unknown };
 
@@ -72,6 +73,7 @@ export function writeAudit(e: { who: string; action: string; [k: string]: unknow
     const entry = { ...base, hash: hashOf(base) } as AuditEntry;
     await fs.mkdir(path.dirname(FILE()), { recursive: true });
     const line = JSON.stringify(entry) + "\n";
+    requireWritable();
     await fs.appendFile(FILE(), line);
     tail = { seq: entry.seq, hash: entry.hash, size: t.size + Buffer.byteLength(line) };
     return entry;
@@ -85,7 +87,10 @@ export function writeAudit(e: { who: string; action: string; [k: string]: unknow
 export const readAuditEntries = () => readAll();
 
 export async function verifyAudit(): Promise<{ ok: boolean; count: number; head: string; brokenAt?: number; reason?: string }> {
-  const all = await readAll();
+  return verifyEntries(await readAll());
+}
+
+export function verifyEntries(all: AuditEntry[]) {
   let prev = GENESIS;
   for (let i = 0; i < all.length; i++) {
     const { hash, ...rest } = all[i];

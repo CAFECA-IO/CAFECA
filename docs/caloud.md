@@ -1,10 +1,12 @@
 # 在 Caloud 部署 CAFECA
 
+若要讓 production 承接既有 `cafeca.io`，請先看[環境遷移](production-migration.md)和[維運驗收表](production-migration-runbook.md)。目標需保留空白的業務資料卷，移交前不建立管理員、不套用合約。未在兩端配置限時配對時，移交控制入口預設關閉。
+
 ## 匯入與驗證
 
 1. 在 [Caloud](https://caloud.tw/guide#import) 選「匯入專案」，指定 `CAFECA-IO/CAFECA` 和含有本設定的分支。**根目錄留空**。平台會從 [`.caloud/compose.yml`](../.caloud/compose.yml) 讀取設定，以 `app/` 為 Docker 建置目錄。
 2. 確認對外服務為 **`app`、TCP `10002`**，由 Edge 提供 HTTPS。`cron` 和 `borg-node` 僅在內網執行。選「先停後啟」，每個環境只跑一份錢包服務，避免兩個程序同時改寫 JSON 檔。
-3. 確認具名卷 `app-data` 掛在 `/app/data`。合約版本、身分、KYC、稽核、事件索引及待上鏈資料都在這裡。「節點離線時」選「不自動搬移」，避免在其他節點用空白資料卷啟動。分析器可能另提示 `deployments/` 和 `models/`，前者由本機部署工具寫入，後者隨映像建置，不需另外掛卷。
+3. 保留 `app-data:/app/data`、`app-data-2:/app/deployments`、`app-data-3:/app/models`。首次匯入時保留組態中的卷名。現有環境以原掛載為準，避免重建或遮蔽資料。移交另用 `migration-control:/app/migration-control` 與 `app-data-next:/app/data-next`。啟用後，目標持續以控制卷選擇候選卷內的正式目錄。不要卸載任一卷。節點離線時選「不自動搬移」，避免在其他節點以空卷啟動。
 4. 按「驗證」。[驗證設定](../.caloud/verify.yml) 在 Node.js 24.22.1 下以 npm 鎖檔安裝依賴，產生 Next.js 路由型別，執行型別檢查、測試與 ESLint，再檢查首頁、開戶、後台、條款、登入探索文件、OAuth 和 SDK。PR 驗證不需要正式私鑰。`CALOUD_ENV=verify` 時暫停節點同步、背景工作與排程。
 5. 在「發布 → 全部紀錄與回滾」選擇通過驗證的 commit，按「部署到 staging」。以 staging 網址核對下列設定及驗收項目。若開啟版本標頭，確認 HTTPS 回應的 `X-Caloud-Commit` 等於該 commit 的前七碼。Compose 變更後要重新確認解析結果，變數變更後要重新部署。
 
@@ -50,20 +52,21 @@ flowchart LR
 
 ### 啟動與信任範圍
 
-- 對外只綁定 `app:10002`。保留 `app-data`、`borg-data` 和 `borg-bootstrap`。第三個卷只放公開創世檔、同步起點與預取結束標記，節點唯讀掛載。不要把帳戶私鑰放進節點容器。驗證沙箱不參與 P2P。
+- 只公開 `app:10002`。保留 `borg-data` 和 `borg-bootstrap` 供 staging 使用及保全原 production 快照。production 使用 `borg-history:/history` 以及 `borg-history-init:/history-init:ro`，app 從 `/app/borg-history-init` 寫入公開創世、起點和預取標記。每個環境的卷與節點金鑰分離。驗證沙箱不參與 P2P。
 - [公開創世檔](../app/scripts/borg/genesis.json) 來自[測試網](https://borg-rpc.caloud.tw/.well-known/borgchain-genesis.json)，檔案 SHA-256 為 `4db4c62f351798f2dc8cfc95f4e617bf2cee8838e941cb0dbc36efa18af1837f`。執行時另比對第 0 塊雜湊 `0x57cf525af680a42954a35840de02baafba1521e5a4136a17f1f857108d22bc6c`。遇到鏈重置，先核對新鏈和部署資料，切勿跳過檢查。
-- 新卷首次啟動時，[啟動程式](../app/scripts/borg-bootstrap.mjs) 向指定的 HTTPS 區塊瀏覽器核對鏈別、創世、週期和已確認區塊。第 86400、100800 塊使用預先核對的雜湊。後續週期信任瀏覽器提供的最新已確認週期末雜湊。可由部署者在首次啟動前填入獨立核對的 `BORG_CHECKPOINT=高度:0x區塊雜湊`，高度須為 14400 的正整數倍。c054 只保留最近兩份快照。節點經 P2P 取得快照並驗證狀態根，重啟沿用本機資料。
-- 自動模式首次啟動或舊卷首次升級時，[預取程式](../app/scripts/borg-prefetch.mjs) 從區塊瀏覽器取得週期索引與分段起點，再透過內網 `borg-node:8556` 讓自己的節點以 P2P 批次取得資料並核對 CID，減少逐塊等待的時間。最多同時兩批，每批最多 64 筆。人工指定 `BORG_CHECKPOINT` 或 `BORG_BOOTNODE` 時略過預取。
-- 預取結束（含失敗）會寫入 `prefetched`。每個同步起點僅執行一次，節點最多等候 12 分鐘，接著關閉暫用服務，以原生同步驗證快照及後續區塊。正常模式只在內網提供 RPC 8555 和監控 9017，關閉 `--rpc-storage`。切勿以標記或容器啟動判斷同步完成，請依下方步驟驗收。
+- production 固定由創世開始，沿用已有的 `borg-history`。新空卷透過自己的 P2P 節點預取各週期與尾段，再由節點逐塊執行。`--archive` 不保證永久保存每一高度的歷史狀態。使用 `cd app && npm run migration:history` 核對第 235 塊以來的日誌、收據與近期共同高度的合約。
+- staging 新卷由[啟動程式](../app/scripts/borg-bootstrap.mjs)向指定瀏覽器核對創世與已確認週期末的快照。也可在首次啟動前指定已獨立核對的 `BORG_CHECKPOINT=高度:0x區塊雜湊`，高度須為 14,400 的正整數倍。既有節點重啟仍使用本地資料。
+- 自動模式首次啟動或舊卷首次升級時，[預取程式](../app/scripts/borg-prefetch.mjs) 從區塊瀏覽器取得週期索引與分段起點，再透過內網 `borg-node:8556` 讓自己的節點以 P2P 批次取得資料並核對 CID，減少逐塊等待的時間。最多同時兩批，每批最多 64 筆。指定 `BORG_BOOTNODE` 時略過預取。staging 人工指定 `BORG_CHECKPOINT` 時也略過。
+- 預取結束（含失敗）會寫入 `prefetched`。每個同步起點僅執行一次，production 最多等候 80 分鐘，staging 最多等候 12 分鐘，接著關閉暫用服務，以原生同步驗證快照及後續區塊。正常模式只在內網提供 RPC 8555 和監控 9017，關閉 `--rpc-storage`。切勿以標記或容器啟動判斷同步完成，請依下方步驟驗收。
 - 使用快照時，事件自同步起點的下一塊起可查。匯入錢包合約前核對真實的 `startBlock`。需要更早事件時，先還原含相應歷史的 `borg-data` 和同步設定，或在獨立空卷以 `BORG_CHECKPOINT=genesis` 嘗試從頭同步並驗證完整性。不要提高部署起始高度來略過遺漏事件。
 - 預設[同步程式](../app/scripts/borg-peer.mjs) 只連到已核對 Peer ID 的測試網節點。每次撥號生成新隨機值，限定測試網用 HTTPS 回查指定環境的 `/api/rpc/peer`，只公開短效摘要，沒有握手時回 404。更換 Caloud 主機名稱前必須同步變更[入口允許的來源](../deploy/borg-testnet/peer.py)。新專案可用 `BORG_BOOTNODE` 指定可直連的完整 multiaddr，含 `/p2p/<PeerID>`，此時不啟動 HTTPS 同步入口。
 
 ### 驗收與故障處理
 
-1. 在 Caloud 確認 `borg-node` 已啟動。首次同步時，等到節點完成快照、追上最新區塊。每次重新部署均保留原卷。
+1. 在 Caloud 確認 `borg-node` 已啟動。首次同步時，等到 production 從創世完成重播或 staging 完成快照，再等節點追上最新區塊。每次重新部署均保留原卷。
 2. 在「設定 → 合約地址」查看高度、最終確認、連線及可查事件範圍。讀取 `GET /api/rpc/health`，須同時看到 `source=project`、`status=ready`、`chainId=28222`、`peers>0`。相隔兩個出塊時間再讀，高度應前進。以 `eth_getBlockByNumber` 對照[區塊瀏覽器](https://borg-explorer.caloud.tw) **同一高度**的雜湊。
 3. 對 `/api/rpc` 呼叫 `eth_getCode` 查詢協定地址 `0x000000000000000000000000000000000000b046`。瀏覽器只可讀，含寫入方法的整批請求會被拒絕。CAFECA 的錢包、存證、地址驗證及 Borg 代送使用內網 RPC。使用者自行執行的外部 `droned` 登記指令需要可送出已簽交易的鏈端點，沿用網路公布的 RPC。
-4. 斷線、創世不符、超過 60 秒沒有新區塊或未完成最終確認時，鏈上操作暫停，RPC 回 503。登入和後台仍可用。先查 `app` 的同步連線、`borg-node` 的快照與網路狀態，再檢查 Caloud 網域和資料卷。回滾時選用對應版本的映像與 Compose，保留三個卷。切回採用外部 RPC 的舊版前須確認該端點受信任。
+4. 斷線、創世不符、超過 60 秒沒有新區塊或未完成最終確認時，鏈上操作暫停，RPC 回 503。登入和後台仍可用。先查 `app` 的同步連線、`borg-node` 的快照與網路狀態，再檢查 Caloud 網域和資料卷。回滾時選用對應版本的映像與 Compose，保留所有資料卷。移交後不可直接改回舊資料目錄或舊版映像。切回採用外部 RPC 的舊版前須確認該端點受信任。
 
 ## 合約與環境設定
 
@@ -97,7 +100,7 @@ flowchart LR
 5. 等待畫面顯示新版已生效。Caloud 使用 [容器啟動程式](../app/scripts/serve.mjs) 依序停止舊程序及啟動新程序，期間可能短暫中斷連線。直接執行 `next dev`、`next start` 或 `node server.js` 時須自行重啟。若畫面仍顯示等待，先重新整理核對版本，再檢查服務日誌與資料卷。開啟中的錢包需重新載入，第三方 SDK 也可能保留快取。
 6. 核對 `/.well-known/cafeca-configuration` 和錢包首頁。只有整條鏈重置或重建合約時，才依[鏈重置復原](chain-reset.md)檢查 `/admin/chain`。套用地址本身不會發送交易。正常背景工作會於啟動後恢復，可能繼續處理待上鏈項目。
 
-**來源與復原**　每個環境使用獨立資料卷。啟動時優先載入 `/app/data/contracts-<network>.json`，未建立時才讀 `CAFECA_DEPLOYMENT` 或本機部署檔。檔案損壞會中止啟動，此時請由同環境的備份還原。切勿刪除資料卷來切換版本。操作可從稽核紀錄 `contracts.approve` 追查。若需回復，從最近 10 個歷史版本中載入草稿，再次驗證並套用為新版本。此操作只切換地址，不會撤銷交易或還原資料庫。鏈重置後不能直接套用舊創世區塊的部署檔。
+**來源與復原**　每個環境使用獨立資料卷。啟動時優先載入目前資料目錄下的 `contracts-<network>.json`，未建立時才讀 `CAFECA_DEPLOYMENT` 或本機部署檔。檔案損壞會中止啟動，此時請由同環境的備份還原。切勿刪除資料卷來切換版本。操作可從稽核紀錄 `contracts.approve` 追查。若需回復，從最近 10 個歷史版本中載入草稿，再次驗證並套用為新版本。此操作只切換地址，不會撤銷交易或還原資料庫。鏈重置後不能直接套用舊創世區塊的部署檔。
 
 **獨立合約**　只部署通用存證、多簽或共同帳戶時可匯入 `deployed: false` 的獨立部署檔，此時探索文件仍回傳 `contracts: null`。錢包啟用後，請編輯目前設定或匯入包含全部錢包欄位的部署檔。ERC-7739 停止開戶請只移除 `factory3`，保留已升級身分需要的驗證合約。
 

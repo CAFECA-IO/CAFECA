@@ -1,4 +1,5 @@
 import "server-only";
+import { frozen } from "./migration/control";
 import { encodeFunctionData, getAddress, type Address, type Hex } from "viem";
 
 import { recoveryValidatorAbi } from "@/lib/contracts/abis";
@@ -72,11 +73,12 @@ async function boot() {
 }
 
 async function drain() {
+  if (frozen()) return;
   await boot();
   if (q.running) return;
   q.running = true;
   try {
-    while (q.items.length) {
+    while (q.items.length && !frozen()) {
       const { account, id } = q.items.shift()!;
       const c = await findCase(account, id);
       if (!c || (c.status !== "pending" && c.status !== "processing")) continue;

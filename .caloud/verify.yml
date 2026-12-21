@@ -10,6 +10,8 @@ smoke:
   - /start
   - /admin
   - /admin/contracts
+  - /admin/migration
+  - /admin/migration/check
   - /terms
   - /.well-known/cafeca-configuration
   - /.well-known/oauth-authorization-server

@@ -100,7 +100,8 @@ export async function loadTail(first, last, blockAt, get, report = console.info)
 
 // Info: (20261221 - Luphia) 8556 僅在首次預取時由節點開啟。只讀取節點資料，無需金鑰，絕不代替正常的 8555。
 export async function prefetch(cp, request = fetch, report = console.info) {
-  const timeout = AbortSignal.timeout(660_000);
+  const archive = cp === "genesis";
+  const timeout = AbortSignal.timeout(archive ? 4_680_000 : 660_000);
   const bounded = (url, init) => request(url, { ...init, signal: AbortSignal.any([timeout, init.signal]) });
   const rpc = async (method, params = []) => {
     const res = await bounded("http://borg-node:8556", {
@@ -113,7 +114,7 @@ export async function prefetch(cp, request = fetch, report = console.info) {
     if (data.error || data.id !== 1) throw new Error("節點未能取得預取資料");
     return data.result;
   };
-  const get = async (ids) => {
+  const getOnce = async (ids) => {
     if (!ids.length || ids.length > batch) invalid();
     const result = await rpc("borgchain_getBlocks", [ids]);
     if (!Array.isArray(result) || result.length !== ids.length) invalid();
@@ -121,6 +122,15 @@ export async function prefetch(cp, request = fetch, report = console.info) {
       if (typeof item !== "string" || item.length > 2 * 1024 * 1024 + 2 || !/^0x[0-9a-f]+$/i.test(item) || item.length % 2) invalid();
       return Buffer.from(item.slice(2), "hex");
     });
+  };
+  const get = async (ids) => {
+    for (let attempt = 0; ; attempt++) {
+      try { return await getOnce(ids); }
+      catch (error) {
+        if (!archive || attempt >= 5 || timeout.aborted) throw error;
+        await delay(2000, undefined, { signal: timeout });
+      }
+    }
   };
   const until = Date.now() + 150_000;
   while (!(Number(await rpc("net_peerCount").catch(() => 0)) > 0)) {
@@ -132,18 +142,26 @@ export async function prefetch(cp, request = fetch, report = console.info) {
   ]);
   const head = Number(height);
   const [number, hash] = cp.split(":");
-  const base = Number(number);
+  const base = archive ? 0 : Number(number);
   if (Number(chainId) !== 28222 || zero?.hash !== genesis || !/^0x[0-9a-f]+$/i.test(height) || !Number.isSafeInteger(head) ||
-      !Number.isSafeInteger(base) || base < epoch || base % epoch || base > status.finalized) invalid();
+      !Number.isSafeInteger(base) || (!archive && base < epoch) || base % epoch || base > status.finalized) invalid();
   const last = Math.floor(status.finalized / epoch) * epoch;
   if (head && status.finalized - head < 128) return;
-  if (head === 0) {
+  if (archive) {
+    // Info: (20261221 - Luphia) 先拉近鏈頭的封裝，讓原生同步沿父鏈往回走時能直接命中快取。仍由節點從創世逐塊執行。
+    for (let end = last; end > head; end -= epoch) {
+      const [info, block] = await Promise.all([metadata("epoch/" + (end / epoch - 1), bounded), metadata("block/" + end, bounded)]);
+      if (info.last !== end || block.number !== end || block.final !== true) invalid();
+      report("[BORG] 預取完整歷史週期", info.epoch);
+      await loadEpoch(info, block.hash, get, report);
+    }
+  } else if (head === 0) {
     const info = await metadata("epoch/" + (base / epoch - 1), bounded);
     if (info.last !== base) invalid();
     await loadEpoch(info, hash, get, report);
   }
   // Info: (20261221 - Luphia) 舊卷首次升級時可能已跨一個週期。預取最多再一個完整週期，其餘仍由原生同步處理。
-  if (last > Math.max(head, base)) {
+  if (!archive && last > Math.max(head, base)) {
     const [info, block] = await Promise.all([metadata("epoch/" + (last / epoch - 1), bounded), metadata("block/" + last, bounded)]);
     if (info.last !== last || block.number !== last || block.final !== true) invalid();
     await loadEpoch(info, block.hash, get, report);
@@ -152,13 +170,15 @@ export async function prefetch(cp, request = fetch, report = console.info) {
   if (first <= status.finalized) await loadTail(first, status.finalized, (n) => metadata("block/" + n, bounded), get, report);
 }
 
-export async function bootstrapNode(env, dir = "/app/borg-bootstrap", warm = prefetch) {
-  const cp = await prepareBorg(env, dir);
-  if (!cp || cp === "genesis" || env.BORG_BOOTNODE) return;
+export async function bootstrapNode(env, dir, warm = prefetch) {
+  const archive = env.CALOUD_ENV === "production";
+  dir ??= archive ? "/app/borg-history-init" : "/app/borg-bootstrap";
+  const cp = await prepareBorg(archive ? { ...env, BORG_CHECKPOINT: "genesis" } : env, dir);
+  if (!cp || (!archive && cp === "genesis") || env.BORG_BOOTNODE) return;
   const done = join(dir, "prefetched");
   if (existsSync(done) && readFileSync(done, "utf8").trim() === cp) return;
   try {
-    if (!env.BORG_CHECKPOINT) await warm(cp);
+    if (archive || !env.BORG_CHECKPOINT) await warm(cp);
   } catch (err) {
     console.warn("[BORG] 預取未完成，交由節點原生同步", err.message);
   } finally {

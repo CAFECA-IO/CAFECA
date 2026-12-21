@@ -1,8 +1,9 @@
 import "server-only";
+import { dataRoot, frozen } from "./migration/control";
 import { promises as fs } from "fs";
 import path from "path";
 import { decodeEventLog, getAddress, parseAbi, type Address, type Hex, type Log } from "viem";
-import { DEPLOYMENT } from "@/lib/config";
+import { DEPLOYMENT, type Deployment } from "@/lib/config";
 import { publicClient } from "./chain";
 import { assertSameChain } from "./chain-guard";
 
@@ -25,7 +26,7 @@ import { assertSameChain } from "./chain-guard";
 const MAX_RANGE = 10_000n;
 const REORG_DEPTH = 5n;
 const MIN_INTERVAL_MS = 2_000;
-const DIR = () => path.join(/*turbopackIgnore: true*/ process.cwd(), "data", "index");
+const DIR = () => path.join(dataRoot(), "index");
 
 const ABI = parseAbi([
   "event KeyAdded(address indexed account, bytes32 indexed keyId, uint8 keyClass)",
@@ -43,8 +44,7 @@ const ABI = parseAbi([
 ]);
 
 /** Info: (20261214 - Luphia) 每個合約只接受它自己的事件 */
-function sources(): Record<string, string[]> {
-  const d = DEPLOYMENT;
+export function sources(d: Deployment = DEPLOYMENT): Record<string, string[]> {
   const m: Record<string, string[]> = {
     [d.keyring]: ["KeyAdded", "KeyRemoved", "KeysWiped", "LimitsSetByAdmin"],
     [d.recovery]: ["RecoveryExecuted"],
@@ -83,7 +83,7 @@ let lastSync = 0;
 let lastError: string | null = null;
 let timer: ReturnType<typeof setInterval> | null = null;
 
-const fingerprint = () => JSON.stringify(sources()) + ":" + DEPLOYMENT.startBlock + ":" + DEPLOYMENT.chainId + ":" + (DEPLOYMENT.genesisHash ?? "").toLowerCase();
+export const fingerprint = (d: Deployment = DEPLOYMENT) => JSON.stringify(sources(d)) + ":" + d.startBlock + ":" + d.chainId + ":" + (d.genesisHash ?? "").toLowerCase();
 const key = (tx: string, li: number) => `${tx}:${li}`;
 
 async function load() {
@@ -133,6 +133,10 @@ function plain(v: unknown): string | number | boolean {
 async function fetchRange(lo: bigint, hi: bigint) {
   const src = sources();
   const logs = (await publicClient.getLogs({ address: Object.keys(src) as Address[], fromBlock: lo, toBlock: hi })) as Log[];
+  return decodeEvents(src, logs);
+}
+
+export function decodeEvents(src: Record<string, string[]>, logs: Log[]) {
   const out: Omit<IndexedEvent, "t">[] = [];
   for (const l of logs) {
     const allow = src[l.address.toLowerCase()];
@@ -203,6 +207,7 @@ async function runSync(): Promise<number> {
  * 第一次呼叫時也會啟動背景同步（每 5 秒），讓 API 大多直接讀到最新資料。
  */
 export async function syncIndex(opts: { force?: boolean } = {}): Promise<number> {
+  if (frozen()) return 0;
   if (!timer && process.env.NODE_ENV !== "test") {
     timer = setInterval(() => syncIndex().catch(() => undefined), 5_000);
     timer.unref?.();

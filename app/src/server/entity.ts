@@ -1,4 +1,5 @@
 import "server-only";
+import { dataRoot } from "./migration/control";
 import { randomBytes } from "crypto";
 import { promises as fs } from "fs";
 import path from "path";
@@ -302,7 +303,7 @@ export async function applyEntity(me: Address, entity: Address, ubn: string, let
 }
 
 export function entityDir(entity: string, id: string) {
-  return path.join(/*turbopackIgnore: true*/ process.cwd(), "data", "entity", entity.toLowerCase(), id);
+  return path.join(dataRoot(), "entity", entity.toLowerCase(), id);
 }
 
 /** Info: (20260929 - Luphia) 核准後簽發法人證明（自動通過與人工核准共用） */

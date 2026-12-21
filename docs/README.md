@@ -1,5 +1,10 @@
 # CAFECA 文件
 
+## 部署與遷移
+
+- [Caloud 部署與驗證](caloud.md)
+- [cafeca.io 移交至 production](production-migration.md)與[維運指令、演練、驗收及復原表](production-migration-runbook.md)
+
 ## v2 服務重新設計（草案）
 
 | 文件 | 內容 |

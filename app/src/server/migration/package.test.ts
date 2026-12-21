@@ -1,0 +1,204 @@
+import { before, test } from "node:test";
+import assert from "node:assert/strict";
+import { existsSync, mkdirSync, readdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { addr } from "@/test/sandbox";
+import { dataset, deployment, folder, pair } from "@/test/migration";
+import { chunkSize, jobRoot, paths, sha } from "./model";
+import { candidate } from "./control";
+import { headerHashOf, ZERO32 } from "../anchor/header";
+
+let files: typeof import("./inventory");
+let pkg: typeof import("./package");
+let transport: typeof import("./transport");
+let audit: string;
+before(async () => {
+  files = await import("./inventory");
+  pkg = await import("./package");
+  transport = await import("./transport");
+  const { writeAudit } = await import("../audit");
+  await writeAudit({ who: "synthetic", action: "staff.bootstrap" });
+  audit = readFileSync(join(paths().original, files.auditFile), "utf8");
+});
+
+function fixture() {
+  const src = folder();
+  const dst = folder();
+  const { source, target } = pair();
+  const account = addr(70);
+  const id = "a123456789abcdef";
+  const dir = join(src.original, "kyc", account, id);
+  const media = Buffer.alloc(chunkSize + 57, 0x37);
+  const data = dataset();
+  const c = {
+    id,
+    files: { front: "front.jpg", back: "back.jpg", face: "face.mp4" },
+    hashes: { front: sha("front"), back: sha("back"), face: sha(media) },
+  };
+  data.kyc = { [account]: { cases: [c] } };
+  mkdirSync(dir, { recursive: true });
+  mkdirSync(join(src.original, "audit"));
+  writeFileSync(join(src.original, files.auditFile), audit);
+  writeFileSync(join(src.original, "store.json"), JSON.stringify(data));
+  writeFileSync(join(dir, "front.jpg"), "front");
+  writeFileSync(join(dir, "back.jpg"), "back");
+  writeFileSync(join(dir, "face.mp4"), media);
+  writeFileSync(join(dir, "case.json"), JSON.stringify(c));
+  const pull: import("./package").Pull = async (type, id) => pkg.readPart(src, source, type, id);
+  return { src, dst, source, target, pull, dir, media };
+}
+
+test("先演練再移交，續傳重用驗過的分段，來源與目標的舊卷均保持不變", async () => {
+  const { src, dst, source, target, pull, media } = fixture();
+  const { digest, bundle } = await pkg.pack(src, source, "rehearsal", 2, "same", "source-session", deployment);
+  assert.equal(bundle.summary.invalidated, 4);
+  assert.equal(bundle.summary.files, 7);
+  assert.equal(bundle.summary.audit, 1);
+  assert.equal(bundle.files.find((f) => f.name.endsWith("face.mp4"))?.chunks.length, 2);
+  assert.ok(!(await pull("manifest", digest)).includes("store.json"));
+  let chunks = 0;
+  const fetched = new Set<string>();
+  await assert.rejects(
+    pkg.restore(
+      dst,
+      target,
+      "rehearsal",
+      digest,
+      async (type, id) => {
+        if (type === "chunk") {
+          if (++chunks === 4) throw new Error("interrupted");
+          fetched.add(id);
+        }
+        return pull(type, id);
+      },
+      "same",
+      "new-session",
+    ),
+    /interrupted/,
+  );
+  assert.deepEqual(readdirSync(join(dst.candidate, target.id)), []);
+  const copy = await pkg.restore(
+    dst,
+    target,
+    "rehearsal",
+    digest,
+    async (type, id) => {
+      assert.ok(!fetched.has(id));
+      return pull(type, id);
+    },
+    "same",
+    "new-session",
+  );
+  assert.equal(copy.store.staff?.abc.active, true);
+  assert.equal(copy.store.emailCodes?.sample.exp, 0);
+  assert.deepEqual(copy.store.kycChallenges, {});
+  assert.deepEqual(copy.store.staffInvites, {});
+  assert.equal(copy.store.borgPairs?.a.status, "expired");
+  assert.equal(copy.store.borgPairs?.a.codeHash, undefined);
+  const face = bundle.files.find((f) => f.name.endsWith("face.mp4"))!;
+  assert.deepEqual(readFileSync(join(copy.dir, face.name)), media);
+  assert.ok(readFileSync(join(src.original, "store.json"), "utf8").includes("discard"));
+  const final = await pkg.pack(src, source, "final", 7, "same", "source-session", deployment);
+  await pkg.restore(
+    dst,
+    target,
+    "final",
+    final.digest,
+    async (type, id) => {
+      assert.ok(!face.chunks.includes(id));
+      return pull(type, id);
+    },
+    "same",
+    "new-session",
+  );
+  assert.equal(readFileSync(join(candidate(dst, target, "final"), ".snapshot"), "utf8"), final.digest);
+  assert.ok(existsSync(join(copy.dir, "store.json")));
+  assert.deepEqual(readdirSync(dst.original), []);
+});
+
+test("損壞的分段、變更密鑰、舊 session、過期作業和錯誤快照均無法發布", async () => {
+  const { src, dst, source, target, pull } = fixture();
+  const { digest } = await pkg.pack(src, source, "final", 2, "same", "session", deployment);
+  await assert.rejects(pkg.restore(dst, target, "final", digest, pull, "different", "new"), /KEY_MISMATCH/);
+  await assert.rejects(pkg.restore(dst, target, "final", digest, pull, "same", "session"), /KEY_MISMATCH/);
+  await assert.rejects(pkg.restore(dst, target, "rehearsal", digest, pull, "same", "new"), /MANIFEST_MISMATCH/);
+  await assert.rejects(
+    pkg.restore(dst, target, "final", digest, async (t, id) => (t === "chunk" ? "broken" : pull(t, id)), "same", "new"),
+    /INVALID_PACKAGE/,
+  );
+  await assert.rejects(
+    pkg.restore(dst, target, "final", digest, pull, "same", "new", () => false),
+    /STALE_REVISION/,
+  );
+  await assert.rejects(
+    pkg.restore(dst, { ...target, expires: 1 }, "final", digest, pull, "same", "new"),
+    /INVALID_PACKAGE/,
+  );
+  assert.ok(!existsSync(candidate(dst, target, "final")));
+  assert.throws(() => pkg.readPart(src, source, "chunk", "../store.json"), /INVALID_DIGEST/);
+  assert.ok(existsSync(join(jobRoot(src, source.id), "manifest", digest)));
+});
+
+test("即使清單能解密，也拒收路徑穿越、重複路徑、錯誤長度和降版", async () => {
+  const { src, source, target } = fixture();
+  const { bundle } = await pkg.pack(src, source, "final", 2, "same", "session", deployment);
+  for (const name of ["../store.json", "/tmp/store.json", "kyc/../x", "store.json\u0000", "unknown.txt", "store.json"]) {
+    const b = structuredClone(bundle);
+    b.files[0].name = name;
+    const bytes = Buffer.from(JSON.stringify(b));
+    const id = sha(bytes);
+    const encrypted = await transport.seal(source, "manifest/" + id, bytes);
+    await assert.rejects(pkg.manifest(target, id, encrypted, "final"), /INVALID_ENTRY|MANIFEST_MISMATCH/);
+  }
+  for (const b of [
+    { ...bundle, schema: 0 },
+    { ...bundle, summary: { ...bundle.summary, bytes: 4 } },
+  ]) {
+    const bytes = Buffer.from(JSON.stringify(b));
+    const id = sha(bytes);
+    await assert.rejects(
+      pkg.manifest(target, id, await transport.seal(source, "manifest/" + id, bytes), "final"),
+      /MANIFEST_MISMATCH/,
+    );
+  }
+});
+
+test("拒絕混入連結、未登記附件、稽核斷鏈、附件內容變更及已使用的目標", async () => {
+  const f = fixture();
+  files.requireEmpty(f.dst.original);
+  assert.throws(() => files.requireEmpty(f.src.original), /TARGET_NOT_EMPTY/);
+  symlinkSync(join(f.src.original, "store.json"), join(f.dir, "face.review.mp4"));
+  assert.throws(() => files.inspect(f.src.original, 1, deployment), /LINK_FORBIDDEN/);
+  const extra = fixture();
+  writeFileSync(join(extra.dir, "face.webm"), "orphan");
+  assert.throws(() => files.inspect(extra.src.original, 1, deployment), /UNREFERENCED_ATTACHMENT/);
+  const broken = fixture();
+  writeFileSync(join(broken.src.original, files.auditFile), audit.replace("synthetic", "wrong"));
+  assert.throws(() => files.inspect(broken.src.original, 1, deployment), /AUDIT_MISMATCH/);
+  const media = fixture();
+  writeFileSync(join(media.dir, "back.jpg"), "forged");
+  await assert.rejects(pkg.pack(media.src, media.source, "final", 2, "key", "session", deployment), /ATTACHMENT_MISMATCH/);
+});
+
+test("Store 欄位、管理員、密鑰、案件、交易與存證序號都有明確的移交限制", () => {
+  const raw = dataset();
+  const base = {
+    seqType: "test",
+    seqId: 1,
+    root: ZERO32,
+    prevHeaderHash: ZERO32,
+    meta: "0x",
+    headerHash: headerHashOf("test", 1, ZERO32, ZERO32, "0x"),
+  };
+  assert.equal(files.transform({ ...raw, anchorOutbox: [base] }, 5).summary.pending, 1);
+  for (const [patch, code] of [
+    [{ future: {} }, /UNKNOWN_SCHEMA/],
+    [{ staff: {} }, /NO_SOURCE_ADMIN/],
+    [{ agents: { a: { operatorKey: "private" } } }, /OPERATOR_KEY_IN_STORE/],
+    [{ anchorOutbox: [{ pendingTx: {} }] }, /PENDING_TRANSACTION/],
+    [{ anchorOutbox: [{ ...base, seqId: 2 }] }, /ANCHOR_MISMATCH/],
+    [{ borgSettings: { keys: { secret: { source: "sealed" } } } }, /SEALED_BORG_KEY/],
+    [{ kyc: { a: { cases: [{ decidedBy: "prototype", status: "approved" }] } } }, /PROTOTYPE_KYC/],
+  ] as const)
+    assert.throws(() => files.transform({ ...raw, ...patch }, 5), code);
+});

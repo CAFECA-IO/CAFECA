@@ -43,3 +43,6 @@ app/deployments/*.json
 
 # Info: (20260927 - Luphia) MediaPipe wasm 與臉部模型（npm install 時由 scripts/fetch-models.mjs 下載）
 app/public/mediapipe/
+app/migration-control/
+app/data-next/
+**/.migration-*

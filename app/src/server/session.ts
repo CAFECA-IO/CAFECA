@@ -3,6 +3,8 @@ import { cookies } from "next/headers";
 import { SignJWT, jwtVerify } from "jose";
 import { getAddress, type Address } from "viem";
 import { env } from "./env";
+import { HttpError } from "./http-error";
+export { HttpError };
 
 const COOKIE = "cafeca_session";
 
@@ -48,15 +50,6 @@ export async function requireSession(): Promise<Address> {
   if (await accounts.isClosed(a)) throw new HttpError(401, CLOSED_MESSAGE);
   await accounts.touchActivity(a);
   return a;
-}
-
-export class HttpError extends Error {
-  constructor(
-    public status: number,
-    message: string,
-  ) {
-    super(message);
-  }
 }
 
 /** Info: (20260927 - Luphia) Route Handler 的共用錯誤處理 */

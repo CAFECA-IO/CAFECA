@@ -17,6 +17,18 @@ const env = { CAFECA_BORG_NODE: "1", CALOUD_ENV: "staging" };
 const digest = (n: number) => n.toString(16).padStart(64, "0");
 const pin = "100800:0x" + digest(100800);
 
+test("production 忽略舊快照設定，獨立新卷從創世預取且重啟後不重跑", async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "cafeca-archive-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const calls: string[] = [];
+  const warm = async (cp: string) => { calls.push(cp); };
+  const config = { ...env, CALOUD_ENV: "production", BORG_CHECKPOINT: pin };
+  await sync.bootstrapNode(config, dir, warm);
+  await sync.bootstrapNode(config, dir, warm);
+  assert.equal(readFileSync(join(dir, "checkpoint"), "utf8"), "genesis\n");
+  assert.deepEqual(calls, ["genesis"]);
+});
+
 // Info: (20261221 - Luphia) 用 DAG-CBOR 的 CID 標籤建立兩種型別的連結，測試毋須連線或保留快照。
 const cid = (n: number, header = false) => codec.decode(Buffer.from((header ? "d82a5826000190011b20" : "d82a58250001711220") + digest(n), "hex"));
 const block = (number: number) => ({ number, hash: "0x" + digest(number), ipfs: { root: String(cid(number)) }, final: true });

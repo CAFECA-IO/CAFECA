@@ -1,4 +1,5 @@
 import "server-only";
+import { dataRoot, requireWritable } from "./migration/control";
 import { createHash, createHmac, randomBytes, randomInt } from "crypto";
 import { promises as fs } from "fs";
 import path from "path";
@@ -85,7 +86,8 @@ export async function intakeEvidence(account: string, form: FormData, purpose: K
   if (!orderOk || !timeOk) throw new HttpError(400, "活體動作未依指示完成，請重新錄製");
 
   const id = randomBytes(8).toString("hex");
-  const dir = path.join(process.cwd(), "data", "kyc", account.toLowerCase(), id);
+  requireWritable();
+  const dir = path.join(dataRoot(), "kyc", account.toLowerCase(), id);
   await fs.mkdir(dir, { recursive: true });
   const faceExt = (form.get("face") as File).type.includes("mp4") ? "mp4" : "webm";
   const files = { front: "front.jpg", back: "back.jpg", face: `face.${faceExt}` };

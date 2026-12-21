@@ -1,4 +1,5 @@
 import "server-only";
+import { frozen } from "../migration/control";
 import { read, update } from "../store";
 import { borgConfig } from "./config";
 import { chainOwnerOf, unlinkDrone } from "./drones";
@@ -33,7 +34,7 @@ export function startBorgWorker() {
   const tick = async () => {
     try {
       // Info: (20261210 - Luphia) 開關可能在後台切換：每次都重新讀設定
-      if ((await borgConfig()).enabled) await checkOwners();
+      if (!frozen() && (await borgConfig()).enabled) await checkOwners();
     } catch (e) {
       console.warn("[borg] worker", (e as Error).message);
     } finally {

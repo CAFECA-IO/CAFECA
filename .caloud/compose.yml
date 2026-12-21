@@ -17,7 +17,12 @@ services:
       BORG_CHAIN_ID: "28222"
     volumes:
       - app-data:/app/data
+      - app-data-2:/app/deployments
+      - app-data-3:/app/models
+      - migration-control:/app/migration-control
+      - app-data-next:/app/data-next
       - borg-bootstrap:/app/borg-bootstrap
+      - borg-history-init:/app/borg-history-init
 
   # Info: (20261220 - Luphia) Borg c054，無驗證者金鑰。RPC、監控和 P2P 均限專案內網。
   borg-node:
@@ -33,27 +38,35 @@ services:
     volumes:
       - borg-data:/data
       - borg-bootstrap:/bootstrap:ro
+      - borg-history:/history
+      - borg-history-init:/history-init:ro
     entrypoint: ["/bin/sh", "-ec"]
     command:
       - |
         if [ "$$CALOUD_ENV" = verify ]; then exec sleep infinity; fi
         umask 077
-        while [ ! -s /bootstrap/genesis.json ] || [ ! -s /bootstrap/checkpoint ]; do sleep 3; done
-        echo '4db4c62f351798f2dc8cfc95f4e617bf2cee8838e941cb0dbc36efa18af1837f  /bootstrap/genesis.json' | sha256sum -c -
+        # Info: (20261221 - Luphia) production 只使用從創世重播的新卷，保留原快照卷供回復。staging 繼續使用原卷。
+        boot=/bootstrap; data=/data; ticks=360
+        if [ "$$CALOUD_ENV" = production ]; then
+          boot=/history-init; data=/history; ticks=2400
+        fi
+        while [ ! -s "$$boot/genesis.json" ] || [ ! -s "$$boot/checkpoint" ]; do sleep 3; done
+        echo "4db4c62f351798f2dc8cfc95f4e617bf2cee8838e941cb0dbc36efa18af1837f  $$boot/genesis.json" | sha256sum -c -
         peer=$$BORG_BOOTNODE
         if [ -z "$$peer" ]; then
           peer=/dns4/app/tcp/4721/p2p/12D3KooWMb2S7HLfgrmFNG8anzKeBJPY4iD8qxLerBfr8kdS3CwN
         fi
-        checkpoint=$$(cat /bootstrap/checkpoint)
-        set -- --genesis /bootstrap/genesis.json --datadir /data/chain \
-          --node-key /data/node.key --bootnode "$$peer" --p2p-port 4720 --archive
-        if [ "$$checkpoint" != genesis ] && [ -z "$$BORG_BOOTNODE" ] && [ "$$(cat /bootstrap/prefetched 2>/dev/null || :)" != "$$checkpoint" ]; then
+        checkpoint=$$(cat "$$boot/checkpoint")
+        if [ "$$CALOUD_ENV" = production ]; then test "$$checkpoint" = genesis; fi
+        set -- --genesis "$$boot/genesis.json" --datadir "$$data/chain" \
+          --node-key "$$data/node.key" --bootnode "$$peer" --p2p-port 4720 --archive
+        if { [ "$$checkpoint" != genesis ] || [ "$$CALOUD_ENV" = production ]; } && [ -z "$$BORG_BOOTNODE" ] && [ "$$(cat "$$boot/prefetched" 2>/dev/null || :)" != "$$checkpoint" ]; then
           # Info: (20261221 - Luphia) 首次預取僅開專案內網的 8556。等程序關閉資料庫，才啟動提供服務的節點。
           borg-chain validator "$$@" --rpc 0.0.0.0:8556 --rpc-storage &
           pid=$$!
           trap 'kill -TERM "$$pid" 2>/dev/null || :; exit 0' TERM INT
           count=0
-          while kill -0 "$$pid" 2>/dev/null && [ "$$count" -lt 360 ] && [ "$$(cat /bootstrap/prefetched 2>/dev/null || :)" != "$$checkpoint" ]; do
+          while kill -0 "$$pid" 2>/dev/null && [ "$$count" -lt "$$ticks" ] && [ "$$(cat "$$boot/prefetched" 2>/dev/null || :)" != "$$checkpoint" ]; do
             sleep 2
             count=$$((count + 1))
           done
@@ -104,5 +117,11 @@ services:
 
 volumes:
   app-data:
+  app-data-2:
+  app-data-3:
+  migration-control:
+  app-data-next:
   borg-data:
   borg-bootstrap:
+  borg-history:
+  borg-history-init:

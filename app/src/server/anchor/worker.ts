@@ -1,4 +1,5 @@
 import "server-only";
+import { frozen } from "../migration/control";
 import { syncKeyDirectory } from "../passkey-auth/key-sync";
 import { processOutbox } from "./outbox";
 
@@ -14,6 +15,7 @@ let timer: NodeJS.Timeout | null = null;
 export function startBackgroundJobs() {
   if (timer || process.env.CAFECA_BACKGROUND_JOBS === "off") return;
   const tick = () => {
+    if (frozen()) return;
     processOutbox().catch((e) => console.warn("[anchor] 佇列處理失敗：", e instanceof Error ? e.message : e));
     syncKeyDirectory().catch(() => undefined);
   };

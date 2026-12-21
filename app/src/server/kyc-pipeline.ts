@@ -1,4 +1,5 @@
 import "server-only";
+import { dataRoot } from "./migration/control";
 import { promises as fs } from "fs";
 import path from "path";
 import type { IdFields } from "./kyc-ml/fields";
@@ -38,7 +39,7 @@ const SPEECH_PARTIAL_OK = process.env.KYC_SPEECH_PARTIAL_OK !== "0";
 const REJECT_FACE = 0.15;
 
 export function caseDir(account: string, id: string) {
-  return path.join(process.cwd(), "data", "kyc", account.toLowerCase(), id);
+  return path.join(dataRoot(), "kyc", account.toLowerCase(), id);
 }
 
 type OcrDump = { text: string; score: number; box: number[] }[];

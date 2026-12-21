@@ -81,7 +81,7 @@ function translate(code: string | undefined, message: string): string {
 
 // Info: (20261208 - Luphia) ───────────────────────── 金鑰保存（AES-256-GCM） ─────────────────────────
 
-const sealKey = () => createHash("sha256").update(`${env.sessionSecret()}:drophere-access-key`).digest();
+const sealKey = () => createHash("sha256").update(`${env.recordSecret()}:drophere-access-key`).digest();
 
 function seal(plain: string): string {
   const iv = randomBytes(12);
@@ -98,6 +98,11 @@ function unseal(sealed: string): string {
 }
 
 type Creds = { keyId: string; secret: string; token: string };
+
+// Info: (20261221 - Luphia) 移交只驗證能否解封，不產生 token、不查詢第三方，也不回傳明文。
+export function canOpenLink(sealed: string) {
+  try { return unseal(sealed).length > 0; } catch { return false; }
+}
 
 export async function credsOf(me: Address): Promise<Creds | null> {
   const rec = (await read()).dropHere?.[getAddress(me)];

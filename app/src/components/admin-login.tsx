@@ -20,19 +20,23 @@ export type StaffView = { id: string; name: string; who: string; roles: string[]
 /** Info: (20260929 - Luphia) 以管理後台人員的 Passkey 登入（WebAuthn assertion 交給伺服器驗證） */
 export async function staffPasskeyLogin(): Promise<StaffView> {
   const { challenge } = await adminCall<{ challenge: string }>("/api/admin/session", { action: "challenge" });
+  const { staff } = await adminCall<{ staff: StaffView }>("/api/admin/session", { action:"login", ...await passkeyAssertion(challenge) });
+  return staff;
+}
+
+// Info: (20261221 - Luphia) 登入與移交分別使用伺服器核發的一次性挑戰。驗收只回傳 assertion，不建立登入工作階段。
+export async function passkeyAssertion(challenge: string) {
   const cred = (await navigator.credentials.get({
     publicKey: { challenge: b64urlDecode(challenge) as BufferSource, rpId: location.hostname, userVerification: "required", timeout: 120_000 },
   })) as PublicKeyCredential | null;
   if (!cred) throw new Error("已取消");
   const r = cred.response as AuthenticatorAssertionResponse;
-  const { staff } = await adminCall<{ staff: StaffView }>("/api/admin/session", {
-    action: "login",
+  return {
     credentialId: b64urlEncode(new Uint8Array(cred.rawId)),
     authenticatorData: b64urlEncode(new Uint8Array(r.authenticatorData)),
     clientDataJSON: b64urlEncode(new Uint8Array(r.clientDataJSON)),
     signature: b64urlEncode(new Uint8Array(r.signature)),
-  });
-  return staff;
+  };
 }
 
 /** Info: (20260929 - Luphia) 在這台裝置建立管理後台專用的 Passkey（與錢包的 Passkey 分開） */
@@ -60,7 +64,7 @@ const setupHelp = {
 };
 
 /** Info: (20261220 - Luphia) 先驗證註冊碼，再由使用者親自按下建立 Passkey。錯誤的註冊碼不會觸發系統金鑰視窗。 */
-export function AdminLogin({ title, onDone }: { title: string; onDone: () => void }) {
+export function AdminLogin({ title, onDone, migration = false }: { title: string; onDone: () => void; migration?: boolean }) {
   const [status, setStatus] = useState<AdminSetupStatus | null>(null);
   const [token, setToken] = useState("");
   const [name, setName] = useState("");
@@ -118,6 +122,12 @@ export function AdminLogin({ title, onDone }: { title: string; onDone: () => voi
       <Panel>
         {!status && !error ? (
           <SkeletonText lines={3} />
+        ) : migration && status && setup !== "complete" ? (
+          <div className="space-y-4">
+            <h2 className="font-semibold">由現有管理員發起移交</h2>
+            <p className="text-sm leading-relaxed text-ink-2">請在 cafeca.io 的管理後台登入，從「設定」開啟「環境遷移」。接收端透過限時配對取得移交資格，請保留空白環境。</p>
+            <a href="https://cafeca.io/admin/migration" className="text-sm font-medium text-brand underline">前往 cafeca.io 管理後台</a>
+          </div>
         ) : setup === "ready" ? (
           <div className="space-y-4" data-testid="staff-bootstrap">
             <div>

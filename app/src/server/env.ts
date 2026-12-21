@@ -28,7 +28,9 @@ export const env = {
   guardianRootKey: () => req("GUARDIAN_ROOT_KEY") as Hex,
   guardianSeed: () => req("GUARDIAN_SEED") as Hex,
   sessionSecret: () => req("SESSION_SECRET"),
-  kycRecordSecret: () => req("SESSION_SECRET") + ":kyc-record",
+  // Info: (20261221 - Luphia) 遷移時延續原站長期資料的用途密鑰，目標使用獨立的 session 簽章密鑰。未遷移站台維持相容。
+  recordSecret: () => process.env.CAFECA_RECORD_SECRET || req("SESSION_SECRET"),
+  kycRecordSecret: () => (process.env.CAFECA_RECORD_SECRET || req("SESSION_SECRET")) + ":kyc-record",
   /** Info: (20260929 - Luphia) K_pairwise：pairwise_id 的 HMAC 金鑰（§16.3），與 kycRecordSecret 分開；未設定時不提供 pairwise_id */
   pairwiseKey: () => process.env.KYC_PAIRWISE_KEY ?? "",
 };

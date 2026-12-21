@@ -10,6 +10,8 @@
 
 快速開始請見各目錄的 README。從 GitHub 匯入 [Caloud 部署](docs/caloud.md) 時，使用儲存庫根目錄，對外服務選 `app`，連接埠填 `10002`。
 
+既有站台可在「設定 → 環境遷移」核對接收端和演練。請先看 [cafeca.io 移交至 production](docs/production-migration.md)與[維運指令及驗收表](docs/production-migration-runbook.md)。
+
 開發與送審請參考[註解與 PR 規範](CONTRIBUTING.md)。
 
 ## 功能

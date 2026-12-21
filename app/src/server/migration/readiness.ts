@@ -1,0 +1,274 @@
+import "server-only";
+import { join } from "node:path";
+import { p256 } from "@noble/curves/p256";
+import { keccak256, recoverAddress, toHex, type Hex } from "viem";
+import { privateKeyToAccount } from "viem/accounts";
+import { deploymentSnapshot, deploymentTag, type Deployment } from "@/lib/config";
+import { nodeStatus } from "../borg-node";
+import { canOpenLink } from "../drophere";
+import { env } from "../env";
+import { backendName, disclosureSigner, kycSigner, pairwiseMac } from "../keys";
+import { pkcs11DigestSignerByLabel, pkcs11Extractable, pkcs11MacByLabel } from "../keys-pkcs11";
+import { launchGateProblems, productionMode } from "../mode";
+import { predictAccount } from "../passkey-auth/identities";
+import type { Store } from "../store";
+import { checkSlot, controlFor, dataRoot, readControl, regular } from "./control";
+import { requireHistory } from "./history";
+import { inspect, requireEmpty } from "./inventory";
+import {
+  check,
+  derive,
+  issue,
+  mac,
+  origin,
+  pairFor,
+  paths,
+  production,
+  project,
+  sha,
+  type Pair,
+  type Paths,
+  type Summary,
+} from "./model";
+
+// Info: (20261221 - Luphia) 後台指定的 HSM 物件可能與環境變數不同。標籤只存在加密快照，兩端必須取得同一個地址或 MAC。
+export async function storedKeyProof(p: Pair, s: Store) {
+  const proof: string[] = [];
+  for (const role of ["issuer", "relayer", "secret"] as const) {
+    const ref = s.borgSettings?.keys?.[role];
+    if (!ref) continue;
+    check(ref.source === "hsm" && ref.label, "SEALED_BORG_KEY");
+    try {
+      check(!(await pkcs11Extractable(role === "secret" ? "hmac" : "ec", ref.label)), "KEY_MISMATCH");
+      const result =
+        role === "secret"
+          ? await pkcs11MacByLabel(ref.label).hmacHex("CAFECA migration " + p.id)
+          : await pkcs11DigestSignerByLabel(ref.label).address();
+      if (role !== "secret" && ref.address) check(ref.address.toLowerCase() === result.toLowerCase(), "KEY_MISMATCH");
+      proof.push(role, result);
+    } catch {
+      check(false, "KEY_MISMATCH");
+    }
+  }
+  return mac(derive(p, "store-check"), JSON.stringify(proof));
+}
+
+export async function keyProof(p: Pair) {
+  const secret = env.sessionSecret();
+  const data = env.recordSecret();
+  check(secret.length >= 24 && data.length >= 24, "KEY_MISSING");
+  if (p.side === "target") check(secret !== data, "SESSION_NOT_ROTATED");
+  const serviceKeys = [
+    "DEPLOYER_PRIVATE_KEY",
+    "PAYMASTER_SIGNER_KEY",
+    "CARD_ISSUER_KEY",
+    "VISA_OPERATOR_KEY",
+    "MERCHANT_KEY",
+    "GUARDIAN_ROOT_KEY",
+    "GUARDIAN_SEED",
+    "BORG_ISSUER_KEY",
+    "BORG_RELAYER_KEY",
+    "BORG_SECRET",
+    "BORG_OWNER_FACTORY",
+  ];
+  const key = derive(p, "checks");
+  try {
+    const wallet = serviceKeys.map((name) => process.env[name] ?? null);
+    const msg = "CAFECA migration " + p.id;
+    const disclosure = disclosureSigner();
+    const pairwise = pairwiseMac();
+    check(disclosure && pairwise, "KEY_MISSING");
+    const signer = kycSigner();
+    const pub = await disclosure.publicXY();
+    // Info: (20261221 - Luphia) 以受限的離線訊息確認 HSM 私鑰可用。請求端不能指定簽章內容，簽章不寫入報告、不送上鏈。
+    const digest = keccak256(toHex(msg));
+    check(
+      (await recoverAddress({ hash: digest, signature: await signer.signDigest(digest) })) === (await signer.address()),
+      "KEY_MISMATCH",
+    );
+    const signed = await disclosure.signSha256(Buffer.from(msg));
+    check(
+      p256.verify(signed, Buffer.from(sha(msg), "hex"), new Uint8Array([4, ...pub.x, ...pub.y]), { lowS: false }),
+      "KEY_MISMATCH",
+    );
+    if (backendName() === "pkcs11") {
+      for (const [kind, label] of [
+        ["ec", process.env.PKCS11_KYC_SIGNER_LABEL],
+        ["ec", process.env.PKCS11_DISCLOSURE_LABEL],
+        ["hmac", process.env.PKCS11_PAIRWISE_LABEL],
+      ] as const)
+        check(label && !(await pkcs11Extractable(kind, label)), "KEY_MISMATCH");
+    }
+    const issuer = process.env.PKCS11_BORG_ISSUER_LABEL;
+    const relay = process.env.PKCS11_BORG_RELAYER_LABEL;
+    const salt = process.env.PKCS11_BORG_MAC_LABEL;
+    const keys = mac(
+      key,
+      JSON.stringify([
+        data,
+        process.env.AGENT_PAIRWISE_KEY || data + ":agent-pairwise",
+        wallet,
+        env.anchorKey(),
+        await signer.address(),
+        Buffer.from(pub.x).toString("hex"),
+        Buffer.from(pub.y).toString("hex"),
+        await pairwise.hmacHex(msg),
+        issuer ? await pkcs11DigestSignerByLabel(issuer).address() : null,
+        relay ? await pkcs11DigestSignerByLabel(relay).address() : null,
+        salt ? await pkcs11MacByLabel(salt).hmacHex(msg) : null,
+      ]),
+    );
+    return { keys, session: mac(derive(p, "session-check"), secret) };
+  } catch {
+    check(false, "KEY_MISSING");
+  }
+}
+
+export function checkReferences(s: Store, d: Deployment, height?: number) {
+  check(
+    Object.values(s.dropHere ?? {}).every((link) => canOpenLink(link.secret)),
+    "KEY_MISMATCH",
+  );
+  const tag = deploymentTag(d);
+  for (const [account, identity] of Object.entries(s.identities ?? {})) {
+    if (!identity.rootKeyId && identity.source === "chain") continue;
+    const key = s.identityKeys?.[account]?.[identity.rootKeyId.toLowerCase()];
+    const kind = identity.factoryKind;
+    const factory = kind === "legacy" ? d.legacyFactory : kind === "v3" ? d.factory3 : d.factory;
+    const impl = kind === "legacy" ? d.legacyAccountImpl : d.accountImpl;
+    check(
+      key && factory && impl && predictAccount(factory, impl, key.qx as Hex, key.qy as Hex).toLowerCase() === account,
+      "IDENTITY_MISMATCH",
+    );
+  }
+  const owner = process.env.BORG_OWNER_FACTORY || s.borgSettings?.ownerFactory;
+  if (s.borgSettings?.ownerFactory)
+    check(owner?.toLowerCase() === s.borgSettings.ownerFactory.toLowerCase(), "FACTORY_MISMATCH");
+  for (const account of Object.values(s.borgOwners ?? {})) {
+    check(
+      owner && account.chainId === d.chainId && owner.toLowerCase() === account.factory.toLowerCase(),
+      "FACTORY_MISMATCH",
+    );
+  }
+  if (s.identitySync?.deployment) check(s.identitySync.deployment === tag, "DEPLOYMENT_MISMATCH");
+  if (s.keyDirectoryDeployment) check(s.keyDirectoryDeployment === tag, "DEPLOYMENT_MISMATCH");
+  if (height)
+    for (const n of [s.identitySync?.lastBlock, s.keyDirectorySync?.lastBlock]) {
+      if (n !== undefined) check(Number.isSafeInteger(n) && n <= height && n >= d.startBlock - 1, "CURSOR_MISMATCH");
+    }
+}
+
+export function productionGate() {
+  check(
+    productionMode() &&
+      !launchGateProblems().length &&
+      backendName() === "pkcs11" &&
+      !process.env.CAFECA_ADMIN_SETUP &&
+      !process.env.KYC_REVIEW_TOKEN &&
+      process.env.CAFECA_ALLOW_NO_BOOTSTRAP === "1" &&
+      process.env.PUBLIC_ORIGIN?.replace(/\/+$/, "") === origin,
+    "PRODUCTION_GATE",
+  );
+  check(process.env.CAFECA_RECORD_SECRET && env.sessionSecret() !== env.recordSecret(), "SESSION_NOT_ROTATED");
+  for (const name of [
+    "DEPLOYER_PRIVATE_KEY",
+    "PAYMASTER_SIGNER_KEY",
+    "CARD_ISSUER_KEY",
+    "VISA_OPERATOR_KEY",
+    "MERCHANT_KEY",
+    "GUARDIAN_ROOT_KEY",
+    "GUARDIAN_SEED",
+  ]) {
+    const value = process.env[name];
+    check(value && /^0x[\da-f]{64}$/i.test(value), "KEY_MISSING");
+    if (name !== "GUARDIAN_SEED") {
+      try {
+        privateKeyToAccount(value as `0x${string}`);
+      } catch {
+        check(false, "KEY_MISSING");
+      }
+    }
+  }
+}
+
+export function cleanTarget(dir: Paths, p: Pair) {
+  requireEmpty(dir.original);
+  if (!process.env.CAFECA_MIGRATION_MOUNT) check(!deploymentSnapshot().deployed, "TARGET_NOT_EMPTY", 409);
+  checkSlot(dir, p);
+}
+
+export async function localReport(dir = paths()) {
+  let state = readControl(dir);
+  const e = process.env;
+  const node = await nodeStatus();
+  const errors: string[] = [];
+  const site = e.PUBLIC_ORIGIN?.replace(/\/+$/, "");
+  const side =
+    state?.side ??
+    (e.CAFECA_MIGRATION_ROLE === "target" || site === production ? "target" : site === origin ? "source" : "other");
+  let p: Pair | undefined;
+  try {
+    const pair = pairFor();
+    if (state) state = controlFor(pair, dir);
+    p = pair;
+  } catch (error) {
+    errors.push(issue(error));
+  }
+  if (side === "target") {
+    try {
+      requireHistory(node, 235);
+    } catch (error) {
+      errors.push(issue(error));
+    }
+    if (!state || !["ACTIVE", "COMPLETE", "OPENING"].includes(state.phase)) {
+      try {
+        requireEmpty(dir.original);
+      } catch (error) {
+        errors.push(issue(error));
+      }
+    }
+  }
+  let summary: Summary | undefined;
+  if (side === "source" && (site === origin || p)) {
+    try {
+      const inv = inspect(dir.original, Date.now(), deploymentSnapshot());
+      summary = inv.summary;
+      checkReferences(inv.store, inv.deployment);
+    } catch (error) {
+      errors.push(issue(error));
+    }
+  }
+  const readyForProduction = productionMode() && !launchGateProblems().length && backendName() === "pkcs11";
+  return {
+    project,
+    source: origin,
+    target: production,
+    side,
+    environment: e.CALOUD_ENV ?? "host",
+    node,
+    errors,
+    summary,
+    readyForProduction,
+    paired: !!p,
+    expires: p?.expires,
+    id: state?.id ?? p?.id,
+    phase: state?.phase ?? "PREFLIGHT",
+    preflight: !!state?.preflight,
+    targetCheck: state?.targetCheck,
+    preparedAt: state?.preparedAt,
+    started: state?.started,
+    retryable: !!state && (!!state.error || Date.now() - state.updated >= 300_000),
+    fresh: !!state?.preparedAt && Date.now() - state.preparedAt <= 6 * 3_600_000,
+    revision: state?.revision ?? 0,
+    updated: state?.updated,
+    error: state?.error,
+    report: state?.report,
+    rehearsal: state?.rehearsal,
+    audit: state?.events.slice(-10).map(({ at, phase, action }) => ({ at, phase, action })) ?? [],
+    activatedAt: state?.activatedAt,
+    hasStore: regular(join(dataRoot(dir), "store.json")),
+  };
+}
+export type Readiness = Awaited<ReturnType<typeof localReport>>;
+
+export const configTag = (deployment: Deployment) => sha(JSON.stringify(deployment));
