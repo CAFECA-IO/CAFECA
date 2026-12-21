@@ -45,6 +45,7 @@ env_get() { [ -f "$ENV_FILE" ] && grep -E "^$1=" "$ENV_FILE" | tail -1 | cut -d=
 cfg() { local v="${!1:-}"; [ -n "$v" ] && { echo "$v"; return; }; v="$(env_get "$1")"; echo "${v:-$2}"; }
 
 PORT="$(cfg PORT 10002)"
+export PORT
 PM2_NAME="$(cfg PM2_NAME cafeca)"
 SYSTEMD_UNIT="$(cfg SYSTEMD_UNIT "")"
 ORIGIN="$(cfg PUBLIC_ORIGIN "")"; ORIGIN="${ORIGIN%/}"
@@ -297,7 +298,7 @@ rebuild() {
 
 reinstall() {
   log "→ 重新安裝相依套件（npm ci）"
-  if [ -f package-lock.json ]; then npm ci >>"$STATE_DIR/build.log" 2>&1; else npm install >>"$STATE_DIR/build.log" 2>&1; fi || { bad "安裝相依套件失敗，紀錄在 $STATE_DIR/build.log"; return 1; }
+  if [ -f package-lock.json ]; then ONNXRUNTIME_NODE_INSTALL=skip npm ci >>"$STATE_DIR/build.log" 2>&1; else ONNXRUNTIME_NODE_INSTALL=skip npm install >>"$STATE_DIR/build.log" 2>&1; fi || { bad "安裝相依套件失敗，紀錄在 $STATE_DIR/build.log"; return 1; }
 }
 
 build_stale() {

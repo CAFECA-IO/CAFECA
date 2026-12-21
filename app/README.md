@@ -19,7 +19,7 @@
 需要 **Node.js 24.22.1**（repo 根目錄的 `.nvmrc`／`.node-version`；用 nvm 時在 repo 內執行 `nvm install && nvm use`）。
 
 ```bash
-npm install          # 會一併下載 MediaPipe 臉部模型到 public/mediapipe（npm run fetch-models 可重跑）
+ONNXRUNTIME_NODE_INSTALL=skip npm install  # 使用套件內附 CPU 後端，並下載 MediaPipe 與 KYC 模型
 
 # 1. 第一次執行：自動產生部署者私鑰與所有服務金鑰（寫入 .env.local），並印出部署者地址
 npm run deploy
@@ -43,7 +43,23 @@ Passkey 需要安全環境：本機請用 `http://localhost:10002`，其他網�
 
 ## 伺服器部署（cafeca.io）
 
-在伺服器的 `app` 目錄執行一個指令即可（可重複執行，已完成的步驟會略過）：
+### 自管主機只更新應用程式
+
+原站沿用 PM2 管理的 `npm start` 和主機版 Next.js。先從 `pm2 describe cafeca` 確認程序的工作目錄是原站的 `app/`。在該目錄保留 `.env.local`、`deployments/`、`data/`、`migration-control/`、模型及靜態檔案。若相依版本沒有變更，只更新伺服器程式即可。建置完成後再重新啟動。
+
+```sh
+git pull --ff-only && npm run build && pm2 restart cafeca
+pm2 status cafeca
+curl --fail --silent --show-error --retry 5 --retry-connrefused http://127.0.0.1:10002/.well-known/cafeca-configuration
+```
+
+預設連接埠是 10002。若反向代理指向其他埠，請在 PM2 的服務環境提供對應的 `PORT`。若程序顯示 stopped 且上次建置仍完整，先單獨執行 `pm2 restart cafeca`。如果隨即停止，從 PM2 的管理日誌核對退出碼與訊號，並檢查服務本身的首個錯誤。避免將任何機密、金鑰或完整環境貼到對話。
+
+只有 Docker 建置設定 `CAFECA_STANDALONE=1`。映像會把 `server.js`、靜態檔及必要依賴放在 `/app`，搭配持久卷啟動。直接從主機執行 `.next/standalone/server.js` 會改變相對路徑的基準，可能看不到原站資料。
+
+### 完整部署
+
+以下指令還會補齊設定、相依套件、排程及缺少的合約。單純更新配對功能可沿用上方只更新應用程式的步驟。
 
 ```bash
 PUBLIC_ORIGIN=https://cafeca.io npm run deploy:server

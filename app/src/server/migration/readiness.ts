@@ -17,7 +17,7 @@ import { serviceKeys, type Material } from "./continuity";
 import { activePair, pendingPair } from "./enrollment";
 import { descriptor, fingerprint } from "./receiver";
 import { requireHistory } from "./history";
-import { inspect, requireEmpty } from "./inventory";
+import { inspect, requireEmpty, targetContents } from "./inventory";
 import {
   check,
   derive,
@@ -188,6 +188,22 @@ export function cleanTarget(dir: Paths, p: Pair) {
   requireEmpty(dir.original);
   if (!process.env.CAFECA_MIGRATION_MOUNT) check(!deploymentSnapshot().deployed, "TARGET_NOT_EMPTY", 409);
   checkSlot(dir, p);
+}
+
+export function diagnoseTarget(dir: Paths, p: Pair) {
+  check(p.side === "target" && p.rehearsalOnly, "WRONG_ENVIRONMENT", 403);
+  let slot = "EMPTY_OR_OWN";
+  try {
+    checkSlot(dir, p);
+  } catch (e) {
+    slot = issue(e);
+  }
+  const deployment = deploymentSnapshot().deployed;
+  try {
+    return { slot, deployment, ...targetContents(dir.original) };
+  } catch (e) {
+    return { slot, deployment, error: issue(e) };
+  }
 }
 
 export async function localReport(dir = paths()) {

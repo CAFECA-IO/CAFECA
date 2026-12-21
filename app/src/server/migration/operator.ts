@@ -8,7 +8,7 @@ import { candidate, change, commit, ensureVolume, regular, replay, requirePhase 
 import { inspect } from "./inventory";
 import { history, requireHistory, rpc } from "./history";
 import { manifest, readPart } from "./package";
-import { checkReferences, cleanTarget, keyProof, productionGate, storedKeyProof } from "./readiness";
+import { checkReferences, cleanTarget, diagnoseTarget, keyProof, productionGate, storedKeyProof } from "./readiness";
 import { check, issue, paths, type Control, type Pair, type Paths } from "./model";
 import { message, seal, unseal, type Envelope } from "./transport";
 import { current, reload, sealSource, sourceAction, type Schedule } from "./workflow";
@@ -90,7 +90,8 @@ export async function operator(p: Pair, req: Envelope, schedule: Schedule, dir =
         problems.push(issue(e));
       }
     }
-    return { ...view(s), rehearsalOnly: true, expires: p.expires, problems };
+    const occupied = problems.length ? diagnoseTarget(dir, p) : undefined;
+    return { ...view(s), rehearsalOnly: true, expires: p.expires, problems, occupied };
   }
   check(!p.rehearsalOnly || ["abort", "retire"].includes(req.action), "REHEARSAL_ONLY", 403);
   const c = change(req.action, "operator", req.revision, req.request, req.payload);

@@ -37,7 +37,7 @@ console.log("debug");
 
 ## 提交前驗證
 
-使用 `.nvmrc` 指定的 Node.js 和 Foundry。在儲存庫根目錄執行下列指令。首次使用時先在 `app/` 執行 `npm ci` 安裝依賴與下載模型。
+使用 `.nvmrc` 指定的 Node.js 和 Foundry。在儲存庫根目錄執行下列指令。首次使用時先在 `app/` 執行 `ONNXRUNTIME_NODE_INSTALL=skip npm ci` 安裝依賴與下載模型。
 
 ```sh
 (cd app && npm exec --offline -- next typegen && npm run typecheck && npm run lint && npm test)

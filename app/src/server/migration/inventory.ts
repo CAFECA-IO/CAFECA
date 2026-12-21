@@ -402,6 +402,34 @@ export function inspect(root: string, at: number, fallback?: Deployment, candida
   return { files, summary, proof, store, original: original as Store, settings, deployment };
 }
 
+// Info: (20261221 - Luphia) 只回覆固定類別與件數，帳號、未知欄位、檔名和檔案內容不進入維運報告。
+export function targetContents(root: string) {
+  check(lstatSync(root).isDirectory(), "INVALID_DIRECTORY");
+  const groups: Record<string, number> = {};
+  const areas: Record<string, number> = {};
+  for (const name of readdirSync(root)) {
+    const path = join(root, name);
+    const entry = lstatSync(path);
+    if (name === "store.json") {
+      const values = readJson(path);
+      validateStore(values);
+      for (const [key, value] of Object.entries(values)) {
+        const size = typeof value === "string" ? 1 : Object.keys(value).length;
+        if (size && Object.hasOwn(fields, key)) groups[key] = size;
+      }
+      areas.store = 1;
+    } else if (entry.isDirectory() && ["audit", "kyc", "entity", "index", "map-tiles", "lost+found"].includes(name)) {
+      areas[name] = readdirSync(path).length;
+    } else if (entry.isFile() && name === contractFile) areas.contracts = 1;
+    else if (entry.isFile() && name === ".migration-fence") areas.fence = 1;
+    else if (entry.isFile() && name === "store.json.tmp") areas.pendingStore = 1;
+    else if (entry.isSymbolicLink()) areas.links = (areas.links ?? 0) + 1;
+    else if (entry.isDirectory()) areas.otherDirectories = (areas.otherDirectories ?? 0) + 1;
+    else areas.otherFiles = (areas.otherFiles ?? 0) + 1;
+  }
+  return { groups, areas };
+}
+
 export function requireEmpty(root: string) {
   check(lstatSync(root).isDirectory(), "TARGET_NOT_EMPTY", 409);
   for (const name of readdirSync(root)) {

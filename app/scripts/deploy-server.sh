@@ -27,7 +27,7 @@ ENV_FILE="$APP_DIR/.env.local"
 export CAFECA_ENV="${CAFECA_ENV:-production}"
 export CAFECA_ENV_FILE="${CAFECA_ENV_FILE:-.env.local}"
 PM2_NAME="${PM2_NAME:-cafeca}"
-PORT="${PORT:-10002}"
+export PORT="${PORT:-10002}"
 
 step() { printf '\n\033[1;35m▶ %s\033[0m\n' "$*"; }
 ok() { printf '  \033[32m✓\033[0m %s\n' "$*"; }
@@ -89,7 +89,7 @@ if [ "$(node -v 2>/dev/null)" != "v$want_node" ]; then
   [ "$(node -v 2>/dev/null)" = "v$want_node" ] || die "需要 Node.js $want_node（.nvmrc），目前 $(node -v 2>/dev/null || echo 未安裝)。請執行 nvm install $want_node && nvm alias default $want_node"
 fi
 ok "Node.js $(node -v)"
-npm install
+ONNXRUNTIME_NODE_INSTALL=skip npm install
 npm run fetch-models
 missing=0
 for f in face_detection_yunet_2023mar.onnx face_recognition_sface_2021dec.onnx face_landmarks_478.onnx ppocrv5_det.onnx ppocrv5_rec.onnx ppocrv5_dict.txt whisper/onnx-community/whisper-base/onnx/encoder_model_quantized.onnx; do
@@ -189,7 +189,7 @@ else
 fi
 
 # Info: (20260929 - Luphia) ───────────────────────── 6. 建置 ─────────────────────────
-step "npm run build（合約地址在建置時寫入，部署合約後一定要重新建置）"
+step "npm run build（主機版，啟動時從原站目錄載入資料與合約設定）"
 npm run build
 
 # Info: (20260929 - Luphia) ───────────────────────── 7. 重新啟動 ─────────────────────────
@@ -229,7 +229,7 @@ for i in $(seq 1 30); do
   sleep 2
 done
 if [ -z "$cfg" ]; then
-  warn "本機 http://127.0.0.1:$PORT 沒有回應，請確認服務已啟動"
+  die "本機 http://127.0.0.1:$PORT 沒有回應，請核對服務管理器的工作目錄、埠號與啟動日誌"
 else
   echo "$cfg" | node -e '
     let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{

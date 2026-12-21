@@ -70,6 +70,8 @@ sequenceDiagram
     O->>P: 核對 PREPARED 與摘要
 ```
 
+若目標回報 `TARGET_NOT_EMPTY`，由維運查詢 `status "$JOB" target` 的 `occupied`。其中 `slot` 是候選卷檢查、`deployment` 表示現行部署是否存在、`areas` 是檔案分類計數、`groups` 列出非空資料類別及件數。報告不回傳檔名、帳號或內容。先釐清資料來源和保留方式，禁止清空原卷或繞過檢查。
+
 ### 具備獨立機密管理管道的正式移交
 
 - `operator.pem` 僅由維運人員保管。`pair` 包含單次密鑰和維運公鑰，只用機密管理通道將其內容提供給指定兩端的 `CAFECA_MIGRATION_PAIR`。不得透過命令列參數、公開日誌或瀏覽器移交表單傳送。各憑證檔權限為 0600。

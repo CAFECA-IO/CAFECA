@@ -64,6 +64,21 @@ function fixture() {
   return { src, dst, source, target, pull, dir, media };
 }
 
+test("目標占用報告不揭露人名與路徑，不修改原卷或略過空卷要求", () => {
+  const { src } = fixture();
+  const extra = join(src.original, "private-name");
+  writeFileSync(extra, "sensitive");
+  symlinkSync(extra, join(src.original, "other-private"));
+  const report = files.targetContents(src.original);
+  assert.equal(report.groups.staff, 1);
+  assert.equal(report.areas.kyc, 1);
+  assert.equal(report.areas.otherFiles, 1);
+  assert.equal(report.areas.links, 1);
+  assert.doesNotMatch(JSON.stringify(report), /private|sensitive|abc|0x/);
+  assert.throws(() => files.requireEmpty(src.original), /TARGET_NOT_EMPTY/);
+  assert.equal(readFileSync(extra, "utf8"), "sensitive");
+});
+
 test("先演練再移交，續傳重用驗過的分段，來源與目標的舊卷均保持不變", async () => {
   const { src, dst, source, target, pull, media } = fixture();
   const { digest, bundle } = await pkg.pack(src, source, "rehearsal", 2, "same", "source-session", deployment);

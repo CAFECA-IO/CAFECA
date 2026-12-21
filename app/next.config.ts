@@ -31,8 +31,8 @@ const NETWORK = loadNetwork();
 loadLocalDeployment(NETWORK);
 
 const nextConfig: NextConfig = {
-  // Info: (20261207 - Luphia) Caloud：以獨立執行檔打包成容器映像（見 Dockerfile）
-  output: "standalone",
+  // Info: (20261221 - Luphia) 只有容器會搬移 standalone 輸出。自管主機用 next start，工作目錄須保留原有資料卷與設定。
+  ...(process.env.CAFECA_STANDALONE === "1" ? { output: "standalone" as const } : {}),
   env: {
     NEXT_PUBLIC_CAFECA_NETWORK: JSON.stringify(NETWORK),
   },
