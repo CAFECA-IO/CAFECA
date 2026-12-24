@@ -90,7 +90,7 @@ async function handleRecovery(account: Address, block: number): Promise<{ action
       claimsRoot: claimsRootOf(recent),
       expiry: Math.floor(Date.now() / 1000) + 365 * 86400,
       jurisdiction: "TW",
-    });
+    }, { expectedNonce: st.nonce });
     return { action: "reattest", tx: r.v2Tx };
   }
   const tx = await changeIdentityStatus(account, "suspend", IdentityReason.RECOVERED);

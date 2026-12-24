@@ -9,6 +9,7 @@ import { credentialFields } from "@/lib/borg-execution";
 import type { Proof } from "@/lib/authorization";
 import { issuerSigner } from "./keys";
 import { pairwiseId } from "../kyc-credential";
+import { aliasFor, BORG_SCOPE, directory, ensure, saveDirectory } from "../federation/vault";
 import { HttpError } from "../session";
 import { read, update } from "../store";
 import { borgPublic } from "./chain";
@@ -27,7 +28,6 @@ import { kycOf, ownerOf } from "./owner";
  * 只發給完成實名（L2）的會員；平台以 setIssuer 把 CAFECA 的發行者地址加入認可清單後才有效。
  */
 
-const AUDIENCE = "borg-owner";
 const lower = (a: string) => a.toLowerCase();
 
 /**
@@ -62,7 +62,17 @@ export async function issuerAddress(): Promise<Address | null> {
 async function nullifierOf(account: string): Promise<Hex> {
   const { l2, idHash } = kycOf(await read(), account);
   if (!l2 || !idHash) throw new HttpError(403, "成為區塊鏈智能代理主人需先完成實名驗證（L2）");
-  const n = await pairwiseId(idHash, AUDIENCE);
+  const n = await update(async (s) => {
+    const current = kycOf(s, account);
+    ensure(current.l2 && current.idHash === idHash, "qualification_changed", 409);
+    const d = s.federation || process.env.CAFECA_FEDERATION ? directory(s) : null;
+    const key = d ? await aliasFor(d, idHash, BORG_SCOPE) : await pairwiseId(idHash, BORG_SCOPE);
+    for (const drone of Object.values(s.borgDrones ?? {})) {
+      if (lower(drone.account) === lower(account)) ensure(drone.nullifier === key, "borg_reference_changed", 409);
+    }
+    if (d) saveDirectory(s, d);
+    return key;
+  });
   if (!n) throw new HttpError(503, "缺少 pairwise 金鑰（KYC_PAIRWISE_KEY），暫時無法簽發主人身分憑證");
   return n;
 }

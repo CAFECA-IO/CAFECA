@@ -180,6 +180,7 @@ function Dashboard({ data: d, busy, act }: { data: Status; busy?: Action; act: (
           {ready && initial && d.preflight && !d.errors.length && button("rehearse")}
           {ready &&
             !d.rehearsalOnly &&
+            d.rotation?.ready &&
             d.phase === "PREPARED" &&
             d.fresh &&
             d.targetCheck?.ready &&
@@ -270,6 +271,33 @@ function Dashboard({ data: d, busy, act }: { data: Status; busy?: Action; act: (
           </dl>
         </Panel>
       </div>
+      {source && (
+        <Panel title="換鑰與身分延續" action={<Badge tone="warn">正式移交暫停</Badge>}>
+          {d.rotation ? (
+            <>
+              <dl className="grid grid-cols-2 gap-4 text-sm sm:grid-cols-4">
+                {([
+                  ["帳戶", d.rotation.accounts], ["後台人員", d.rotation.staff],
+                  ["已知舊來源", d.rotation.origins], ["未登記來源", d.rotation.unknownOrigins],
+                  ["登入代號", d.rotation.subjects], ["機構同人代號", d.rotation.aliases],
+                  ["過渡期簽發紀錄", d.rotation.witnessed], ["已接續舊客戶", d.rotation.linked],
+                  ["待核對舊代號", d.rotation.missing], ["證件索引", d.rotation.indexes],
+                  ["智能代理代號", d.rotation.agentSubjects], ["代號衝突", d.rotation.agentConflicts],
+                  ["BORG 主人", d.rotation.borgOwners], ["BORG 本人參照", d.rotation.borgReferences],
+                  ["外部服務連結", d.rotation.externalLinks],
+                  ["舊代號補建截止", d.rotation.legacyUntil ? fmt(d.rotation.legacyUntil) : "未啟用"],
+                ] as const).map(([name, value]) => (
+                  <div key={name}><dt className="text-xs text-ink-2">{name}</dt><dd className="font-semibold">{value ?? "無法確定"}</dd></div>
+                ))}
+              </dl>
+              <ul className="mt-4 list-disc space-y-1 pl-5 text-sm text-ink-2">
+                {d.rotation.blockers.map((code) => <li key={code}>{explain(code)}</li>)}
+              </ul>
+            </>
+          ) : <Notice tone="warn">尚無法確認原站的身分清冊及舊權撤除狀態。</Notice>}
+          <p className="mt-4 text-xs text-ink-2">以上為唯讀盤點。同鑰演練結果無法證明已換鑰，正式移交仍須通過全部驗收。</p>
+        </Panel>
+      )}
       {summary && (
         <Panel title={report ? (report.kind === "final" ? "最終清單" : "演練清單") : "來源盤點"}>
           <dl className="grid grid-cols-2 gap-4 text-sm sm:grid-cols-4">

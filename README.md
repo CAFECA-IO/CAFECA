@@ -17,7 +17,7 @@
 
 [實作、驗章與驗收方式](docs/identity-implementation.md) · [平台策略](docs/digital-identity-strategy.md) · [代理預算規則](docs/agent-spending-policy.md) · [風險與上線條件](docs/digital-identity-review.md)
 
-> 升級此版本後，原本不含裝置與工作階段識別的登入需以 Passkey 重新登入。既有站台移交仍暫停。
+> 升級此版本後，原本不含裝置與工作階段識別的登入需以 Passkey 重新登入。既有站台移交仍暫停，狀態見[換鑰與私密登入](docs/identity-migration.md)。
 
 ## 專案目錄
 
@@ -39,7 +39,7 @@
 | --- | --- | --- |
 | 數位身分 | 裝置 Passkey 登入，依帳戶已啟用的方式恢復 | [身分延續計畫](docs/identity-continuity-plan.md) |
 | 實名驗證 | 身分證＋臉部影像，後台 OCR 與人工複核，IdentityRegistry v2 寫入 L2 | 本文第 9 節 |
-| Sign in with CAFECA | 第三方網站免註冊登入、簽章通道、可驗證的實名資料 | 本文第 1–10 節、[串接指南](docs/integration.md) |
+| Sign in with CAFECA | 私密模式按機構核發專屬代號。公開地址版另見本文下方 | 本文第 1–10 節、[串接指南](docs/integration.md) |
 | 聊天與通話 | 經 DropHere 的文字、位置、檔案與視訊通話；先邀請、對方同意後才能聊天；任一方可刪除聊天室（2027-01-01 起含對方的內容） | 服務條款第五條 |
 | 智能代理 | 有代理管理權的公司代表所登記的 AI Agent，以 MCP（OAuth 2.1）在用戶同意後傳送通知；通知顯示在聊天的「智能代理」區 | `/agent-docs`、服務條款第六條之一 |
 | 區塊鏈智能代理 | CAFECA 擔任 Borg drone 的主人身分發行者：主人合約（ERC-1271）、配對（輸入主人地址或掃 QR）、對話與撥 BOLT | [drone 收件匣與配對](docs/borg-drone-inbox.md)、ADR-15 |
@@ -94,7 +94,7 @@ Caloud 部署會各自啟動 [BorgChain 跟隨節點](docs/caloud.md#borgchain-�
 
 ### 帳戶地址與機構識別碼
 
-公開鏈交易、具名簽署、聯絡邀請及簽署證據可能另外揭露帳戶或公鑰，應分別取得同意。
+建議新機構採用[私密登入](docs/identity-migration.md)，完成登記後以簽發者、機構和專屬的 `sub` 識別本機帳戶。一般登入不回傳錢包地址。公開鏈交易、具名簽署、聯絡邀請及簽署證據可能另外揭露帳戶或公鑰，應分別取得同意。
 
 公開地址版的 `account` 取決於根金鑰和實際部署。請驗證鏈、工廠、帳戶實作與權限。換鏈後能否沿用地址須逐一核對，禁止因地址看似相同就自動合併身分。
 
@@ -105,7 +105,7 @@ Caloud 部署會各自啟動 [BorgChain 跟隨節點](docs/caloud.md#borgchain-�
 
 - **裝置與復原**　Passkey 由使用者的驗證器管理，部分裝置支援同步。鏈上權限與恢復依已啟用的合約及金鑰設定而定。
 - **CAFECA 錢包代送交易、簽發實名證明**：Bundler 把使用者簽好的操作送上鏈、Paymaster 依實名等級贊助 gas；KYC 後台在自己的伺服器驗證證件與臉部影像，通過後在 IdentityRegistry 寫入實名證明。
-- **第三方網站不必信任 CAFECA**：登入簽章綁定網站網域，網站後端用公開 RPC 呼叫 `isValidSignature` 與 `statusOf` 就能驗證身分與實名等級。
+- **第三方驗證**　私密登入須驗證簽發者及機構範圍。公開地址版可透過 RPC 查驗簽章和實名狀態，會向對方揭露可跨站關聯的地址。
 
 ### 身分生命週期
 
@@ -115,7 +115,7 @@ Caloud 部署會各自啟動 [BorgChain 跟隨節點](docs/caloud.md#borgchain-�
 
 ## Sign in with CAFECA：第三方網站登入串接
 
-任何網站都可以讓使用者以 CAFECA 身分登入，**不需要向 CAFECA 註冊、申請 client ID 或 API key**，也不需要 CAFECA 伺服器參與驗證。
+> 以下第 1 至 10 節記錄公開地址版協定，只適用於明確開放該版本的站點。新機構請優先使用[私密模式與後端 SDK](docs/identity-migration.md)。私密模式不支援用公開地址流程作為失敗時的替代方案。
 
 ### 原理
 

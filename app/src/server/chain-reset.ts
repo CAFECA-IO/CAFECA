@@ -139,7 +139,9 @@ export async function runReattest(who: string, opts: { limit?: number } = {}) {
   await writeAudit({ who, action: "chain.reattest.start", deployment: tag, todo: plan.todo.length, skipped: plan.skipped.length });
   for (const i of plan.todo.slice(0, opts.limit ?? plan.todo.length)) {
     try {
-      const r = await attestIdentity(i.account, { subjectType: i.subjectType, level: i.level, claimsRoot: i.claimsRoot, expiry: i.expiry, jurisdiction: i.jurisdiction });
+      const r = await attestIdentity(i.account, {
+        subjectType: i.subjectType, level: i.level, claimsRoot: i.claimsRoot, expiry: i.expiry, jurisdiction: i.jurisdiction,
+      }, { expectedNonce: DEPLOYMENT.identityRegistry ? 0n : undefined });
       results.push({ account: i.account, kind: i.kind, tx: r.v2Tx ?? r.v1Tx });
     } catch (e) {
       results.push({ account: i.account, kind: i.kind, error: e instanceof Error ? e.message.split("\n")[0].slice(0, 300) : String(e) });

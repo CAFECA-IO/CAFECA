@@ -3,6 +3,7 @@
   "private": true,
   "type": "module",
   "scripts": {
+    "test": "cd ../../app && node --conditions react-server --import tsx ../experiments/identity-browser/check.mjs",
     "test:workflows": "cd ../../app && node --conditions react-server --import tsx ../experiments/identity-browser/workflows.mjs",
     "test:company": "cd ../../app && node --conditions react-server --import tsx ../experiments/identity-browser/company.mjs"
   },

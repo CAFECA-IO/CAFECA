@@ -1,6 +1,7 @@
 "use client";
 
 import type { ReactNode } from "react";
+import { usePathname } from "next/navigation";
 import { CardProvider } from "./card-provider";
 import { InboxProvider } from "./inbox-provider";
 import { ChannelInbox } from "./channel-inbox";
@@ -9,6 +10,8 @@ import { ToastProvider } from "./ui";
 import { WalletProvider } from "./wallet-provider";
 
 export function Providers({ children }: { children: ReactNode }) {
+  // Info: (20261222 - Luphia) 隱私登入不啟動錢包同步、聊天室或網站簽章通道。
+  if (usePathname() === "/authorize") return children;
   return (
     <ToastProvider>
       <WalletProvider>

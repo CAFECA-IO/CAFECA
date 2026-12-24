@@ -18,6 +18,8 @@ import { check, maxBytes, maxFiles, sha, type Pair, type Summary } from "./model
 
 // Info: (20261221 - Luphia) Store 新增欄位時，型別檢查強制決定移交策略。從未知版本讀到額外欄位時禁止靜默捨棄。
 const fields = {
+  federation: "map",
+  federationGrants: "expire",
   handles: "map",
   profiles: "map",
   retiredHandles: "map",
@@ -141,6 +143,31 @@ export function validateStore(raw: unknown): asserts raw is Store {
     check(Object.hasOwn(raw as object, key), "STORE_INCOMPLETE");
 }
 
+// Info: (20261222 - Luphia) 隔離換鑰及整站移交共用短期授權失效規則，保留撤銷紀錄、通知與防重送資訊。
+export function expireCredentials(s: Store, time: number) {
+  let invalidated = 0;
+  for (const k of Object.keys(fields) as Key[]) {
+    if (fields[k] !== "expire" || !s[k]) continue;
+    invalidated += count(s[k] as object);
+    if (k === "emailCodes") {
+      for (const c of Object.values(s.emailCodes ?? {})) {
+        c.hash = "";
+        c.exp = 0;
+      }
+    } else Object.assign(s, { [k]: {} });
+  }
+  for (const pair of Object.values(s.borgPairs ?? {})) {
+    if (pair.status === "pending") {
+      invalidated++;
+      pair.status = "expired";
+      pair.endedAt = time;
+      pair.expiresAt = time;
+      delete pair.codeHash;
+    }
+  }
+  return invalidated;
+}
+
 export function transform(raw: unknown, time: number, pair?: Pair) {
   validateStore(raw);
   validateLegacyChat(raw);
@@ -216,26 +243,7 @@ export function transform(raw: unknown, time: number, pair?: Pair) {
   const keys = Object.values(s.identityKeys ?? {}).flatMap((group) => Object.values(group));
   for (const k of keys)
     check(k.qx && k.qy && k.rpIdHash && (!k.revokedAt || k.revokedAt >= k.addedAt), "IDENTITY_KEY_INVALID");
-  let invalidated = 0;
-  for (const k of Object.keys(fields) as Key[]) {
-    if (fields[k] !== "expire" || !s[k]) continue;
-    invalidated += count(s[k] as object);
-    if (k === "emailCodes") {
-      for (const c of Object.values(s.emailCodes ?? {})) {
-        c.hash = "";
-        c.exp = 0;
-      }
-    } else Object.assign(s, { [k]: {} });
-  }
-  for (const pair of Object.values(s.borgPairs ?? {})) {
-    if (pair.status === "pending") {
-      invalidated++;
-      pair.status = "expired";
-      pair.endedAt = time;
-      pair.expiresAt = time;
-      delete pair.codeHash;
-    }
-  }
+  const invalidated = expireCredentials(s, time);
   if (s.borgSettings) {
     check(!s.borgSettings.chainId || s.borgSettings.chainId === 28222, "WRONG_CHAIN");
     delete s.borgSettings.rpcUrl;

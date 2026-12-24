@@ -17,6 +17,7 @@ import { useConfirm } from "@/components/admin-ui";
 import { PairApprove } from "@/components/pair-approve";
 import { SignInHistory } from "@/components/signin-history";
 import { ProtectionPanel } from "@/components/protection-panel";
+import { IdentityPermissions } from "@/components/identity-permissions";
 import { DisclosurePanel } from "@/components/disclosure-panel";
 import { TermsSummary } from "@/components/terms-gate";
 import { UpgradePanel } from "@/components/upgrade-panel";
@@ -379,6 +380,7 @@ function SecurityBody() {
       )}
 
       <SignInHistory account={w.address} />
+      <IdentityPermissions key={w.address} />
 
       <DisclosurePanel w={w} />
 

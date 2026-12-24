@@ -12,9 +12,10 @@ import {
   type KycCredential,
   type KycCredentialMessage,
 } from "@/lib/kyc-credential";
-import { kycSigner, pairwiseMac, signTypedDataWith } from "./keys";
+import { kycSigner, pairwiseMac, signTypedDataWith, type DigestSigner } from "./keys";
 import { identityState } from "./identity";
-import { read, type KycCase } from "./store";
+import { read, update, type KycCase } from "./store";
+import { allowLegacy, captureCredential, directory, ensure, rememberLegacy, saveDirectory } from "./federation/vault";
 
 /**
  * Info: (20260929 - Luphia)
@@ -80,14 +81,37 @@ export async function availableClaims(account: Address): Promise<AvailableClaims
   };
 }
 
+// Info: (20261222 - Luphia) 分批換鑰期間只用該帳戶鏈上登記的簽發者，不放寬既有憑證的驗章條件。
+export async function signerForCredential(address: Address, get: typeof kycSigner = kycSigner): Promise<DigestSigner> {
+  for (const slot of ["current", "next"] as const) {
+    const signer = get(slot);
+    if ((await signer.address()).toLowerCase() === address.toLowerCase()) return signer;
+  }
+  throw new Error("無可用的登記簽發者");
+}
+
 export async function issueCredential(account: Address, p: { audience: string; nonce: string; claims: string[] }): Promise<KycCredential | null> {
+  ensure(await allowLegacy(), "legacy_disabled", 410);
   if (!DEPLOYMENT.identityRegistry) throw new Error("IdentityRegistry v2 尚未部署，無法簽發 KYC Credential");
   const want = p.claims.filter((c): c is CredentialClaim => (CREDENTIAL_CLAIMS as readonly string[]).includes(c));
   if (!want.length) return null;
   const [src, st] = await Promise.all([sourceOf(account), identityState(account)]);
   if (!st || st.status !== IdentityStatus.ACTIVE || st.effectiveLevel < 2 || !src) throw new Error("目前沒有有效的 L2 實名證明");
 
-  const pid = want.includes("pairwise_id") && src.idHash ? await pairwiseId(src.idHash, p.audience) : null;
+  let pid: Hex | null = null;
+  if (want.includes("pairwise_id") && src.idHash) {
+    const index = src.idHash;
+    if (process.env.CAFECA_FEDERATION === "capture") {
+      pid = await update(async (s) => {
+        const d = directory(s);
+        const mac = pairwiseMac();
+        ensure(d.mode === "capture" && mac, "legacy_disabled", 410);
+        const val = await rememberLegacy(d, index, p.audience, mac);
+        saveDirectory(s, d);
+        return val;
+      });
+    } else pid = await pairwiseId(index, p.audience);
+  }
   const value: Record<CredentialClaim, string | null> = {
     legal_name: src.name ?? null,
     doc_type: src.docType ?? null,
@@ -115,7 +139,14 @@ export async function issueCredential(account: Address, p: { audience: string; n
     entityName: has("entity_name") ? value.entity_name! : "",
     disclosed: disclosedString(disclosed),
   };
-  const signature = await signTypedDataWith(kycSigner(), kycCredentialTypedData(CHAIN_ID, DEPLOYMENT.identityRegistry, message) as TypedDataDefinition);
+  const signature = await signTypedDataWith(await signerForCredential(st.signer), kycCredentialTypedData(CHAIN_ID, DEPLOYMENT.identityRegistry, message) as TypedDataDefinition);
+  if (process.env.CAFECA_FEDERATION === "capture" && !src.entityUbn) {
+    await update((s) => {
+      const d = directory(s);
+      captureCredential(d, p.audience, account, signature);
+      saveDirectory(s, d);
+    });
+  }
   return { message, signature };
 }
 

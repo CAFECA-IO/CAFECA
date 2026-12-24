@@ -52,6 +52,7 @@ const nextConfig: NextConfig = {
   async rewrites() {
     return [
       { source: "/.well-known/cafeca-configuration", destination: "/api/signin/config" },
+      { source: "/.well-known/openid-configuration", destination: "/api/federation/configuration" },
       // Info: (20261209 - Luphia) AI Agent（MCP）：OAuth 2.1 授權伺服器與受保護資源的中繼資料、MCP 端點
       { source: "/.well-known/oauth-authorization-server", destination: "/api/oauth/metadata" },
       { source: "/.well-known/oauth-authorization-server/mcp", destination: "/api/oauth/metadata" },
@@ -71,6 +72,13 @@ const nextConfig: NextConfig = {
     ];
     return [
       { source: "/sdk/:path*", headers: [{ key: "access-control-allow-origin", value: "*" }, { key: "cache-control", value: "public, max-age=300" }] },
+      { source: "/authorize", headers: [
+        { key: "Referrer-Policy", value: "no-referrer" },
+        { key: "Content-Security-Policy", value: "frame-ancestors 'none'; base-uri 'none'; form-action 'none'; object-src 'none'; connect-src 'self'" },
+        { key: "X-Frame-Options", value: "DENY" },
+        { key: "Cross-Origin-Opener-Policy", value: "same-origin" },
+        { key: "Cache-Control", value: "private, no-store" },
+      ] },
       { source: "/mcp", headers: cors },
       { source: "/api/mcp", headers: cors },
       { source: "/api/oauth/:path(token|revoke)", headers: cors },

@@ -49,20 +49,30 @@ function localAddress(value: string) {
 
 // Info: (20261221 - Luphia) 只處理記憶體中的副本。一般配對、未配對及正式移交均拒絕私鑰和演練專用參照。
 export function prepareOperators(store: Store, pair?: Pair) {
-  const records = Object.entries(store.agents);
-  if (!records.length) return 0;
+  if (!Object.keys(store.agents).length) return 0;
   check(pair?.rehearsalOnly === true && pair.expires > Date.now(), "OPERATOR_KEY_IN_STORE");
+  return projectOperators(store, pair.side);
+}
+
+// Info: (20261222 - Luphia) 專供離線核對副本，拒絕混合來源私鑰及既有演練參照。
+export function isolateOperators(store: Store, protectedValues: string[]) {
+  const side = Object.values(store.agents).some((a) => Object.hasOwn(a, "operatorKey")) ? "source" : "target";
+  return projectOperators(store, side, protectedValues);
+}
+
+function projectOperators(store: Store, side: Pair["side"], protectedValues?: string[]) {
+  const records = Object.entries(store.agents);
   const keys = new Set<string>();
   const references = new Set<string>();
   for (const [id, a] of records) {
-    if (pair.side === "target") {
+    if (side === "target") {
       check(a && !Object.hasOwn(a, "operatorKey"), "OPERATOR_KEY_IN_STORE");
       validateRecord(id, a, "operatorKeyRef");
       check(a.operatorKeyRef === reference(a) && !references.has(a.operatorKeyRef), "OPERATOR_REFERENCE_INVALID");
       references.add(a.operatorKeyRef);
       continue;
     }
-    check(pair.side === "source", "WRONG_ENVIRONMENT");
+    check(side === "source", "WRONG_ENVIRONMENT");
     validateRecord(id, a, "operatorKey");
     const { operatorKey, ...publicData } = a;
     check(
@@ -79,7 +89,7 @@ export function prepareOperators(store: Store, pair?: Pair) {
   if (keys.size) {
     // Info: (20261221 - Luphia) 若同一把舊金鑰也出現在其他紀錄或送驗設定，整次作業停止，不改寫原始檔案。
     const snapshot = JSON.stringify(store).toLowerCase();
-    const services = JSON.stringify(rehearsalMaterial(process.env)).toLowerCase();
+    const services = JSON.stringify(protectedValues ?? rehearsalMaterial(process.env)).toLowerCase();
     for (const key of keys) check(!snapshot.includes(key) && !services.includes(key), "OPERATOR_KEY_REUSED");
   }
   return records.length;

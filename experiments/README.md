@@ -1,0 +1,41 @@
+# 身分延續實驗
+
+本目錄用合成資料及一次性的本機測試環境。沒有 production 連線設定。禁止以真實證件、金鑰、帳戶、舊會員簽章或真實資料卷進行測試。結果與限制見[換鑰與私密登入](../docs/identity-migration.md)。
+
+## 應用與合約
+
+使用 Node.js 24、已安裝的專案相依套件與 Foundry。下列命令從專案根目錄執行。
+
+```sh
+(cd contracts && forge test --offline)
+(cd app && npm run lint && npm exec --offline -- next typegen && npm run typecheck)
+(cd app && node --import tsx --conditions react-server --test 'src/**/*.test.ts')
+```
+
+## 共同資格與隱藏帳戶證明
+
+```sh
+cd experiments/private-proof
+npm ci --ignore-scripts
+npm run setup
+npm test
+npm run test:combined
+PILOT_BENCH=1 npm run test:combined
+```
+
+- 先在 `contracts` 建置 Forge 合約以提供 `out/`。初次 `setup` 需要 Git、公開依賴和 CRS。使用固定版本的 [Noir SHA-256](https://github.com/noir-lang/sha256) 與 Barretenberg，核對 [dependencies.sha256](private-proof/dependencies.sha256)。本機的 `crs`、`sha256` 和 `target` 不納入版本控制。變更相依套件、電路或驗證金鑰時先獨立評估，不能因測試失敗直接更新預期摘要。
+- [電路](private-proof/src/main.nr)核對機構與會員代號的測試綁定、隱藏帳戶與裝置的成員路徑，以及本次 Passkey 挑戰。驗證端根據自己的來源、動作、隨機挑戰、授權版本、兩份共同狀態及可信公鑰重建公開輸入。實作參照 [Noir 的簽章驗證](https://www.noir-lang.org/docs/libraries/standard_library/cryptographic_primitives/signatures) 及 [Barretenberg 的 WASM 介面](https://barretenberg.aztec.network/docs/how_to_guides/on-the-browser/)。
+- 預設採 [EDR 記憶體鏈](private-proof/embedded.mjs)，沒有對外 RPC 監聽。兩個實例分別從帳戶與實名事件找候選者、查合約並比對狀態根、交易根、收據根及高度。若要另用 Anvil，在已允許回環監聽的環境執行 `PILOT_EVM=anvil npm test`，它只建立自己的兩台回環測試節點。重播時兩鏈可有不同區塊雜湊，兩個雜湊一併綁定到測試快照。
+- [證明測試](private-proof/proof.test.mjs)核對成員數、原型及公司排除、錯配、過期、重播、撤回、來源分歧、停權、復原資格及撤銷。[整合測試](private-proof/combined.test.mjs)用同一組機構、合成帳戶及裝置，輪替實名簽發者並轉換資料兩次，接著核對 A 與 B 的結果。A 直接讀取合成鏈的指定高度，對外路由依舊要求 CAFECA 專案節點。B 使用模擬的綁定簽發者，未提供外部端點。
+- 一般測試每個模式各執行兩次。指定 `PILOT_BENCH=1` 時各執行 20 次。只記錄統計與固定結果，快照時間為合成鏈時間。兩個 EVM 使用相同軟體，沒有證明多個營運者或不同客戶端的一致性。
+
+## 瀏覽器與原 Passkey
+
+在獨立的專案副本執行，排除所有實站 `.env*`、資料卷與未納入 Git 的部署檔。確認該副本已安裝應用程式套件，提供本機 Chrome 執行檔路徑於 `CHROME_BIN`，或使用 Playwright 已安裝的 Chromium。
+
+```sh
+(cd app && CAFECA_STANDALONE=1 CALOUD_ENV=verify NEXT_TELEMETRY_DISABLED=1 npm run build)
+(cd experiments/identity-browser && npm ci --ignore-scripts && npm test)
+```
+
+限制本機 IPC 的環境可用 `npm run build -- --webpack` 驗證相同的 standalone 輸出。[瀏覽器案例](identity-browser/check.mjs)需要本機回環監聽及無頭 Chrome，使用全新瀏覽器環境及兩個虛擬驗證器。網站回呼由測試攔截。測試驗證後台原權限、一般會員登入、授權取消、重啟與換鑰後的工作階段、舊介面停用及回呼隱私。正式角色、硬體裝置、歷史錢包及 Caloud 接管仍須另行驗收。

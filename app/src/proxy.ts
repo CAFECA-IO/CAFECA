@@ -1,5 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { frozen } from "@/server/migration/control";
+import { allowLegacy } from "@/server/federation/vault";
 
 const allowed = new Set([
   "/api/rpc",
@@ -14,8 +15,14 @@ const allowed = new Set([
 ]);
 
 // Info: (20261221 - Luphia) 連 GET 都可能建立登入挑戰或更新活動紀錄。停寫採白名單，僅保留唯讀查核、簽署的交接及健康頁。
-export function proxy(req: NextRequest) {
+export async function proxy(req: NextRequest) {
   const path = req.nextUrl.pathname;
+  if (path.startsWith("/dl/") && !["/dl/pair", "/dl/id", "/dl/ticket", "/dl/recover", "/dl/pay"].includes(path)
+    && !(await allowLegacy())) {
+    return new Response("舊版網站登入與簽章通道已停止。請由原網站重新發起隱私登入。", {
+      status: 410, headers: { "cache-control": "no-store", "content-type": "text/plain; charset=utf-8" },
+    });
+  }
   if (
     !frozen() ||
     allowed.has(path) ||

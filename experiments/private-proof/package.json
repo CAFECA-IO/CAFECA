@@ -1,0 +1,19 @@
+{
+  "name": "cafeca-private-proof-pilot",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "setup": "node setup.mjs",
+    "test": "node --test proof.test.mjs",
+    "test:combined": "cd ../../app && node --import \"$(node -p \"require.resolve('tsx')\")\" --conditions react-server --test ../experiments/private-proof/combined.test.mjs"
+  },
+  "devDependencies": {
+    "@aztec/bb.js": "5.3.0",
+    "@noble/curves": "1.9.1",
+    "@noir-lang/noir_js": "1.1.0",
+    "@noir-lang/noir_wasm": "1.1.0",
+    "@nomicfoundation/edr": "0.27.2",
+    "viem": "2.58.10"
+  }
+}

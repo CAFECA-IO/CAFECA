@@ -92,7 +92,7 @@ PUBLIC_ORIGIN=https://cafeca.io npm run deploy:server
 
 | 檢查 | 自動修復 |
 | --- | --- |
-| 錢包服務回應、設定檔含合約位址、`/start`／`/wallet`／`/admin` 可開啟 | 重新啟動 → 重新建置後啟動 → `npm ci`、建置後啟動（建置不存在或比程式碼舊時直接重新建置） |
+| 錢包服務回應、設定檔含合約位址、`/start`／`/id`／`/admin` 可開啟 | 重新啟動 → 重新建置後啟動 → `npm ci`、建置後啟動（建置不存在或比程式碼舊時直接重新建置） |
 | 事件索引 5 分鐘沒有進度且落後超過 `INDEX_MAX_LAG` 區塊 | 重新啟動 → 索引資料移到 `data/index.broken-<時間>` 重新同步 |
 | 排程（身分同步、法人監控、每日維護） | 重新寫入 crontab |
 | KYC 模型 | `npm run fetch-models` |
@@ -129,7 +129,7 @@ PUBLIC_ORIGIN=https://cafeca.io npm run deploy:server
 | `/admin/disclosures` | 資料調閱雙人覆核：法律依據、客戶關係證明、當事人同意、資料預覽；第一位核准欄位、第二位（不同人）放行或退件 | §16.6 P2 |
 | `/admin/audit` | 稽核紀錄（hash-chained）：查詢與整條鏈驗證，竄改或刪除任一筆都會指出位置 | §16.6 P2 |
 | `/admin/limits` | 交易額度管理（只給管理者）：查詢帳戶額度與今日已用、調升或調降（原因碼＋備註必填）、鏈上調整紀錄 | §4.3 |
-| `/dl/auth` | Sign in with CAFECA：第三方網站免註冊登入（彈出視窗／整頁導向／跨裝置 QR），顯示網域與第一次連線提醒、可取消提供的資料；`/security` 列出登入過的網站。串接說明見[根目錄 README](../README.md#sign-in-with-cafeca第三方網站登入串接) | §15 |
+| `/dl/auth` | Sign in with CAFECA：公開地址版網站登入（私密模式改用登記機構流程）（彈出視窗／整頁導向／跨裝置 QR），顯示網域與第一次連線提醒、可取消提供的資料；`/security` 列出登入過的網站。串接說明見[根目錄 README](../README.md#sign-in-with-cafeca第三方網站登入串接) | §15 |
 | `/dl/sign` | 簽章通道：登入時同意開啟後，網站可請你簽署訊息、EIP-712 或付款；並列顯示網站說明與錢包解析的實際內容，逐筆確認；跨裝置經加密中繼，錢包開啟時跳出提示；`/security` 可關閉通道 | §15.8 |
 | `/recover` | 找到身分 → 新裝置建立金鑰 → 實體卡立即新增，或以證件＋臉部影像讓平台備援金鑰發起恢復（48h／有卡 7 天） | §5 |
 
@@ -244,18 +244,19 @@ npm run build
 | --- | --- |
 | `PKCS11_MODULE` | HSM 廠商的 PKCS#11 函式庫路徑（測試用 SoftHSM：`/usr/lib/softhsm/libsofthsm2.so`） |
 | `PKCS11_TOKEN_LABEL`、`PKCS11_PIN` | token（partition）名稱與使用者 PIN |
-| `PKCS11_KYC_SIGNER_LABEL`、`PKCS11_PAIRWISE_LABEL`、`PKCS11_DISCLOSURE_LABEL` | 目前使用的金鑰 label（由 cutover 自動寫入） |
+| `PKCS11_KYC_SIGNER_LABEL`、`PKCS11_PAIRWISE_LABEL`、`PKCS11_DISCLOSURE_LABEL` | 目前各用途的標籤。舊代號完成接續後撤下 pairwise 標籤 |
+| `PKCS11_LOGIN_LABEL`、`PKCS11_NEXT_LOGIN_LABEL` | 私密登入使用的 P-256 簽章者及預告公鑰，與調閱簽章分開管理 |
 
-從 `.env.local` 的金鑰換到 HSM：先設好 `PKCS11_MODULE`、`PKCS11_TOKEN_LABEL`、`PKCS11_PIN` 與 `KEY_BACKEND_NEXT=pkcs11`，`npm run cutover -- prepare` 會在 HSM 內產生下一把簽章金鑰、新的 pairwise 金鑰與資料包簽章金鑰，`npm run hsm -- status` 檢查每把金鑰存在、不可匯出並做一次簽章自我測試；之後照下面的切換步驟 `execute`，完成後 `.env.local` 改為 `KEY_BACKEND=pkcs11`，明文金鑰移除（備份檔確認後請安全刪除）。正式模式的上線閘門要求簽章金鑰在 HSM。`pkcs11js` 是 optionalDependency（原生模組，伺服器需要編譯工具），沒有 HSM 的環境安裝失敗也不影響。已用 SoftHSM 完成演練；實體 HSM 請確認廠商支援 secp256k1（`CKM_ECDSA` 搭配 OID 1.3.132.0.10）。
+使用 `npm run hsm -- status` 在隔離環境檢查指定物件。實際生產環境須驗證廠商模組、不可匯出屬性、備援、權限與稽核。切換全站後端會同時影響多個角色，須獨立驗收。詳見[身分延續與私密登入](../docs/identity-migration.md)。
 
-**切換正式 KYC 簽章者（P3-A5）**：
+**正式 KYC 簽章者的同級輪替**
 
-1. `npm run cutover -- prepare`：產生下一把簽章金鑰與新的 pairwise 金鑰（`.env.local` 的 `NEXT_KYC_SIGNER_KEY`、`NEXT_KYC_PAIRWISE_KEY`），印出新簽章者位址。
-2. `npm run cutover -- plan`：列出會以新簽章者重新簽發的帳戶（案件由自動驗證或人工複核核准；法人經人工或工商憑證驗證），以及需要重新驗證的帳戶（原型期放行）。不送任何交易。
-3. `npm run cutover -- execute`：上線閘門必須通過。依序登記新簽章者為 PRODUCTION（v1、v2）→ 重新簽發 → 標記需要重新驗證並把 v1 降為 L0 → 移除舊簽章者（原型期證明在鏈上降為 L0）→ `.env.local` 換成新金鑰（舊檔備份為 `.env.cutover-<時間>.local`）。每一步都可重跑。治理權在多簽時，會印出要由多簽送出的交易，送出後再重跑。
-4. 重新啟動服務。需要重新驗證的使用者在 `/kyc` 會看到提示；pairwise 金鑰一併更換，依賴方先前拿到的 `pairwise_id` 全部失效，請事先通知。
+1. `npm run cutover -- prepare` 只準備下一把 KYC 簽章金鑰。一般輪替保留 `KYC_PAIRWISE_KEY` 和調閱金鑰。從舊 HMAC 轉入離線對照需另做盤點。
+2. `npm run cutover -- plan` 使用 CAFECA 自有節點，核對鏈、事件、帳戶、案件及兩代簽發權，僅列出計數。沒有有效樣本、發行紀錄缺漏、復原待決、曾退役的目標簽發者或原型資格都會阻擋輪替。暫停、撤銷及過期的紀錄保留原狀。
+3. `execute` 會動用真實治理與交易權限。僅限另行授權的維護窗口，先停止並行簽發、核對計畫、備份與回復條件。工具登記同級新簽發者，保留 v2 的類別、等級、效期、管轄地與證據，逐筆固定序號，重新檢查資格後移除兩代舊簽發權。原 v1 紀錄保留。多簽提案、狀態異動或執行中斷時先重新盤點。
+4. 完成後檢查 `.env.cutover-<時間>.local` 的保護、環境變數實際來源與服務重啟結果。輪替簽發者不會解除固定治理權。禁止把此步當作正式站台移交驗收。
 
-本機演練可加 `--skip-gate`（只允許連到本機 RPC）。
+只有非正式模式、回環 HTTP RPC 與鏈 ID 31337 的隔離演練能用 `--skip-gate`。不開放由該命令直接提升原型資格或切換全站後端。
 
 **治理權移交多簽（P3-A2）**：
 
@@ -265,7 +266,7 @@ npm run build
 4. 各成員在自己的裝置 `MULTISIG_SIGNER_KEY=0x… npm run multisig -- sign <提案檔>`，達門檻後 `npm run multisig -- execute <提案檔>`。
 5. 之後登記或移除 KYC 簽章者都要多簽：`npm run cutover -- execute` 遇到多簽會印出 `npm run multisig -- propose …`，執行、簽署後重跑即可。`npm run multisig -- status` 查看目前狀態。
 
-額度管理權（`limitAdmin`）預設**不**移交：`/admin/limits` 由營運錢包直接調整，移交後後台無法調整。要移交請加 `handover --limits`。v1 AttestationRegistry 的治理權是 immutable，只能留在部署者（只影響綁卡門檻，依賴方讀 v2）。
+額度管理權（`limitAdmin`）預設**不**移交：`/admin/limits` 由營運錢包直接調整，移交後後台無法調整。要移交請加 `handover --limits`。v1 `AttestationRegistry` 的治理者固定。兩代 Keyring 與 Recovery 都仍依賴它。即使依賴方改讀 v2，舊治理者仍有權限，正式移交繼續阻擋。詳見[治理與撤權條件](../docs/identity-migration.md#驗收與限制)。
 
 **依賴方資料調閱（規格 §16.6 P2）**：依賴方（交易所等）平常只拿得到使用者同意提供的 claims；遇到洗錢防制調查或司法機關調閱，才以這個 API 申請 CAFECA 保存的實名資料（`src/server/disclosure.ts`）。
 

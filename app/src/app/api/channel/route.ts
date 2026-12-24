@@ -1,4 +1,5 @@
 import { MAX_PENDING, type Box } from "@/lib/channel";
+import { allowLegacy } from "@/server/federation/vault";
 
 /**
  * Info: (20260927 - Luphia)
@@ -48,6 +49,7 @@ export function OPTIONS() {
 }
 
 export async function POST(req: Request) {
+  if (!(await allowLegacy())) return json({ error: "legacy_disabled" }, 410);
   sweep();
   const body = (await req.json().catch(() => null)) as { op?: string; box?: Box; ch?: string } | null;
   if (!body) return json({ error: "bad_request" }, 400);
@@ -74,7 +76,8 @@ export async function POST(req: Request) {
   return json({ error: "bad_request" }, 400);
 }
 
-export function GET(req: Request) {
+export async function GET(req: Request) {
+  if (!(await allowLegacy())) return json({ error: "legacy_disabled" }, 410);
   sweep();
   const q = new URL(req.url).searchParams;
   const chs = (q.get("ch") ?? "").split(",").filter((c) => CH.test(c)).slice(0, 50);

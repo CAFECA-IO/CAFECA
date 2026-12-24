@@ -115,7 +115,7 @@ test("最終驗收回執只接受本次快照及完整鏈歷史，重複送達�
   assert.ok(frozen(dir));
 });
 
-test("接管前可中止，交出權限時先持久化停寫，遺失回應可取回原憑證且不再允許回切", async () => {
+test("未撤除舊治理權不簽發新接管憑證，歷史已停寫的作業仍可取回原憑證且不再允許回切", async () => {
   const { operator } = await import("./operator");
   const { source, target } = pair();
   const dir = folder();
@@ -155,7 +155,18 @@ test("接管前可中止，交出權限時先持久化停寫，遺失回應可�
     operator(source, request("release", start.revision, "broken"), () => {}, dir),
     /INVALID_PACKAGE/,
   );
-  const result = await operator(source, release, () => assert.fail(), dir);
+  await assert.rejects(operator(source, release, () => assert.fail(), dir), /GOVERNANCE_IMMUTABLE/);
+  assert.equal(readControl(dir)?.phase, "VERIFIED");
+  assert.equal(readControl(dir)?.release, undefined);
+  // Info: (20261222 - Luphia) 模擬升級前已交出的既有憑證，禁止靠重試製造第二份或讓原站重新接管。
+  const original = await seal(source, "release", Buffer.from(JSON.stringify({ id: source.id, digest, epoch: 2, at: Date.now() })));
+  commit(source, change("release", "operator", start.revision), (s) => {
+    s.epoch = 2;
+    s.phase = "RELEASED";
+    s.release = original;
+  }, dir);
+  const result = await operator(source, request("release", 2), () => assert.fail(), dir);
+  assert.ok("grant" in result && result.grant === original);
   assert.equal(result.phase, "RELEASED");
   assert.equal(frozen(dir), true);
   assert.ok("grant" in result && result.grant);

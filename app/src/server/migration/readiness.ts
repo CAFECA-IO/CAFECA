@@ -6,6 +6,8 @@ import { privateKeyToAccount } from "viem/accounts";
 import { deploymentSnapshot, deploymentTag, type Deployment } from "@/lib/config";
 import { nodeStatus } from "../borg-node";
 import { canOpenLink } from "../drophere";
+import { unlock, vaultKey } from "../federation/vault";
+import { localRotationReport } from "./identity-rotation";
 import { env } from "../env";
 import { backendName, disclosureSigner, kycSigner, pairwiseMac, rehearsalSigners } from "../keys";
 import { pkcs11DigestSignerByLabel, pkcs11Extractable, pkcs11MacByLabel } from "../keys-pkcs11";
@@ -17,7 +19,7 @@ import { borgServiceKeys, isBorgServiceKey, serviceKeys, type Material } from ".
 import { activePair, pendingPair } from "./enrollment";
 import { descriptor, fingerprint } from "./receiver";
 import { requireHistory } from "./history";
-import { inspect, requireEmpty, targetAudit, targetContents } from "./inventory";
+import { inspect, readJson, requireEmpty, targetAudit, targetContents, validateStore } from "./inventory";
 import {
   check,
   derive,
@@ -36,6 +38,15 @@ import {
 // Info: (20261221 - Luphia) 後台指定的 HSM 物件可能與環境變數不同。標籤只存在加密快照，兩端必須取得同一個地址或 MAC。
 export async function storedKeyProof(p: Pair, s: Store) {
   const proof: string[] = [];
+  if (s.federation || process.env.CAFECA_FEDERATION) {
+    try {
+      const d = unlock(s, vaultKey(), env.recordSecret());
+      check(d.issuer === origin && d.mode === process.env.CAFECA_FEDERATION, "VAULT_UNVERIFIED");
+      proof.push("identity-directory", mac(derive(p, "directory"), JSON.stringify(d)));
+    } catch {
+      check(false, "VAULT_UNVERIFIED");
+    }
+  }
   // Info: (20261221 - Luphia) 代理、擁有人、通道與操作者參照共同綁定到本次預檢，還原時由接收端重算。
   for (const id of Object.keys(s.agents).sort()) {
     const a = s.agents[id];
@@ -274,7 +285,15 @@ export async function localReport(dir = paths()) {
     }
   }
   let summary: Summary | undefined;
+  let rotation: ReturnType<typeof localRotationReport> | undefined;
   if (side === "source" && (site === origin || p)) {
+    try {
+      const raw = readJson(join(dir.original, "store.json"));
+      validateStore(raw);
+      rotation = localRotationReport(raw);
+    } catch {
+      // Info: (20261222 - Luphia) 獨立盤點失敗時顯示未知，完整預檢仍保留原始錯誤。
+    }
     try {
       const inv = inspect(dir.original, Date.now(), deploymentSnapshot(), false, p ?? pending);
       summary = inv.summary;
@@ -294,6 +313,7 @@ export async function localReport(dir = paths()) {
     errors,
     summary,
     readyForProduction,
+    rotation,
     paired: !!p,
     rehearsalOnly: !!(p ?? pending)?.rehearsalOnly,
     pendingPin: pending && fingerprint(descriptor(pending)),

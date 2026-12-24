@@ -112,7 +112,9 @@ if [ -z "$(env_get KYC_REVIEW_TOKEN)" ]; then
 else
   ok "KYC_REVIEW_TOKEN 已設定"
 fi
-if [ -z "$(env_get KYC_PAIRWISE_KEY)" ]; then
+if [ -n "${CAFECA_FEDERATION:-$(env_get CAFECA_FEDERATION)}" ]; then
+  ok "身分對照由離線初始化管理，略過 KYC_PAIRWISE_KEY 自動產生"
+elif [ -z "$(env_get KYC_PAIRWISE_KEY)" ]; then
   env_set KYC_PAIRWISE_KEY "$(node -e 'console.log(require("crypto").randomBytes(32).toString("hex"))')"
   ok "已產生 KYC_PAIRWISE_KEY（pairwise_id 的 HMAC 金鑰；一旦使用就不可更換，否則依賴方看到的同一人識別碼會全部改變）"
 else

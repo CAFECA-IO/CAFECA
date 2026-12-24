@@ -1,6 +1,7 @@
 import { getAddress, isAddress, type Address } from "viem";
 import { Role, roleOf } from "@/server/entity";
 import { availableClaims, issueCredential } from "@/server/kyc-credential";
+import { allowLegacy } from "@/server/federation/vault";
 import { handle, HttpError, requireSession } from "@/server/session";
 
 /**
@@ -45,6 +46,7 @@ async function subjectOf(me: Address, account: unknown): Promise<Address> {
 
 export const GET = handle(async (req: Request) => {
   sameOrigin(req);
+  if (!(await allowLegacy())) throw new HttpError(410, "legacy_disabled");
   const me = await requireSession();
   const subject = await subjectOf(me, new URL(req.url).searchParams.get("account"));
   return Response.json(await availableClaims(subject), { headers: { "cache-control": "no-store" } });
@@ -52,6 +54,7 @@ export const GET = handle(async (req: Request) => {
 
 export const POST = handle(async (req: Request) => {
   sameOrigin(req);
+  if (!(await allowLegacy())) throw new HttpError(410, "legacy_disabled");
   const me = await requireSession();
   const body = (await req.json().catch(() => null)) as { audience?: unknown; nonce?: unknown; claims?: unknown; account?: unknown } | null;
   const subject = await subjectOf(me, body?.account);

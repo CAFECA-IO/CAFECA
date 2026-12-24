@@ -889,3 +889,36 @@ test("只接受限本次演練的三把 BORG 參照和正確主人件數，拒�
     assert.ok(!existsSync(candidate(dst, target, "rehearsal")));
   }
 });
+
+test("獨立換鑰驗收也只保留付款及 BORG 公開參照，核對來源與重算原地址", async () => {
+  const { store, refs, secrets, record, id } = await borgFixture();
+  const { initialize } = await import("../federation/vault");
+  const { rotateIdentityData, rotationPacket, verifyRotationPacket, temporaryKeys } = await import("./identity-rotation");
+  const vault = randomBytes(32);
+  const prev = process.env.CAFECA_IDENTITY_VAULT_KEY;
+  try {
+    process.env.CAFECA_IDENTITY_VAULT_KEY = vault.toString("hex");
+    const session = process.env.SESSION_SECRET!;
+    const source = { vault, session, record: process.env.CAFECA_RECORD_SECRET || session };
+    const target = temporaryKeys();
+    await initialize(store, "private", null);
+    const raw = JSON.stringify(store);
+    const result = await rotateIdentityData(store, { source, target, documents: [], origins: [], legacy: null });
+    const packet = rotationPacket(store, result.projection, target);
+    const isolated = verifyRotationPacket(store, packet, target);
+    assert.deepEqual(isolated.borgSettings?.sourceKeyRefs, refs);
+    assert.deepEqual(isolated.agents, { [id]: record });
+    assert.deepEqual(isolated.borgOwners, store.borgOwners);
+    assert.equal(JSON.stringify(store), raw);
+    for (const item of [packet, JSON.stringify(result), JSON.stringify(isolated)]) {
+      assert.ok(secrets.every((secret) => !item.includes(secret)));
+    }
+    const changed = structuredClone(store);
+    changed.borgOwners[addr(71)].salt = ZERO32;
+    const invalid = rotationPacket(changed, result.projection, target);
+    assert.throws(() => verifyRotationPacket(changed, invalid, target), /BORG_OWNER_MISMATCH/);
+  } finally {
+    if (prev === undefined) delete process.env.CAFECA_IDENTITY_VAULT_KEY;
+    else process.env.CAFECA_IDENTITY_VAULT_KEY = prev;
+  }
+});

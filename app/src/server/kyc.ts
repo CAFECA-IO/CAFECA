@@ -9,7 +9,11 @@ import { update, type KycCase } from "./store";
 
 /** Info: (20260927 - Luphia) KYC 紀錄的本人識別：身分證字號只保存 HMAC（由後台 OCR 擷取後計算） */
 export function kycIdHash(idNumber: string) {
-  return createHmac("sha256", env.kycRecordSecret()).update(idNumber.trim().toUpperCase()).digest("hex");
+  return documentIndex(idNumber, env.recordSecret());
+}
+
+export function documentIndex(idNumber: string, recordSecret: string) {
+  return createHmac("sha256", recordSecret + ":kyc-record").update(idNumber.trim().toUpperCase()).digest("hex");
 }
 
 export const LIVENESS_ACTIONS = ["up", "down", "left", "right", "blink", "speak"] as const;

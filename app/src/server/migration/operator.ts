@@ -9,6 +9,7 @@ import { inspect } from "./inventory";
 import { history, requireHistory, rpc } from "./history";
 import { manifest, readPart } from "./package";
 import { checkReferences, cleanTarget, diagnoseTarget, keyProof, productionGate, storedKeyProof } from "./readiness";
+import { requireFinalTransfer } from "./identity-rotation";
 import { check, issue, paths, type Control, type Pair, type Paths } from "./model";
 import { message, seal, unseal, type Envelope } from "./transport";
 import { current, reload, sealSource, sourceAction, type Schedule } from "./workflow";
@@ -33,6 +34,7 @@ export function view(s: Control) {
 export async function verifyCandidate(p: Pair, s: Control, dir: Paths) {
   check(s.side === "target" && s.report?.kind === "final", "REPORT_MISSING");
   productionGate();
+  requireFinalTransfer();
   cleanTarget(dir, p);
   const root = ensureVolume(dir, s);
   const { digest } = s.report;
@@ -188,6 +190,7 @@ export async function operator(p: Pair, req: Envelope, schedule: Schedule, dir =
       "ROUTING_REQUIRED",
     );
     recentProofs({ adminProofAt: Number(proof.adminProofAt), userProofAt: Number(proof.userProofAt) });
+    requireFinalTransfer();
     // Info: (20261221 - Luphia) 租約或配對過期不能復原原站。先持久化不可回切的 RELEASED，才交付綁定這一份最終快照的接管憑證。
     const grant = await seal(
       p,
@@ -303,6 +306,7 @@ export async function operator(p: Pair, req: Envelope, schedule: Schedule, dir =
   }
   if (req.action === "finish") {
     requirePhase(s, "ACTIVE");
+    requireFinalTransfer();
     check(payload.restored === true && payload.reconciled === true, "BACKUP_REQUIRED");
     requireHistory(await inspectNode(), 235);
     return view(

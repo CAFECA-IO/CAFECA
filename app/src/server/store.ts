@@ -43,6 +43,9 @@ export type Store = {
   accessVersions?: Record<string, number>;
   lostCredentials?: Record<string, Record<string, number>>;
   securityEvents?: Record<string, import("./access").SecurityEvent[]>;
+  /** Info: (20261222 - Luphia) 加密的機構、本人及歷史代號。短效登入請求分開保存，移交時全部失效。 */
+  federation?: { v: 1; sealed: string };
+  federationGrants?: Record<string, string>;
   handles: Record<string, string>; // Info: (20260927 - Luphia) handle → address
   profiles: Record<string, { handle: string; iss: string; createdAt: number; changedAt?: number }>;
   /** Info: (20260929 - Luphia) 變更代稱後保留的舊代稱（舊代稱 → 原擁有者），其他人不能註冊 */
@@ -464,6 +467,7 @@ export type SystemNotice = {
 };
 
 export type IdentityKey = {
+  signCount?: number;
   qx: string;
   qy: string;
   rpIdHash: string;
@@ -569,7 +573,7 @@ export type Disclosure = {
   legalBasis: { type: "court" | "prosecutor" | "police" | "aml" | "consent"; ref: string; text: string };
   caseRef?: string;
   reason: string;
-  relationship: { type: "signin" | "pairwise" | "none"; detail: string };
+  relationship: { type: "signin" | "pairwise" | "none" | "receipt"; detail: string; receiptHash?: string };
   /** Info: (20260929 - Luphia) 司法機關要求暫緩通知當事人，到這個時間前使用者看不到 */
   noticeDeferredUntil?: number;
   status: "consent" | "review" | "approved1" | "released" | "rejected";

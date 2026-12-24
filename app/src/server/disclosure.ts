@@ -13,6 +13,8 @@ import { membersOf } from "./entity";
 import { queryEvents } from "./indexer";
 import { pairwiseId } from "./kyc-credential";
 import { disclosureSigner } from "./keys";
+import { receiptHolder, resolveReceipt } from "./federation/grants";
+import { allowLegacy, directory, ensure } from "./federation/vault";
 import { addBusinessDays, policy } from "./policy";
 import { caseDir } from "./kyc-pipeline";
 import { HttpError } from "./session";
@@ -193,10 +195,18 @@ async function proveRelationship(rp: RelyingParty, account: Address, p: { signIn
 
 export async function createDisclosure(
   rp: RelyingParty,
-  b: { account?: string; fields?: string[]; legalBasis?: { type?: string; ref?: string; text?: string }; caseRef?: string; reason?: string; deferNoticeUntil?: string; respondBy?: string; signIn?: SignInResponse; pairwiseId?: string },
+  b: { receipt?: string; account?: string; fields?: string[]; legalBasis?: { type?: string; ref?: string; text?: string }; caseRef?: string; reason?: string; deferNoticeUntil?: string; respondBy?: string; signIn?: SignInResponse; pairwiseId?: string },
 ) {
-  if (!b.account || !/^0x[0-9a-fA-F]{40}$/.test(b.account)) throw new HttpError(400, "account 格式錯誤");
-  const account = getAddress(b.account);
+  const legacy = await allowLegacy();
+  if (!legacy) {
+    ensure(!("account" in b || "pairwiseId" in b || "signIn" in b) && b.receipt && rp.active && rp.dpa, "receipt_required", 403);
+    ensure(Array.isArray(b.fields) && b.fields.every((field) => privateFields.has(field)), "unsupported_field");
+  }
+  const holder = legacy ? null : receiptHolder(directory(await read()), rp.id, b.receipt!);
+  if (holder) ensure(rp.domains.includes(holder.origin), "access_denied", 403);
+  const subject = holder?.account ?? b.account;
+  if (!subject || !/^0x[0-9a-fA-F]{40}$/.test(subject)) throw new HttpError(400, "account 格式錯誤");
+  const account = getAddress(subject);
   const fields = [...new Set(b.fields ?? [])].filter((f): f is DisclosureField => (FIELDS as readonly string[]).includes(f));
   if (!fields.length) throw new HttpError(400, `fields 至少需要一項：${FIELDS.join("、")}`);
   const type = b.legalBasis?.type as LegalBasisType;
@@ -226,8 +236,10 @@ export async function createDisclosure(
   const known = Object.keys(s.kyc).some((k) => k.toLowerCase() === account.toLowerCase()) || !!s.entities?.[account.toLowerCase()];
   if (!known) throw new HttpError(404, "CAFECA 沒有這個帳戶的實名資料");
   if (type === "consent" && s.entities?.[account.toLowerCase()]) throw new HttpError(400, "法人帳戶目前不支援「當事人同意」類申請，請附法律依據或洗錢防制申請");
-  if (NEEDS_RELATIONSHIP.includes(type) && !b.signIn && !b.pairwiseId) throw new HttpError(400, "洗錢防制與當事人同意類申請，須附上該帳戶登入你網站的 SignIn 回應（signIn）或 pairwise_id");
-  const relationship = await proveRelationship(rp, account, b);
+  if (!holder && NEEDS_RELATIONSHIP.includes(type) && !b.signIn && !b.pairwiseId) throw new HttpError(400, "洗錢防制與當事人同意類申請，須附上該帳戶登入你網站的 SignIn 回應（signIn）或 pairwise_id");
+  const relationship: Disclosure["relationship"] = holder
+    ? { type: "receipt", detail: holder.origin, receiptHash: sha(b.receipt!) }
+    : await proveRelationship(rp, account, b);
   const id = "dr" + randomBytes(8).toString("hex");
   const d: Disclosure = {
     id,
@@ -247,23 +259,35 @@ export async function createDisclosure(
     createdAt: Date.now(),
   };
   await update((st) => {
+    if (holder) requireReceipt(st, rp, d);
     st.disclosures ??= {};
     st.disclosures[id] = d;
   });
-  await writeAudit({ who: `rp:${rp.id}`, action: "disclosure.request", disclosure: id, account, fields, basis: type, ref, relationship: relationship.type });
+  await writeAudit({ who: `rp:${rp.id}`, action: "disclosure.request", disclosure: id, ...(!holder && { account, ref }), fields, basis: type, relationship: relationship.type });
   return rpView(d);
 }
 
-export function rpView(d: Disclosure) {
+// Info: (20261222 - Luphia) 鏈上歷程、證件影像及成員明細可能含全域識別資料，隱私流程不接受這些欄位。
+const privateFields = new Set(["legal_name", "birthday", "sex", "doc_type", "nationality", "issue_date"]);
+
+function requireReceipt(s: Store, rp: RelyingParty, d: Disclosure) {
+  const current = s.relyingParties?.[rp.id];
+  ensure(current?.dpa && current.active && current.keyHash === rp.keyHash && d.relationship.type === "receipt" &&
+    d.relationship.receiptHash, "receipt_required", 403);
+  const ref = resolveReceipt(directory(s), rp.id, d.relationship.receiptHash);
+  ensure(current.domains.includes(ref.origin) && ref.account === d.account.toLowerCase(), "access_denied", 403);
+}
+
+export function rpView(d: Disclosure, hideAddress = d.relationship.type === "receipt") {
   return {
     id: d.id,
     status: d.status,
-    account: d.account,
+    ...(!hideAddress && { account: d.account }),
     fields: d.fields,
     approvedFields: d.approvals[1]?.fields ?? d.approvals[0]?.fields ?? null,
-    legalBasis: { type: d.legalBasis.type, ref: d.legalBasis.ref },
+    legalBasis: { type: d.legalBasis.type, ...(!hideAddress && { ref: d.legalBasis.ref }) },
     consent: d.consent?.status ?? null,
-    rejection: d.rejection ?? null,
+    rejection: hideAddress ? null : d.rejection ?? null,
     release: d.release ? { at: d.release.at, expiresAt: d.release.expiresAt } : null,
     dueAt: d.dueAt ?? null,
     consentExpiresAt: d.consent?.expiresAt ?? null,
@@ -456,18 +480,22 @@ export async function fetchPackage(rp: RelyingParty, id: string) {
   const s = await read();
   const d = s.disclosures?.[id];
   if (!d || d.rp !== rp.id) throw new HttpError(404, "找不到調閱申請");
-  if (d.status !== "released" || !d.release) return { ...rpView(d), package: null };
+  const hidden = d.relationship.type === "receipt" || !(await allowLegacy());
+  if (d.status !== "released" || !d.release) return { ...rpView(d, hidden), package: null };
   if (Date.now() > d.release.expiresAt) throw new HttpError(410, "資料包已過期（放行後 7 天內可下載），請重新申請");
   const fields = d.approvals[1].fields;
+  if (hidden) {
+    requireReceipt(s, rp, d);
+    ensure(fields.every((f) => privateFields.has(f) && d.fields.includes(f) && d.approvals[0].fields.includes(f)) &&
+      d.approvals[0].who !== d.approvals[1].who, "access_denied", 403);
+  }
   const payload = {
     iss: "CAFECA",
     typ: "cafeca-disclosure+json",
     id: d.id,
     rp: { id: rp.id, name: rp.name },
-    account: d.account,
-    chainId: CHAIN_ID,
-    legalBasis: d.legalBasis,
-    caseRef: d.caseRef ?? null,
+    ...(hidden ? { legalBasis: { type: d.legalBasis.type } } :
+      { account: d.account, chainId: CHAIN_ID, legalBasis: d.legalBasis, caseRef: d.caseRef ?? null }),
     fields,
     data: await collect(s, d, fields),
     releasedAt: new Date(d.release.at).toISOString(),
@@ -478,10 +506,11 @@ export async function fetchPackage(rp: RelyingParty, id: string) {
     .setProtectedHeader({ alg: "ECDH-ES", enc: "A256GCM", kid: rp.id, cty: "JWT" })
     .encrypt(await importJWK(rp.encJwk as JWK, "ECDH-ES"));
   await update((st) => {
+    if (hidden) requireReceipt(st, rp, d);
     st.disclosures![id].release!.fetched.push(Date.now());
   });
   await writeAudit({ who: `rp:${rp.id}`, action: "disclosure.fetch", disclosure: id, fields });
-  return { ...rpView(d), package: jwe };
+  return { ...rpView(d, hidden), package: jwe };
 }
 
 // Info: (20260929 - Luphia) ───────────────────────── 當事人檢視 ─────────────────────────
@@ -548,9 +577,10 @@ export async function listRelyingParties() {
 }
 
 export async function rpDisclosures(rp: RelyingParty) {
+  const legacy = await allowLegacy();
   return Object.values((await read()).disclosures ?? {})
     .filter((d) => d.rp === rp.id)
     .sort((a, b) => b.createdAt - a.createdAt)
     .slice(0, 200)
-    .map(rpView);
+    .map((d) => rpView(d, !legacy || d.relationship.type === "receipt"));
 }

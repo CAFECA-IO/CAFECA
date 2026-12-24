@@ -1,5 +1,6 @@
 "use client";
 
+import { walletKey as KEY, type LocalWallet } from "./local-wallet";
 import { logsInRange } from "./logs";
 import { createPublicClient, http, parseAbiItem, sha256 as viemSha256, type Address, type Hex } from "viem";
 import { cafecaChain, DEPLOYMENT, Req } from "./config";
@@ -28,23 +29,7 @@ export async function api<T>(path: string, body?: unknown, method?: string): Pro
 
 // Info: (20260927 - Luphia) ───────────────────────── 本機錢包資料 ─────────────────────────
 
-export type LocalWallet = {
-  address: Address;
-  passkeys: PasskeyInfo[];
-  kycLeaves?: { field: string; value: string; salt: Hex; hash: Hex }[];
-  createdAt: number;
-};
-
-const KEY = "cafeca.wallet.v1";
-
-export function loadWallet(): LocalWallet | null {
-  try {
-    const raw = localStorage.getItem(KEY);
-    return raw ? (JSON.parse(raw) as LocalWallet) : null;
-  } catch {
-    return null;
-  }
-}
+export { loadWallet, type LocalWallet } from "./local-wallet";
 
 export function saveWallet(w: LocalWallet) {
   try {

@@ -194,6 +194,7 @@ export function SignInApprove({ request }: { request: SignInRequest }) {
     setBusy("approve");
     setError(null);
     try {
+      await requireLegacyLogin();
       // Info: (20261214 - Luphia) 網站以錢包合約的 isValidSignature（ERC-1271）驗證：個人錢包還沒部署時先由平台部署（不需要再簽一次）
       if (!asEntity) {
         setStage("deploy");
@@ -251,6 +252,7 @@ export function SignInApprove({ request }: { request: SignInRequest }) {
         ...(ch ? { channel: { id: ch.id, walletPub: ch.walletPub, expiresAt: ch.expiresAt } } : {}),
         ...(credential ? { credential } : {}),
       };
+      await requireLegacyLogin();
       if (ch) storeChannel(ch); // Info: (20260927 - Luphia) 簽署完成才保存；redirect 模式會立刻離開頁面，所以要在送出前存好
       recordSignIn(w.address, request.domain, message.claims, meta?.name);
       const r = await deliver(request, res);
@@ -416,4 +418,12 @@ export function SignInApprove({ request }: { request: SignInRequest }) {
       </div>
     </div>
   );
+}
+
+// Info: (20261222 - Luphia) 已打開的頁面可能跨越站點切換，簽名前和離站前都要再次核對服務設定。
+export async function requireLegacyLogin() {
+  const res = await fetch("/api/signin/config", { cache: "no-store", redirect: "error", credentials: "omit" });
+  if (!res.ok || (await res.json()).protocol !== "cafeca-signin") {
+    throw new Error("此站已停用舊版登入與簽章通道，請由原網站重新登入。");
+  }
 }

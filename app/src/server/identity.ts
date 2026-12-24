@@ -51,9 +51,12 @@ const jur = (iso2: string) => `0x${Buffer.from(iso2.toUpperCase().slice(0, 2), "
 export async function attestIdentity(
   account: Address,
   p: { subjectType?: 0 | 1; level: number; claimsRoot: Hex; expiry: number; jurisdiction?: string },
-  opts: { signer?: DigestSigner; v1?: boolean } = {},
+  opts: { signer?: DigestSigner; v1?: boolean; expectedNonce?: bigint } = {},
 ): Promise<{ v1Tx: Hex; v2Tx?: Hex; nonce?: bigint }> {
   const kyc = opts.signer ?? kycSigner();
+  // Info: (20261222 - Luphia) 在任何簽署前固定序號。盤點與提交之間若有撤銷，不能另取新序號覆蓋。
+  const nonce = DEPLOYMENT.identityRegistry ? await nextNonce(account) : 0n;
+  if (opts.expectedNonce !== undefined && nonce !== opts.expectedNonce + 1n) throw new Error("KYC_STATE_CHANGED");
   // Info: (20260929 - Luphia) v1 只描述自然人
   let v1Tx: Hex = "0x";
   if ((p.subjectType ?? 0) === 0 && opts.v1 !== false) {
@@ -70,7 +73,6 @@ export async function attestIdentity(
   const reg = DEPLOYMENT.identityRegistry;
   const st = p.subjectType ?? 0;
   const j = jur(p.jurisdiction ?? "TW");
-  const nonce = await nextNonce(account);
   const digest = await publicClient.readContract({ address: reg, abi: identityRegistryAbi, functionName: "attestDigest", args: [account, st, p.level, p.expiry, p.claimsRoot, j, nonce] });
   const sig = await kyc.signDigest(digest);
   const rc = await operatorTx({ address: reg, abi: identityRegistryAbi, functionName: "attest", args: [account, st, p.level, p.expiry, p.claimsRoot, j, nonce, sig] } as never);
@@ -84,7 +86,7 @@ export async function changeIdentityStatus(account: Address, action: "suspend" |
   const cur = await identityState(account);
   if (!cur || cur.status === IdentityStatus.NONE || cur.status === IdentityStatus.REVOKED) return null;
   if (action === "suspend" && cur.status !== IdentityStatus.ACTIVE) return null;
-  const nonce = await nextNonce(account);
+  const nonce = cur.nonce + 1n;
   const status = action === "suspend" ? IdentityStatus.SUSPENDED : IdentityStatus.REVOKED;
   const digest = await publicClient.readContract({ address: reg, abi: identityRegistryAbi, functionName: "statusDigest", args: [account, status, reason, nonce] });
   const sig = await (signer ?? kycSigner()).signDigest(digest);

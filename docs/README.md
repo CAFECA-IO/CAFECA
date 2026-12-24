@@ -9,6 +9,8 @@
 
 ## 部署與遷移
 
+- [換鑰、身分延續與第三方私密登入](identity-migration.md)
+
 - [Caloud 部署與驗證](caloud.md)
 - [cafeca.io 移交至 production](production-migration.md)與[維運指令、演練、驗收及復原表](production-migration-runbook.md)
 

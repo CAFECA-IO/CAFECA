@@ -177,6 +177,8 @@ async function main() {
   };
   let appended = "";
   for (const [k, fn] of Object.entries(gen)) {
+    // Info: (20261222 - Luphia) 私密登入啟用後不可重新產生已退役的舊代號金鑰。
+    if (k === "KYC_PAIRWISE_KEY" && (env.CAFECA_FEDERATION || process.env.CAFECA_FEDERATION)) continue;
     if (env[k] === undefined) {
       env[k] = await fn();
       appended += `${k}=${env[k]}\n`;

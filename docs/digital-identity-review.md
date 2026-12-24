@@ -1,6 +1,6 @@
 # CAFECA 平台審查與放行條件
 
-> 2026-12-24 的實作狀態、測試及限制見[身分授權、文件、私人文字與代理預算](identity-implementation.md)。下文保留原始規劃及盤點時的判斷。盤點中的分站登入與憑證治理原型屬於其他工作，未納入這次提交。
+> 2026-12-24 的實作狀態、測試及限制見[身分授權、文件、私人文字與代理預算](identity-implementation.md)。下文保留原始規劃及盤點時的判斷。
 
 2026-12-22　[回到數位身分證策略](digital-identity-strategy.md)
 
@@ -16,7 +16,7 @@
 |---|---|---|---|
 | 01 · P0 企業開通 | [一般申請](../app/src/server/entity.ts#L251-L301)完成基本檢查、個人實名及公司狀態查詢後，代表人姓名相符可自動通過。另有[工商憑證路徑](../app/src/server/entity.ts#L200-L241) | 同名與有權代表公司的事實不同。公司的責任還會延伸到以其名義登記的 AI | 同名只產生查核提示。獨立核對授權來源、公司狀態、當事人與權限範圍，禁止只憑同名啟用公司簽署或企業 AI |
 | 02 · P0 公司簽署 | [成員驗證](../contracts/src/modules/MemberValidator.sol#L214-L249)的交易路徑會評估角色和額度，通用 ERC-1271 路徑採有效成員判定。[實名登錄](../contracts/src/registry/IdentityRegistry.sol#L268-L275)另分一般及正式等級 | 有效成員的簽章不足以證明個案可締約、公司當下有效或已完成所需覆核 | 企業、成員、文件、用途、期間、正式資格和核准要求全部相符，最後簽署時再驗。個人簽、代表簽、財務核准分別授權 |
-| 03 · P0 文件完整性 | [公司介面](../app/src/app/company/page.tsx#L82)提到簽署文件。[通道](../app/src/components/channel-approve.tsx#L198-L204)主要處理訊息與結構化資料。私密登入限制登入與會員接續 | 所檢視路徑尚未形成原件定稿、附件版本、簽核順序與獨立驗章的一整套產品。網站登入成功可能被當成同意文件 | 專用文件流程及證據包。核准與版本綁定，修改後重新簽。驗章者能區分簽署時有效、現在已離職及證據不足 |
+| 03 · P0 文件完整性 | [公司介面](../app/src/app/company/page.tsx#L82)提到簽署文件。[通道](../app/src/components/channel-approve.tsx#L198-L204)主要處理訊息與結構化資料。[私密登入](../app/src/server/federation/grants.ts#L74-L101)限制登入與會員接續 | 所檢視路徑尚未形成原件定稿、附件版本、簽核順序與獨立驗章的一整套產品。網站登入成功可能被當成同意文件 | 專用文件流程及證據包。核准與版本綁定，修改後重新簽。驗章者能區分簽署時有效、現在已離職及證據不足 |
 | 04 · P0 掛失 | [一般工作階段](../app/src/server/session.ts#L17-L55)簽發七日地址憑證，檢查帳戶是否關閉。[安全頁](../app/src/app/security/page.tsx#L247-L257)另列待同步。[主人裝置](../app/src/server/borg/relay.ts#L284-L300)以資料庫未撤銷裝置為起點查鏈 | 只看現有清單無法證明所有已登入端及合約都已撤權。查鏈失敗也需要和確認未加入區分 | 工作階段可按憑證與裝置撤銷。從完整裝置歷史與合約事件雙向核對，鏈上仍有效與不可查都保留在待處理清單 |
 | 05 · P0 復原 | [備援模組](../app/src/server/guardian.ts#L11-L31)以平台種子衍生各戶金鑰。[復原合約](../contracts/src/modules/RecoveryValidator.sol#L61-L64)已有等待期與爭議措施。[主人合約](../contracts/src/borg/CafecaBorgOwner.sol#L94-L111)另管裝置 | 等待時間無法取代獨立權源。找回帳號後可能仍操作不了代理，或讓復原流程獲得過大權力 | 個人、公司、加密歷史與資金分開復原。單一平台人員、種子或重新 KYC 不足以完成全面接管 |
 | 06 · P0 代理撤權 | [發送](../app/src/server/agents.ts#L856-L876)會檢查有效連線及對話權。[歷史讀取](../app/src/server/agents.ts#L881-L904)依代理、使用者和序號選取。[撤回](../app/src/server/agents.ts#L598-L637)更新連線狀態 | 讀取路徑沒有等同的使用者逐筆授權篩選。撤回後不可再讀的承諾缺乏完整依據 | 讀寫、快取、補取、串流及佇列逐次檢查有效授權與版本。再連結不恢復舊訊息讀取權。已交付另依刪除政策處理 |
@@ -25,11 +25,11 @@
 | 09 · P0 餘額與收回 | [主人合約](../contracts/src/borg/CafecaBorgOwner.sol#L173-L215)約束目標與回款地址。[Borg 的實際執行條件](https://github.com/CAFECA-IO/Borg/blob/7269eaed9f679919f81f5d712cc9037b24c59c9d/chain/crates/borg-protocol/src/lib.rs#L950-L971)另查控制者、狀態、債務及底額。[測試替身](../contracts/test/CafecaBorgOwner.t.sol#L20-L40)簡化了這些狀態 | 擁有代理、能撥付、能收回、能自由轉出是不同概念。合約單測通過不代表可全數收回 | 不符合協定條件時在確認前停止。顯示餘額、預留、當下可收回及實際入帳目的地。驗收需使用支援全部限制的測試環境 |
 | 10 · P0 帳本與可用性 | [應用儲存](../app/src/server/store.ts#L676-L715)只在同一程序內序列化寫入。[代理代送](../app/src/server/borg/relay.ts#L183-L233)用記憶體保存待辦，送出後等交易收據。[贊助手續費](../contracts/src/paymaster/CafecaPaymaster.sol#L110-L145)有每戶每日筆數及費用限制 | 程序重啟、確認中斷、多寫入者與平台總預算無法只靠單機佇列及每戶上限協調 | 用可持久查詢的作業編號、資金保留、唯一執行者與帳鏈對帳。對同一筆只產生一次經濟效果，手續費獨立核算 |
 | 11 · P0 終止服務 | [刪除前檢查](../app/src/server/accounts.ts#L168-L172)主要核對法人建立者及申請人。[關閉程序](../app/src/server/accounts.ts#L353-L375)會移除主人合約本機紀錄 | 無法據此確認所有額度、在途資金、企業責任與持續使用的裝置均妥善處置 | 獨立退出清單、權限解除、未結算金額查核、必要證據交付。未知狀態禁止不可逆清除控制資料 |
-| 12 · P0 公開識別 | [帳戶計算](../app/src/server/passkey-auth/identities.ts#L17-L28)使用工廠與公鑰，[安全頁](../app/src/app/security/page.tsx#L127-L134)將地址用於新增 Passkey 的使用者代號。分站登入提供分離的登入及同人代號 | 將相同鏈上地址帶入一般登入、公開 QR 或證據包會形成跨服務關聯。內部使用帳戶地址本身不能推論每個外站已取得它 | 隨機內部代號與分站代號分開。比較兩家網站回應、錯誤及收據，禁止共享可追溯的使用者識別。具名簽署與公開轉帳必須明講例外 |
+| 12 · P0 公開識別 | [帳戶計算](../app/src/server/passkey-auth/identities.ts#L17-L28)使用工廠與公鑰，[安全頁](../app/src/app/security/page.tsx#L127-L134)將地址用於新增 Passkey 的使用者代號。[分站登入](../app/src/server/federation/vault.ts)提供分離的登入及同人代號 | 將相同鏈上地址帶入一般登入、公開 QR 或證據包會形成跨服務關聯。內部使用帳戶地址本身不能推論每個外站已取得它 | 隨機內部代號與分站代號分開。比較兩家網站回應、錯誤及收據，禁止共享可追溯的使用者識別。具名簽署與公開轉帳必須明講例外 |
 | 13 · P0 產品承諾 | [首頁](../app/src/app/page.tsx#L81-L88)描述私鑰永不離開晶片。[註冊](../app/src/lib/webauthn.ts#L96-L111)要求使用者驗證，未要求硬體證明。[卡片模擬器](../app/src/lib/card-sim.ts#L9)用於測試 | 使用同步 Passkey 的人可能誤解保管方式，或把模擬操作當成獨立硬體保障 | 按實際能力顯示保障。確認同步狀態、不保證所有裝置均有硬體隔離。硬體必要時獨立驗收，不接受模擬器替代 |
 | 14 · P1 資訊架構 | [網路設定](../app/deployments/networks.json#L2-L12)及[代理畫面](../app/src/app/settings/borg/page.tsx#L65-L67)使用 nanite，[原生額度](../app/src/server/native-limits.ts#L13-L21)使用 BOLT。文件、客服與使用者畫面有多種稱呼 | 同一資產容易被誤認為兩種資產，或誤以為收回即提領 | 一般說明及入口統一用詞。實際撥付確認頁的資產、精度、對象及作用必須在開放前通過 P0 檢查 |
 | 15 · P1 保存期限 | [代理訊息清除](../app/src/server/agents.ts#L841-L852)及[測試](../app/src/server/agents-chat.test.ts#L69-L78)以後續寫入觸發清理。[保存政策](../app/src/server/policy.ts#L4-L19)含待審設定 | 低活躍對話不一定再次寫入，使用者無法確定資料實際何時不再可讀 | 存取時直接套用期限，背景按時清除與回報，涵蓋附件、索引、供應商和備份。涉及個資的正式期限先由法遵核定 |
-| 16 · P0 系統權限 | [測試設定](../app/src/server/env.ts#L12-L29)在未指定獨立存證金鑰時使用部署金鑰。[代理金鑰](../app/src/server/borg/keys.ts#L12-L29)另有用途及硬體後端。治理原型已示範限時接任 | 不能以單一硬體保管庫或測試網預設值證明營運、治理、備援與資金權限已隔離 | 正式啟動逐項核對簽署主體、用途、執行策略及核准人獨立性。拒絕共用或回退。緊急暫停與解除暫停分權 |
+| 16 · P0 系統權限 | [測試設定](../app/src/server/env.ts#L12-L29)在未指定獨立存證金鑰時使用部署金鑰。[代理金鑰](../app/src/server/borg/keys.ts#L12-L29)另有用途及硬體後端。[治理原型](../contracts/src/registry/RotatingAttestationRegistry.sol#L67-L112)已示範限時接任 | 不能以單一硬體保管庫或測試網預設值證明營運、治理、備援與資金權限已隔離 | 正式啟動逐項核對簽署主體、用途、執行策略及核准人獨立性。拒絕共用或回退。緊急暫停與解除暫停分權 |
 | 17 · P0 自動支出 | [Borg 限額](https://github.com/CAFECA-IO/Borg/blob/7269eaed9f679919f81f5d712cc9037b24c59c9d/chain/crates/borg-protocol/src/lib.rs#L546-L565)按交易與週期計算，零表示未設該項上限。[撥入代理](https://github.com/CAFECA-IO/Borg/blob/7269eaed9f679919f81f5d712cc9037b24c59c9d/chain/crates/borg-protocol/src/lib.rs#L973-L990)提供資金，無逐次服務品項、收款對象與授權期限的條件 | 只限制撥入量無法保證每筆都花在指定用途。設定零額度也不能當作撤回 | [專用服務預算](agent-spending-policy.md)與主錢包隔離。上限、用途、期限、資料授權及企業核准逐次驗證，任何一層不明就不開工 |
 | 18 · P0 服務結算 | [Borg 推論通道的請款](https://github.com/CAFECA-IO/Borg/blob/7269eaed9f679919f81f5d712cc9037b24c59c9d/chain/crates/borg-protocol/src/locutus.rs#L258-L290)檢查付款人與累計額，關閉中仍可能結算。[關閉有等待期](https://github.com/CAFECA-IO/Borg/blob/7269eaed9f679919f81f5d712cc9037b24c59c9d/chain/crates/borg-protocol/src/locutus.rs#L477-L496) | 把「停止新工作」顯示成「款項已全數收回」會低估未決義務。供應商自報不足以驗證交付 | 先驗固定服務、獨立計量與指定收款合約。停止、尚待確認、爭議、實付與退回分開呈現。未獨立驗收的通道不得代付 |
 | 19 · P0 服務條件 | [2026-12](../app/content/terms/2026-12/terms.md#L9-L11)和 [2027-01](../app/content/terms/2027-01/terms.md#L9-L11)服務條款都排除一般付款與轉帳。後者[企業 AI 條文](../app/content/terms/2027-01/terms.md#L44-L54)限於通知並排除代理付款。[版本選擇](../app/src/server/terms.ts#L27-L48)有時程和環境覆寫 | 即使程式能啟用對話和扣款，文件中的服務範圍仍不足以支持新功能。不能從本機版本推定實站條款 | 新版須分別說明企業 AI、個人代理、計價、退回、責任歸屬及資料處理，法遵核准後才開啟相應能力。機制核對實際生效版本、個別同意與專用授權 |
@@ -38,7 +38,7 @@
 ## 2 可直接沿用的設計經驗
 
 - 保留[聊天邀請與冷卻](../app/src/server/chat-invites.ts#L10-L28)、[代理的通知和聊天分權](../app/src/server/agents.ts#L23-L32)。[MCP 工具](../app/src/server/mcp.ts#L37-L138)以聯繫為主，應維持代理無通用簽章或轉帳權。若增加「請求簽署」，僅能建立待辦。
-- 保留分站代號與原有授權的狀態複查。一般登入只讓機構收到必要結果。要求獨立證明的用途在信任與隱私都未驗收前停止，禁止回退到交付公開地址。
+- 保留[分站代號與原有授權的狀態複查](../app/src/server/federation/grants.ts#L141-L209)。一般登入只讓機構收到必要結果。要求獨立證明的用途在信任與隱私都未驗收前停止，禁止回退到交付公開地址。
 - 保留[代理合約的限定操作](../contracts/src/borg/CafecaBorgOwner.sol#L145-L214)、[專案節點健康與創世檢查](../app/src/server/borg-node.ts#L33-L72)、[多簽的核准門檻](../contracts/src/governance/CafecaMultisig.sol#L49-L68)。這些各自解決一部分問題，仍要驗證實際業務範圍及完整操作流程。
 - 保留[不同後台職責](../app/src/server/kyc-review.ts#L245-L267)與[調閱複核](../app/src/server/disclosure.ts#L469-L505)，把同樣的責任分離用於企業開通、失陷調查、復原及金庫。財務、客服、稽核和系統管理員不得共享超級帳號。
 
@@ -112,7 +112,7 @@
 
 ## 4 規劃階段的驗證基準
 
-本機以合成身分及隔離資料執行下列測試。既有 11 個應用測試檔共 **67 項通過**。合約 15 組共 **171 項通過**。涵蓋裝置驗證、代理邀請與訊息、分站登入、配對、節點健康、合約設定、條款版本、企業成員、主人合約、額度、治理及復原等既有行為。另有 [AI 支出離線決策案例](../experiments/agent-budget/decision-model.test.mjs) **18 項通過**，以合成輸入模擬單一預算中已明確排序的事件。其中一項逐一核對 325 組保留額與實付額。這些測試只能證明已涵蓋的行為。A01 至 A26 仍需逐項端到端驗收。下列指令僅執行本版本內可用的案例，結果與規劃時包含其他原型的基準分開計算。
+本機以合成身分及隔離資料執行下列測試。既有 11 個應用測試檔共 **67 項通過**。合約 15 組共 **171 項通過**。涵蓋裝置驗證、代理邀請與訊息、分站登入、配對、節點健康、合約設定、條款版本、企業成員、主人合約、額度、治理及復原等既有行為。另有 [AI 支出離線決策案例](../experiments/agent-budget/decision-model.test.mjs) **18 項通過**，以合成輸入模擬單一預算中已明確排序的事件。其中一項逐一核對 325 組保留額與實付額。這些測試只能證明已涵蓋的行為。A01 至 A26 仍需逐項端到端驗收。
 
 ```sh
 (
@@ -121,7 +121,7 @@
     src/server/agents-chat.test.ts src/server/chat-invites.test.ts \
     src/server/passkey-auth/webauthn-verify.test.ts \
     src/server/borg/pairing-vectors.test.ts src/server/borg-node.test.ts \
-    src/server/erc7739.test.ts \
+    src/server/erc7739.test.ts src/server/federation/login.test.ts \
     src/server/admin-setup.test.ts src/server/terms-upcoming.test.ts \
     src/server/contract-settings.test.ts src/server/anchor/header.test.ts
 )

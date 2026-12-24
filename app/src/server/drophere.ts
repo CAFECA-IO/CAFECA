@@ -3,6 +3,7 @@ import { createCipheriv, createDecipheriv, createHash, createHmac, randomBytes }
 import { getAddress, isAddress, type Address } from "viem";
 import type { SignInResponse } from "@/lib/signin";
 import { env } from "./env";
+import { allowLegacy } from "./federation/vault";
 import { writeAudit } from "./audit";
 import { HttpError } from "./session";
 import { addSystemNotice } from "./system-notices";
@@ -83,9 +84,9 @@ function translate(code: string | undefined, message: string): string {
 
 const sealKey = (secret = env.recordSecret()) => createHash("sha256").update(`${secret}:drophere-access-key`).digest();
 
-function seal(plain: string): string {
+function seal(plain: string, secret?: string): string {
   const iv = randomBytes(12);
-  const c = createCipheriv("aes-256-gcm", sealKey(), iv);
+  const c = createCipheriv("aes-256-gcm", sealKey(secret), iv);
   const ct = Buffer.concat([c.update(plain, "utf8"), c.final()]);
   return Buffer.concat([iv, c.getAuthTag(), ct]).toString("base64url");
 }
@@ -102,6 +103,14 @@ type Creds = { keyId: string; secret: string; token: string };
 // Info: (20261221 - Luphia) 移交只驗證能否解封，不產生 token、不查詢第三方，也不回傳明文。
 export function canOpenLink(sealed: string, secret?: string) {
   try { return unseal(sealed, secret).length > 0; } catch { return false; }
+}
+
+// Info: (20261222 - Luphia) 只輪替本機加密。外部存取金鑰仍需向 DropHere 換發和撤銷。
+export function reencryptLink(sealed: string, previous: string, next: string) {
+  const plain = unseal(sealed, previous);
+  const encrypted = seal(plain, next);
+  if (!plain || unseal(encrypted, next) !== plain || canOpenLink(encrypted, previous)) throw new Error("LINK_ROTATION_FAILED");
+  return encrypted;
 }
 
 export async function credsOf(me: Address): Promise<Creds | null> {
@@ -154,6 +163,7 @@ const cookieOf = (res: Response, name: string): string | null => {
 
 /** Info: (20261208 - Luphia) 第一步：向 DropHere 取得 nonce，回傳給錢包組出要簽署的 SignIn 訊息 */
 export async function startLink(me: Address) {
+  if (!(await allowLegacy())) throw new HttpError(409, "DropHere 尚未支援隱私登入，已暫停新的連結。");
   const { payload, res } = await dh<{ nonce: string; issuedAt: number; expiresAt: number }>("/api/v1/auth/cafeca/nonce", { method: "POST", origin: true });
   const attemptId = cookieOf(res, LOGIN_COOKIE);
   if (!attemptId) throw new DropHereError(502, "", "DropHere 沒有回傳登入流程識別碼");
@@ -163,6 +173,7 @@ export async function startLink(me: Address) {
 
 /** Info: (20261208 - Luphia) 第二步：把錢包簽好的結果送到 DropHere 登入，建立存取金鑰並保存 */
 export async function finishLink(me: Address, response: SignInResponse) {
+  if (!(await allowLegacy())) throw new HttpError(409, "DropHere 尚未支援隱私登入，已暫停新的連結。");
   const key = getAddress(me);
   const p = pending.get(key);
   pending.delete(key);

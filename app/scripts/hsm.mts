@@ -2,7 +2,7 @@
  * Info: (20261004 - Luphia)
  * HSM（PKCS#11）檢查：npm run hsm -- status
  * 讀 .env.local 的 PKCS11_* 設定，確認每把金鑰存在、不可匯出，並各做一次簽章自我測試。
- * 建立金鑰與切換由 npm run cutover -- prepare（KEY_BACKEND_NEXT=pkcs11）處理。
+ * 一般輪替只準備 KYC 簽發者。登入、調閱與舊版代號物件均須分開管理。
  */
 import { existsSync, readFileSync } from "fs";
 
@@ -35,17 +35,23 @@ for (const env of ["PKCS11_KYC_SIGNER_LABEL", "PKCS11_NEXT_KYC_SIGNER_LABEL"]) {
     row(false, `${env}：${(e as Error).message}`);
   }
 }
-if (process.env.PKCS11_DISCLOSURE_LABEL) {
+const signingKeys = new Set<string>();
+for (const env of ["PKCS11_DISCLOSURE_LABEL", "PKCS11_LOGIN_LABEL", "PKCS11_NEXT_LOGIN_LABEL"]) {
+  const label = process.env[env];
+  if (!label) continue;
   try {
-    const s = pkcs11P256("PKCS11_DISCLOSURE_LABEL")!;
+    const s = pkcs11P256(env)!;
     const { x, y } = await s.publicXY();
     const msg = new TextEncoder().encode("hsm-selftest");
     const sig = await s.signSha256(msg);
     const ok = p256.verify(sig, createHash("sha256").update(msg).digest(), new Uint8Array([4, ...x, ...y]), { lowS: false });
-    const ex = await pkcs11Extractable("ec", process.env.PKCS11_DISCLOSURE_LABEL);
-    row(ok && !ex, `PKCS11_DISCLOSURE_LABEL「${process.env.PKCS11_DISCLOSURE_LABEL}」P-256${ex ? "（可匯出！）" : ""}`);
-  } catch (e) {
-    row(false, `PKCS11_DISCLOSURE_LABEL：${(e as Error).message}`);
+    const ex = await pkcs11Extractable("ec", label);
+    const point = Buffer.from([...x, ...y]).toString("hex");
+    const reused = signingKeys.has(point);
+    signingKeys.add(point);
+    row(ok && !ex && !reused, env + " P-256" + (ex ? "（可匯出）" : "") + (reused ? "（金鑰重用）" : ""));
+  } catch {
+    row(false, env + " 自我測試失敗");
   }
 }
 for (const env of ["PKCS11_PAIRWISE_LABEL", "PKCS11_NEXT_PAIRWISE_LABEL"]) {

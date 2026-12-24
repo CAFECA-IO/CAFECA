@@ -99,7 +99,26 @@ export function prepareBorgReferences(store: Store, pair?: Pair) {
   }
   check(pair.side === "source" && !hasRefs, "SEALED_BORG_KEY");
   sealedSet(keys);
-  const material = rehearsalMaterial(process.env, true);
+  return projectOwners(store, s, keys, rehearsalMaterial(process.env, true));
+}
+
+// Info: (20261222 - Luphia) 離線比對只在記憶體驗證原站密文。絕不產生可交接的配對、重用服務密鑰或替換原始資料。
+export function isolateBorgKeys(store: Store, protectedValues: string[]) {
+  const s = store.borgSettings;
+  if (!s) return 0;
+  if (s.sourceKeyRefs) return verifyPublicOwners(s, store);
+  const keys = s.keys;
+  if (!keys || !Object.values(keys).some((v) => v.source === "sealed")) {
+    check(Object.values(keys ?? {}).every((v) => v.source === "hsm" && !Object.hasOwn(v, "sealed")), "SEALED_BORG_KEY");
+    return 0;
+  }
+  sealedSet(keys);
+  check(!["BORG_SECRET", "BORG_ISSUER_KEY", "BORG_RELAYER_KEY", "PKCS11_BORG_MAC_LABEL",
+    "PKCS11_BORG_ISSUER_LABEL", "PKCS11_BORG_RELAYER_LABEL"].some((k) => process.env[k]), "BORG_KEY_CONFLICT");
+  return projectOwners(store, s, keys, protectedValues);
+}
+
+function projectOwners(store: Store, s: BorgSettings, keys: Seals, material: unknown) {
   const { chainId, protocol, ownerFactory } = ownerConfig(s);
   check(chainId.value === 28222 && (!s.chainId || s.chainId === chainId.value), "WRONG_CHAIN");
   check(

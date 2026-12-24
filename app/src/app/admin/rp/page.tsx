@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import { AdminLogin, adminCall } from "@/components/admin-login";
 import { AdminEmpty, AdminLoading, AdminPage, useConfirm, useToast } from "@/components/admin-ui";
 import { Badge, Button, Notice, Panel, inputCls } from "@/components/ui";
+import { LoginClients } from "./login-clients";
 
 type Rp = { id: string; name: string; ubn: string | null; domains: string[]; contact: string; active: boolean; createdAt: number; createdBy: string; dpa: { version: string; signedAt: string } | null };
 
@@ -71,6 +72,7 @@ export default function RelyingPartyPage() {
       meta={data && <>操作人：{data.reviewer}</>}
       width="default"
     >
+      {data && <LoginClients />}
       {created && (
         <Notice tone="ok">
           <div className="space-y-1">

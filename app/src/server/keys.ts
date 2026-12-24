@@ -113,6 +113,15 @@ function backend(slot: "current" | "next" = "current"): Backend {
 
 export const kycSigner = (slot: "current" | "next" = "current") => backend(slot).kycSigner(slot);
 export const disclosureSigner = () => backend().disclosureSigner();
+// Info: (20261222 - Luphia) 登入、調閱與鏈上資格使用不同的簽章用途。可先發布下一版登入公鑰。
+export function loginSigner(next = false) {
+  if (backendName() === "pkcs11") {
+    const label = next ? "PKCS11_NEXT_LOGIN_LABEL" : "PKCS11_LOGIN_LABEL";
+    return process.env[label] ? pkcs11P256(label) : null;
+  }
+  if (backendName() !== "local" || process.env.CAFECA_MODE === "production") return null;
+  return localP256(next ? "NEXT_LOGIN_SIGNING_KEY" : "LOGIN_SIGNING_KEY");
+}
 export const pairwiseMac = (slot: "current" | "next" = "current") => backend(slot).pairwiseMac(slot);
 export const borgIssuer = () => backend().borgIssuer();
 export const borgMac = () => backend().borgMac();

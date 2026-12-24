@@ -13,7 +13,7 @@ import { read, update, type Store } from "@/server/store";
 
 const norm = (h: unknown) => (typeof h === "string" ? h.trim().replace(/^@+/, "").toLowerCase() : "");
 const valid = (h: string) => /^[a-z0-9_]{3,20}$/.test(h);
-export const HANDLE_CHANGE_COOLDOWN_MS = 30 * 86_400_000;
+const HANDLE_CHANGE_COOLDOWN_MS = 30 * 86_400_000;
 
 /** Info: (20261207 - Luphia) 下一次可以變更代稱的時間（毫秒；0＝現在就可以） */
 function nextChangeAt(s: Store, me: string): number {

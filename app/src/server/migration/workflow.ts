@@ -25,6 +25,7 @@ import {
 import { diskSpace, encryptedLimit, manifestSize, pack, readPart, restore } from "./package";
 import { checkReferences, cleanTarget, configTag, keyProof, productionGate, storedKeyProof } from "./readiness";
 import { message, peer, type Envelope } from "./transport";
+import { requireFinalTransfer } from "./identity-rotation";
 
 export type Schedule = (task: () => Promise<void>) => void;
 const reportAge = 6 * 60 * 60 * 1000;
@@ -35,6 +36,7 @@ export const reload = () => {
 
 async function preflight(p: Pair, dir: Paths, final = false) {
   check(!p.rehearsalOnly || !final, "REHEARSAL_ONLY", 403);
+  if (final) requireFinalTransfer();
   const inv = inspect(dir.original, Date.now(), deploymentSnapshot(), false, p);
   checkReferences(inv.store, inv.deployment);
   directory(dir.control);
@@ -137,6 +139,7 @@ export async function sourceAction(p: Pair, c: Change, schedule: Schedule, reaso
   if (replay(old, c)) return old;
   check(old.revision === c.revision, "STALE_REVISION", 409);
   const op = c.action;
+  if (op === "retry" && ["FROZEN", "TRANSFERRING"].includes(old.phase)) requireFinalTransfer();
   check(["preflight", "rehearse", "freeze", "cancel", "retry"].includes(op), "INVALID_ACTION", 400);
   if (op === "retry") check(old.error || Date.now() - old.updated >= 300_000, "IN_PROGRESS", 409);
   // Info: (20261221 - Luphia) 重啟後重送舊快照也會重新送驗服務金鑰。先排除配置衝突及原站保管金鑰的重複使用。
@@ -314,6 +317,7 @@ export async function peerAction(p: Pair, req: Envelope, schedule: Schedule, dir
       let ready = false;
       try {
         productionGate();
+        requireFinalTransfer();
         ready = !p.rehearsalOnly;
       } catch (e) {
         if (final === true) throw e;
@@ -366,6 +370,7 @@ export async function peerAction(p: Pair, req: Envelope, schedule: Schedule, dir
       return "accepted";
     }
     if (kind === "final") {
+      requireFinalTransfer();
       productionGate();
       check(s.rehearsal?.chain && s.preparedAt && Date.now() - s.preparedAt <= reportAge, "REHEARSAL_REQUIRED");
     }

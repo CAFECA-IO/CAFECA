@@ -18,6 +18,7 @@
     "admin:setup": "tsx --conditions react-server scripts/admin-setup.mts",
     "migration:history": "tsx --conditions react-server scripts/migration-history.mts",
     "migration": "tsx --conditions react-server scripts/migration.mts",
+    "migration:identity": "tsx --conditions react-server scripts/identity-rotation.mts",
     "deploy": "tsx scripts/deploy.ts",
     "deploy:server": "bash scripts/deploy-server.sh",
     "typecheck": "tsc --noEmit",

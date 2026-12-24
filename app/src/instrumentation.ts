@@ -11,6 +11,7 @@ export async function register() {
     await (await import("./server/contract-settings")).loadContractSettings();
     // Info: (20261220 - Luphia) Caloud 的一般驗證可能帶入正式環境變數，臨時容器不應同步或送出交易。
     if (process.env.CALOUD_ENV === "verify") return;
+    await (await import("./server/federation/startup")).checkFederation();
     if (state?.phase === "OPENING") {
       migration.resume(state);
       return;

@@ -1,4 +1,8 @@
 import { projectNodeEnabled } from "@/server/borg-node";
+import { allowLegacy, directory, ensure } from "@/server/federation/vault";
+import { discovery } from "@/server/federation/tokens";
+import { response } from "@/server/federation/http";
+import { read } from "@/server/store";
 import { DEPLOYMENT, CHAIN_ID, EXPLORER, NETWORK } from "@/lib/config";
 import { CREDENTIAL_CLAIMS, CREDENTIAL_TTL } from "@/lib/kyc-credential";
 import { CLAIMS, SIGNIN_VERSION } from "@/lib/signin";
@@ -23,6 +27,12 @@ function publicOrigin(req: Request): string {
 }
 
 export async function GET(req: Request) {
+  if (!(await allowLegacy())) {
+    return response(async () => {
+      ensure(directory(await read()).mode === "private", "temporarily_unavailable", 503);
+      return { ...discovery(), protocol: "cafeca-private", versions: [2] };
+    });
+  }
   const origin = publicOrigin(req);
   const body = {
     issuer: origin,

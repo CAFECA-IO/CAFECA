@@ -40,6 +40,7 @@ export function keyRecipient(p: Pair, use: string) {
 
 // Info: (20261221 - Luphia) 僅允許本機後端的明列欄位。不傳送登入、排程或硬體憑證設定。舊版記錄金鑰只以資料用途傳遞。
 export function rehearsalMaterial(e: NodeJS.ProcessEnv, sourceOnlyBorg = false): Material {
+  check(!e.CAFECA_FEDERATION && !e.CAFECA_IDENTITY_VAULT_KEY, "ROTATION_REQUIRED", 409);
   check(
     (e.KEY_BACKEND ?? "local") === "local" && !Object.keys(e).some((k) => k.startsWith("PKCS11_") && e[k]),
     "HSM_REQUIRED",
