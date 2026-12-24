@@ -6,7 +6,7 @@ import { publicKeyToAddress } from "viem/accounts";
 import type { DigestSigner, Mac, P256Signer } from "./keys";
 
 /**
- * Info: (20261004 - Luphia)
+ * Info: (20261224 - Luphia)
  * PKCS#11 HSM 實作（規格 §16.6 P3-A1，KEY_BACKEND=pkcs11）
  *
  * 金鑰在 HSM 內產生、不可匯出（CKA_EXTRACTABLE=false、CKA_SENSITIVE=true），伺服器只拿得到簽章結果。
@@ -15,9 +15,9 @@ import type { DigestSigner, Mac, P256Signer } from "./keys";
  *   PKCS11_PIN           token 的使用者 PIN（正式環境改由啟動時輸入或 HSM 的 client 憑證）
  *   PKCS11_KYC_SIGNER_LABEL／PKCS11_NEXT_KYC_SIGNER_LABEL   secp256k1 簽章金鑰（目前／下一把）
  *   PKCS11_DISCLOSURE_LABEL                                P-256 資料包簽章金鑰
- *   PKCS11_PAIRWISE_LABEL／PKCS11_NEXT_PAIRWISE_LABEL      pairwise_id 的 HMAC 金鑰
+ *   PKCS11_LOGIN_LABEL／PKCS11_NEXT_LOGIN_LABEL             P-256 機構登入簽章與預告公鑰
  *
- * 建立金鑰：npm run hsm -- init（見 scripts/hsm.mts）。
+ * 使用 npm run hsm -- status 自我測試。只有 KYC 簽發者使用 cutover prepare 準備預備物件。
  */
 
 // Info: (20261004 - Luphia) PKCS#11 常數（避免在型別層依賴 pkcs11js）
@@ -52,27 +52,38 @@ async function session() {
   const mod = process.env.PKCS11_MODULE, label = process.env.PKCS11_TOKEN_LABEL, pin = process.env.PKCS11_PIN;
   if (!mod || !label || !pin) throw new Error("KEY_BACKEND=pkcs11 需要 PKCS11_MODULE、PKCS11_TOKEN_LABEL、PKCS11_PIN");
   const lib = (await import(/* webpackIgnore: true */ "pkcs11js")) as unknown as { PKCS11: new () => P11; default?: { PKCS11: new () => P11 } };
+  if (ctx) return ctx;
   const P = lib.PKCS11 ?? lib.default!.PKCS11;
   const p = new P();
   p.load(mod);
   p.C_Initialize();
-  const slot = p.C_GetSlotList(true).find((sl) => p.C_GetTokenInfo(sl).label.trim() === label);
-  if (!slot) throw new Error(`找不到 PKCS#11 token「${label}」`);
-  const s = p.C_OpenSession(slot, CKF_SERIAL_SESSION | CKF_RW_SESSION);
+  const slots = p.C_GetSlotList(true).filter((sl) => p.C_GetTokenInfo(sl).label.trim() === label);
+  if (slots.length !== 1) throw new Error("PKCS#11 token 必須唯一");
+  const s = p.C_OpenSession(slots[0], CKF_SERIAL_SESSION | CKF_RW_SESSION);
   p.C_Login(s, CKU_USER, pin);
   ctx = { p, s };
   return ctx;
 }
 
-async function find(cls: number, label: string): Promise<Buffer> {
-  const { p, s } = await session();
+// Info: (20261224 - Luphia) 空查詢才代表物件不存在。裝置錯誤或同名物件都必須中止，不可再產生一把。
+function lookup(p: P11, s: Buffer, cls: number, label: string) {
   p.C_FindObjectsInit(s, [
     { type: CKA_CLASS, value: cls },
     { type: CKA_LABEL, value: label },
   ]);
-  const h = p.C_FindObjects(s);
-  p.C_FindObjectsFinal(s);
-  if (!h) throw new Error(`HSM 找不到金鑰「${label}」`);
+  try {
+    const h = p.C_FindObjects(s);
+    if (h && p.C_FindObjects(s)) throw new Error("HSM 金鑰標籤不唯一");
+    return h;
+  } finally {
+    p.C_FindObjectsFinal(s);
+  }
+}
+
+async function find(cls: number, label: string): Promise<Buffer> {
+  const { p, s } = await session();
+  const h = lookup(p, s, cls, label);
+  if (!h) throw new Error("HSM 找不到金鑰");
   return h;
 }
 
@@ -156,11 +167,19 @@ export function pkcs11MacByLabel(label: string): Mac {
   };
 }
 
-/** Info: (20261004 - Luphia) 在 HSM 內產生金鑰（不可匯出）；已存在同名金鑰時不動 */
+/** Info: (20261224 - Luphia) 產生不可匯出金鑰。查核完整的一對公私鑰和曲線，拒絕同名跨用途物件。 */
 export async function pkcs11Generate(kind: "secp256k1" | "p256" | "hmac", label: string): Promise<"created" | "exists"> {
   const { p, s } = await session();
-  const exists = await find(kind === "hmac" ? CKO_SECRET_KEY : CKO_PRIVATE_KEY, label).then(() => true, () => false);
-  if (exists) return "exists";
+  if (!label.trim() || label !== label.trim()) throw new Error("HSM 金鑰標籤無效");
+  const secret = lookup(p, s, CKO_SECRET_KEY, label);
+  const pub = lookup(p, s, CKO_PUBLIC_KEY, label);
+  const priv = lookup(p, s, CKO_PRIVATE_KEY, label);
+  if (secret || pub || priv) {
+    if (kind === "hmac" && secret && !pub && !priv) return "exists";
+    if (kind !== "hmac" && !secret && pub && priv &&
+      p.C_GetAttributeValue(s, pub, [{ type: CKA_EC_PARAMS }])[0]?.value?.equals(OID[kind])) return "exists";
+    throw new Error("HSM 同名物件用途不符或金鑰對不完整");
+  }
   if (kind === "hmac") {
     p.C_GenerateKey(s, { mechanism: CKM_GENERIC_SECRET_KEY_GEN }, [
       { type: CKA_CLASS, value: CKO_SECRET_KEY },
@@ -206,11 +225,13 @@ export async function pkcs11Generate(kind: "secp256k1" | "p256" | "hmac", label:
   return "created";
 }
 
-/** Info: (20261004 - Luphia) 金鑰是否可以匯出（應為 false）：抽查用 */
+/** Info: (20261224 - Luphia) 無法確認匯出屬性時中止，不能將空值當成禁止匯出。 */
 export async function pkcs11Extractable(kind: "ec" | "hmac", label: string): Promise<boolean> {
   const { p, s } = await session();
   const h = await find(kind === "hmac" ? CKO_SECRET_KEY : CKO_PRIVATE_KEY, label);
-  return p.C_GetAttributeValue(s, h, [{ type: CKA_EXTRACTABLE }])[0].value[0] === 1;
+  const flag = p.C_GetAttributeValue(s, h, [{ type: CKA_EXTRACTABLE }])[0]?.value;
+  if (flag?.length !== 1 || flag[0] > 1) throw new Error("無法核對 HSM 匯出屬性");
+  return flag[0] === 1;
 }
 
 /** Info: (20261004 - Luphia) 測試用 */

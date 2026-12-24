@@ -17,6 +17,7 @@ const activity: Record<Purpose, string> = {
   "document.sign": "簽署文件", "document.countersign": "代表企業覆核文件", "document.accept": "確認對方文件", "document.cancel": "取消文件",
   "private.enroll": "登記私人通訊裝置", "private.trust": "確認對方通訊裝置", "private.remove": "移除通訊裝置", "private.block": "停止私人通訊",
   "agent.connect": "同意代理連線", "agent.chat": "核准代理對話", "agent.manage": "管理企業代理", "agent.oauth": "核准代理工具連線",
+  "federation.login": "核准網站登入", "federation.revoke": "撤回網站授權",
   "borg.owner": "建立 BORG 主人合約", "borg.credential": "簽發 BORG 代理憑證",
 };
 
@@ -38,7 +39,7 @@ export function ProtectionPanel({ wallet, reload, devices }: { wallet: LocalWall
     const loss = op === "loss";
     if ((await confirm({
       title: (loss ? "掛失憑證" : "結束登入") + " · " + name,
-      body: loss ? "將停用這把 Passkey 的所有同步副本及登入，無法重新加入。撤回個人 AI 連結、停用企業委任，並清除綁定此憑證的私人通訊裝置與站內密文。若你是代表人，代表權須重新核驗，所屬企業代理也須換鑰及重新授權。鏈上權限仍須另行移除。"
+      body: loss ? "將停用這把 Passkey 的所有同步副本及登入，無法重新加入。撤回網站授權、調閱收據與個人 AI 連結，停用企業委任，並清除綁定此憑證的私人通訊裝置與站內密文。若你是代表人，代表權須重新核驗，所屬企業代理也須換鑰及重新授權。鏈上權限仍須另行移除。"
         : "這個登入會失效。對方仍持有有效 Passkey 時可以再次登入，裝置遺失請使用掛失。",
       confirmLabel: loss ? "掛失並停止登入" : "結束這次登入", tone: "danger",
     })) === false) return;

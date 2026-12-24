@@ -1,5 +1,5 @@
 import "server-only";
-import { frozen } from "../migration/control";
+import { frozen } from "../data-root";
 import { syncKeyDirectory } from "../passkey-auth/key-sync";
 import { processOutbox } from "./outbox";
 

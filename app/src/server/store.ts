@@ -1,7 +1,7 @@
 import "server-only";
 import { promises as fs } from "fs";
 import path from "path";
-import { dataRoot, requireWritable } from "./migration/control";
+import { dataRoot, requireWritable } from "./data-root";
 
 /** Info: (20260927 - Luphia) 原型用的 JSON 檔案儲存（data/store.json）。正式環境換成資料庫。 */
 
@@ -70,7 +70,7 @@ export type Store = {
   entities?: Record<string, EntityRecord>;
   /** Info: (20260929 - Luphia) 工商憑證綁定挑戰（一次性，10 分鐘） */
   moeacaChallenges?: Record<string, { entity: string; account: string; tbs: string; exp: number; used: boolean }>;
-  /** Info: (20261221 - Luphia) 切換 DropHere 前的訊息及附件索引，僅用於原樣保存與遷移盤點。 */
+  /** Info: (20261224 - Luphia) 切換 DropHere 前的訊息及附件索引，僅供原樣保存。 */
   messages?: {
     id: string;
     from: string;
@@ -709,6 +709,8 @@ export type CardOrder = { owner: string; txHash: string; amount: string; paidAt:
 const storeFile = () => path.join(dataRoot(), "store.json");
 const EMPTY: Store = { handles: {}, profiles: {}, agents: {}, visa: [], visaChannels: {}, kyc: {}, kycChallenges: {}, cardOrders: {}, pairings: {}, tickets: {} };
 
+export const emptyStore = () => structuredClone(EMPTY);
+
 // Info: (20261222 - Luphia) 同一程序的不同 Next.js 路由可能分開載入模組，須共用寫入序列以避免重複兌換授權碼。
 const writer = globalThis as typeof globalThis & { __cafecaStoreWrite?: Promise<unknown> };
 
@@ -720,7 +722,7 @@ async function load(): Promise<Store> {
     return { ...structuredClone(EMPTY), ...raw };
   } catch (e) {
     // Info: (20261220 - Luphia) 只有首次啟動沒有檔案時才使用空資料。讀取失敗不得重開管理員註冊或覆寫資料。
-    if ((e as NodeJS.ErrnoException).code === "ENOENT" && !process.env.CAFECA_MIGRATION_MOUNT) return structuredClone(EMPTY);
+    if ((e as NodeJS.ErrnoException).code === "ENOENT") return emptyStore();
     throw new Error("無法讀取網站資料，請檢查資料卷或還原備份");
   }
 }

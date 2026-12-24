@@ -11,15 +11,19 @@ const FORBIDDEN: [string, (v: string) => boolean, string][] = [
   ["NEXT_PUBLIC_KYC_SIMULATE", (v) => v === "1" || v === "true", "前端活體步驟改為按鈕模擬"],
   ["MOEACA_TEST_ANCHORS", (v) => !!v, "會信任測試 PKI 簽發的工商憑證"],
   ["GCIS_COMPANY_URL", (v) => !!v, "商工登記查詢指向非官方服務"],
-  ["KYC_AUTO_APPROVE", (v) => (v === "1" || v === "true") && process.env.KYC_AUTO_CALIBRATED !== "1", "自動核准門檻尚未以真實樣本校準（校準完成後設定 KYC_AUTO_CALIBRATED=1）"],
 ];
 
-export function launchGateProblems(e: NodeJS.ProcessEnv = process.env): string[] {
+export function launchGateProblems(e: Partial<NodeJS.ProcessEnv> = process.env): string[] {
   const out: string[] = [];
   for (const [k, bad, why] of FORBIDDEN) if (e[k] !== undefined && bad(e[k]!)) out.push(`${k}：${why}`);
+  if (["1", "true"].includes(e.KYC_AUTO_APPROVE ?? "") && e.KYC_AUTO_CALIBRATED !== "1")
+    out.push("KYC_AUTO_APPROVE 須先以真實樣本校準");
   const origin = e.PUBLIC_ORIGIN ?? "";
   if (!origin.startsWith("https://")) out.push("PUBLIC_ORIGIN 必須是 https 網址（管理後台 Passkey 登入只接受這個來源）");
-  if ((e.KEY_BACKEND_NEXT ?? e.KEY_BACKEND ?? "local") === "local") out.push("KEY_BACKEND 仍是 local：正式簽章金鑰必須在 HSM（KEY_BACKEND=pkcs11，或切換前設 KEY_BACKEND_NEXT=pkcs11）");
+  if (e.KEY_BACKEND !== "pkcs11" || (e.KEY_BACKEND_NEXT && e.KEY_BACKEND_NEXT !== "pkcs11"))
+    out.push("KEY_BACKEND 及預備後端須使用 pkcs11");
+  if (e.CAFECA_FEDERATION && e.CAFECA_FEDERATION !== "private")
+    out.push("正式環境的機構登入僅支援 private");
   if (!e.CRON_SECRET) out.push("CRON_SECRET 未設定（排程工作 /api/maintenance 需要）");
   if (!e.CAFECA_ADMIN_SETUP?.trim() && !e.KYC_REVIEW_TOKEN?.trim() && !e.CAFECA_ALLOW_NO_BOOTSTRAP)
     out.push("首次註冊需要 CAFECA_ADMIN_SETUP 或 KYC_REVIEW_TOKEN；已建立管理員後可設 CAFECA_ALLOW_NO_BOOTSTRAP=1");

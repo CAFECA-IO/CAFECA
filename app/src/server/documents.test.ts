@@ -6,6 +6,10 @@ import { documentFields, type Draft, type DocumentView, type Step } from "@/lib/
 import { authorityToday, documentCase, documentIndex, draftDocument, signDocument, parseDraft } from "./documents";
 import { verifyPacket } from "./document-evidence";
 import { grantMandate, revokeMandate } from "./mandate";
+import { openDocument, storageKey } from "./document-storage";
+import { emptyStore } from "./store";
+import { initialize } from "./federation/vault";
+import { rotateIdentityData, rotationPacket, temporaryKeys, verifyRotationPacket } from "./rotation/identity-rotation";
 import { invalidateKey } from "./access";
 
 const signing = generateKeyPairSync("ed25519");
@@ -144,4 +148,41 @@ test("完成證據與目前代表權分開查，離職、逾期、撤回及鏈�
   revokeMandate(s, rep.actor, origin, org, grant, rep.approve("company.revoke", { company: org, id: grant }));
   assert.equal(authorityToday(s, doc, null), "revoked");
   assert.ok(verifyPacket(doc.packet!, signing.publicKey, origin));
+});
+
+test("文件密鑰輪替保留完成證據、讀者與原件，舊鑰及錯配目標不得重新開啟", async () => {
+  const { s, member, peer, view, id, sign } = setup();
+  sign(peer, sign(member, view));
+  const store = { ...emptyStore(), documents: s.documents };
+  const source = { ...temporaryKeys(), document: storageKey() };
+  const target = { ...temporaryKeys(), document: randomBytes(32) };
+  const env = { PUBLIC_ORIGIN: origin, CAFECA_FEDERATION: "private", CAFECA_IDENTITY_VAULT_KEY: source.vault.toString("hex"),
+    CAFECA_RECORD_SECRET: source.record, SESSION_SECRET: source.session };
+  const prior = { ...process.env };
+  try {
+    Object.assign(process.env, env);
+    await initialize(store, "private");
+    const input = { source, target, documents: [], origins: [] };
+    const initial = structuredClone(store);
+    const { projection, verified } = await rotateIdentityData(store, input);
+    assert.equal(verified.files, 1);
+    const packet = rotationPacket(store, projection, target);
+    const next = verifyRotationPacket(store, packet, target);
+    const file = next.documents![id];
+    assert.deepEqual(initial, store);
+    assert.deepEqual(file.audience, store.documents![id].audience);
+    assert.notEqual(file.body, store.documents![id].body);
+    assert.ok(!JSON.stringify(next).includes("附件內容") && !packet.includes("附件內容"));
+    assert.throws(() => openDocument(id, file, source.document), /解封/);
+    assert.deepEqual(openDocument(id, file, target.document), openDocument(id, store.documents![id]));
+    process.env.CAFECA_DOCUMENT_STORAGE_KEY = target.document.toString("base64url");
+    assert.ok(verifyPacket(documentCase({ ...s, documents: next.documents }, peer.actor, id).packet!, signing.publicKey, origin));
+    assert.throws(() => verifyRotationPacket(store, packet, { ...target, document: randomBytes(32) }), /SNAPSHOT_CHANGED/);
+    await assert.rejects(rotateIdentityData(store, { ...input, target: temporaryKeys() }), /DOCUMENT_KEYS_REQUIRED/);
+    store.documents![id].audience.reverse();
+    await assert.rejects(rotateIdentityData(store, input), /解封/);
+  } finally {
+    for (const k of Object.keys(env)) if (!(k in prior)) delete process.env[k];
+    Object.assign(process.env, prior);
+  }
 });

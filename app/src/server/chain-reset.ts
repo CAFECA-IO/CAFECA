@@ -13,15 +13,15 @@ import { kycSigner } from "./keys";
 import { read, update, type KycCase, type Store } from "./store";
 
 /**
- * Info: (20261214 - Luphia)
+ * Info: (20261224 - Luphia)
  * 鏈重置（或換到新部署）之後的復原（docs/chain-reset.md）。
  *
  * 資料庫是唯一真實來源，鏈上狀態只是見證；重新部署後新合約是空的：
  * - 金鑰目錄、恢復處理的同步進度：依 deploymentTag 自動作廢、從頭同步（不需要動作）
  * - 存證（CafecaAnchor）：新合約以 checkpoint 接續本機歷史（worker 會自動做；這裡可預覽、手動執行）
  * - 錢包合約：已登記的身分由平台重新部署（工廠不需要使用者簽章；只有根金鑰會在鏈上，其他裝置金鑰由使用者同步）
- *   沒有重新部署的身分，第三方登入（ERC-1271）一定驗不過；錢包在登入前也會自動部署（/api/identity/deploy）
- * - 實名證明（IdentityRegistry v2＋AttestationRegistry v1）：依資料庫中仍有效的核准結果重新簽發（本模組）
+ *   私密登入的 L2 查核需要已部署的錢包與有效裝置，不向機構揭露該帳戶
+ * - 實名證明（受治理的 IdentityRegistry）：依資料庫中仍有效的核准結果重新簽發（本模組）
  *
  * 重新簽發只重現原本的狀態，不放寬任何條件：
  * - 自然人：最新一筆核准案件、等級與原本相同、到期日＝核准時間＋365 天（已過期的不簽）；
@@ -110,7 +110,7 @@ async function signerIsPrototype(): Promise<boolean> {
   if (!DEPLOYMENT.identityRegistry) return true;
   const addr = await kycSigner().address();
   const cls = Number(await publicClient.readContract({ address: DEPLOYMENT.identityRegistry, abi: identityRegistryAbi, functionName: "signerClass", args: [addr] }));
-  if (cls === 0) throw new Error(`KYC 簽章者 ${addr} 沒有登記在新的 IdentityRegistry（setSigner）`);
+  if (cls === 0) throw new Error(`KYC 簽章者 ${addr} 未獲現行實名治理合約授權`);
   return cls === 1;
 }
 
@@ -142,7 +142,7 @@ export async function runReattest(who: string, opts: { limit?: number } = {}) {
       const r = await attestIdentity(i.account, {
         subjectType: i.subjectType, level: i.level, claimsRoot: i.claimsRoot, expiry: i.expiry, jurisdiction: i.jurisdiction,
       }, { expectedNonce: DEPLOYMENT.identityRegistry ? 0n : undefined });
-      results.push({ account: i.account, kind: i.kind, tx: r.v2Tx ?? r.v1Tx });
+      results.push({ account: i.account, kind: i.kind, tx: r.v2Tx });
     } catch (e) {
       results.push({ account: i.account, kind: i.kind, error: e instanceof Error ? e.message.split("\n")[0].slice(0, 300) : String(e) });
     }

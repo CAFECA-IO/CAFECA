@@ -380,7 +380,7 @@ function SecurityBody() {
       )}
 
       <SignInHistory account={w.address} />
-      <IdentityPermissions key={w.address} />
+      <IdentityPermissions key={w.address} wallet={w} />
 
       <DisclosurePanel w={w} />
 

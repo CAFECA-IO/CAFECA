@@ -9,10 +9,9 @@ import type { registeredClients } from "@/server/federation/clients";
 const endpoint = "/api/admin/federation";
 type Data = Awaited<ReturnType<typeof registeredClients>>;
 type Challenge = { host: string; value: string; proof: string };
-const empty = { name: "", redirect: "", login: "A", evidence: "", history: "existing", disclosureRp: "" };
+const empty = { name: "", redirect: "", login: "A", evidence: "", disclosureRp: "" };
 const errors: Record<string, string> = {
   origin_reserved: "這個來源已有登記。請核對舊機構的歸屬，不會自動轉讓。",
-  history_conflict: "這個來源有歷史紀錄，請重新核對原機構的歸屬與接續證據。",
   domain_unverified: "尚未查到指定的 DNS TXT 紀錄。請檢查設定，等候生效後重試。",
   invalid_redirect: "請輸入完整的 HTTPS 回呼網址，只使用固定路徑，不含參數或片段。",
   rp_mismatch: "請確認調閱機構的狀態、DPA 與來源網址。",
@@ -56,7 +55,7 @@ export function LoginClients() {
     }
   }
   return (
-    <Panel title="網站隱私登入" action={<Badge>{data?.mode === "private" ? "已啟用" : data?.mode === "capture" ? "保存舊代號" : "尚未啟用"}</Badge>}>
+    <Panel title="網站隱私登入" action={<Badge>{data?.mode === "private" ? "已啟用" : "尚未啟用"}</Badge>}>
       <div className="space-y-4 text-sm">
         {error && <Notice tone="danger">{error}</Notice>}
         {data?.mode === "off" && <p className="text-ink-2">請先離線初始化加密對照。網站登入與資料調閱分開登記。</p>}
@@ -67,7 +66,7 @@ export function LoginClients() {
         </Notice>}
         {data?.clients.map((c) => (
           <div key={c.id} className="space-y-2 border-b border-line pb-3">
-            <p className="font-medium">{c.name} · {c.login === "B" ? "B 尚未開放" : "A 一般登入"} · {c.active ? "驗證到 " + new Date(c.expires).toLocaleDateString("zh-TW") : "已停用"}</p>
+            <p className="font-medium">{c.name} · 私密登入 · {c.active ? "驗證到 " + new Date(c.expires).toLocaleDateString("zh-TW") : "已停用"}</p>
             <p className="break-all font-mono text-xs text-ink-2">{c.redirect}<br />{c.id}</p>
             <div className="flex flex-wrap gap-2">
               <Button size="sm" variant="secondary" disabled={busy || !!record} onClick={() => act("renew", c.id)}>重新驗證並換鑰</Button>
@@ -86,21 +85,9 @@ export function LoginClients() {
           <details>
             <summary className="cursor-pointer font-medium text-brand">登記網站</summary>
             <div className="mt-4 grid gap-3 sm:grid-cols-2">
-              {([["name", "機構名稱"], ["redirect", "完整 HTTPS 回呼網址"], ["evidence", "歸屬與歷史審查編號"], ["disclosureRp", "調閱機構代號（選填）"]] as const).map(([key, title]) =>
+              {([["name", "機構名稱"], ["redirect", "完整 HTTPS 回呼網址"], ["evidence", "網域歸屬審查編號"], ["disclosureRp", "調閱機構代號（選填）"]] as const).map(([key, title]) =>
                 <Field key={key} label={title}><input className={inputCls} value={form[key]} onChange={(e) => setForm({ ...form, [key]: e.target.value })} /></Field>)}
-              <Field label="一般登入最低要求">
-                <select className={inputCls} value={form.login} onChange={(e) => setForm({ ...form, login: e.target.value })}>
-                  <option value="A">A 由 CAFECA 查驗</option><option value="B">B 獨立查驗（暫停登入）</option>
-                </select>
-              </Field>
-              <Field label="歷史關係">
-                <select className={inputCls} value={form.history} onChange={(e) => setForm({ ...form, history: e.target.value })}>
-                  <option value="existing">沿用舊值，無法確認時停止</option>
-                  <option value="new" disabled={data.mode !== "private"}>已查證從未發過同人識別碼</option>
-                </select>
-              </Field>
-              {data.mode === "capture" && <p className="text-xs text-ink-2 sm:col-span-2">舊版登入仍開放期間只登記既有機構。新機構請等到舊版入口關閉後再登記。</p>}
-              <p className="text-xs leading-relaxed text-ink-2 sm:col-span-2">敏感操作一律要求 B，驗收前停止。若網域曾由不同機構使用，先停止登記並人工查核。</p>
+              <p className="text-xs leading-relaxed text-ink-2 sm:col-span-2">登入只提供本站專屬代號。請先核對網域歸屬，登入不授權簽章或付款。</p>
               <Button busy={busy} onClick={() => act("challenge")}>產生網域驗證紀錄</Button>
             </div>
           </details>

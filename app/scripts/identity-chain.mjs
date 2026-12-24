@@ -22,7 +22,8 @@ test("僅在臨時 Anvil 上核對主人合約代送與獨立服務預算", { ti
   for (const name of Object.keys(process.env)) if (/^(CAFECA_|BORG_|PKCS11_|CALOUD_|RPC_|KEY_BACKEND)/.test(name)) delete process.env[name];
   const key = generatePrivateKey();
   sandbox({ CAFECA_MODE: "development", CAFECA_NETWORK: "local", BORG_ENABLED: "1", BORG_CHAIN_ID: "31337",
-    BORG_RELAYER_KEY: key, KYC_PAIRWISE_KEY: generatePrivateKey(), BORG_ISSUER_KEY: generatePrivateKey(),
+    BORG_RELAYER_KEY: key, PUBLIC_ORIGIN: "https://id.cafeca.test", CAFECA_FEDERATION: "private",
+    CAFECA_IDENTITY_VAULT_KEY: randomBytes(32).toString("hex"), CAFECA_RECORD_SECRET: generatePrivateKey(), BORG_ISSUER_KEY: generatePrivateKey(),
     BORG_SECRET: generatePrivateKey(), SESSION_SECRET: generatePrivateKey() });
   const ctx = await chain(t);
   const { client, fund, deploy, write, read } = ctx;
@@ -43,8 +44,14 @@ test("僅在臨時 Anvil 上核對主人合約代送與獨立服務預算", { ti
   const { issueAction } = await import("../src/server/authorization.ts");
   const { approveDigest, checkPrepared, credentialFields, ownerFields } = await import("../src/lib/borg-execution.ts");
   const { secureAccount } = await import("../src/server/protection.ts");
+  const { initialize } = await import("../src/server/federation/vault.ts");
+  const { kycIdHash } = await import("../src/server/kyc.ts");
+  await update(s => initialize(s, "private"));
   const user = await update(s => participant(s, 101));
   const backup = await update(s => participant(s, 101));
+  await update(s => {
+    for (const member of [user, backup]) s.kyc[member.id].idHash = kycIdHash("synthetic-101");
+  });
   const approve = async (purpose, fields) => user.sign(await update(s => issueAction(s, user.actor, origin, purpose, fields)));
   const terms = await ownerTerms(user.actor);
   const root = await approve("borg.owner", ownerFields(terms));

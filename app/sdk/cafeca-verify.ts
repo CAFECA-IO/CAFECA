@@ -1,14 +1,7 @@
 /**
- * Info: (20261210 - Luphia)
- * Sign in with CAFECA — 伺服器端驗證（Node 18+ / Bun / Deno / Edge，依賴 viem）
- *
- *   import { createCafecaVerifier } from "./cafeca-verify";
- *   const cafeca = createCafecaVerifier({ wallet: "https://<CAFECA 錢包網域>" });
- *   const user = await cafeca.verify(response, { domain: "https://shop.example", nonce });
- *   // user.account 就是這個人在你網站上的唯一 ID（跨鏈不變：CAFECA 換鏈後也相同，主鍵不要包含 chain ID）
- *
- * 驗證完全在你這一端完成：用公開 RPC 呼叫使用者身分合約的 isValidSignature（ERC-1271），
- * 不需要 API key、不需要向 CAFECA 註冊，也不會把使用者的登入告訴 CAFECA 伺服器。
+ * Info: (20261224 - Luphia)
+ * 公開地址協定僅供 localhost 的示範程式。機構登入改用 cafeca-private.ts。
+ * 此範例會將可跨站關聯的地址交給網站，不可與私密登入的 sub 合併。
  */
 import { createPublicClient, hashMessage, hashTypedData, http, type Address, type Hex, type TypedDataDefinition } from "viem";
 import { readKycStatus, verifySignInResponse, type KycStatus, type SignInResponse, type VerifiedSignIn } from "../src/lib/signin";
@@ -54,8 +47,14 @@ export function createCafecaVerifier(opts: VerifierOptions) {
         cfg = null;
         throw new Error(`無法讀取 CAFECA 設定（HTTP ${r.status}）`);
       }
+      const data = await r.json();
+      if (data.protocol !== "cafeca-signin" || !/^http:\/\/localhost:\d+$/.test(data.issuer) ||
+          data.issuer !== new URL(opts.wallet).origin || !data.chain?.rpc) {
+        cfg = null;
+        throw new Error("此站未啟用本機公開地址示範，請使用私密登入");
+      }
       loadedAt = Date.now();
-      return (await r.json()) as CafecaConfiguration;
+      return data as CafecaConfiguration;
     }));
   };
 

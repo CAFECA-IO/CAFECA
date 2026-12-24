@@ -5,12 +5,12 @@ import { DEPLOYMENT } from "@/lib/config";
 import { read, update, type IdentityKey, type IdentityRecord } from "../store";
 
 /**
- * Info: (20261207 - Luphia)
+ * Info: (20261224 - Luphia)
  * 身分登記（資料庫為準，不需要區塊鏈；docs/identity-continuity-plan.md 第 1 階段）
  *
  * identityId＝CREATE2(工廠, keccak256(abi.encode(qx, qy)), 帳戶實作的 EIP-1167 clone)：
  *   - 新身分用確定性部署的工廠（每條鏈地址相同）；
- *   - Boltchain 時期的身分用在本鏈重建的舊工廠（npm run legacy:replay）。
+ *   - Boltchain 時期的身分僅使用設定中已指明的舊工廠。
  * 兩者都與鏈無關，所以 identityId 在每條鏈上也正好是這個身分的錢包地址。
  */
 

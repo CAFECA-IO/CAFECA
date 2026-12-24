@@ -1,6 +1,5 @@
 import "server-only";
 import { HttpError } from "../http-error";
-import { bounded } from "../migration/transport";
 import { ensure, issuer } from "./vault";
 
 export const headers = { "cache-control": "no-store", pragma: "no-cache", "referrer-policy": "no-referrer", "x-content-type-options": "nosniff" };
@@ -41,4 +40,26 @@ export async function backendBody(req: Request) {
   ensure(credentials, "invalid_client", 401);
   const p = new URLSearchParams(await bounded(req.body, 4096));
   return { auth: { id: credentials[1], secret: credentials[2] }, p };
+}
+
+export async function bounded(stream: ReadableStream<Uint8Array> | null, limit: number) {
+  ensure(stream, "invalid_request", 400);
+  const reader = stream.getReader();
+  const parts: Uint8Array[] = [];
+  let size = 0;
+  try {
+    for (;;) {
+      const item = await reader.read();
+      if (item.done) break;
+      size += item.value.byteLength;
+      if (size > limit) {
+        void reader.cancel().catch(() => undefined);
+        ensure(false, "size_limit", 413);
+      }
+      parts.push(item.value);
+    }
+  } finally {
+    reader.releaseLock();
+  }
+  return Buffer.concat(parts).toString("utf8");
 }

@@ -4,11 +4,15 @@
 
 | 工作 | 可驗證的功能 | 正式使用前的限制 |
 | --- | --- | --- |
+| 機構登入 | 以原 Passkey 核准指定網站及範圍，以網站專屬代號登入，可在安全頁撤權 | 依賴 CAFECA 簽發及機構主動複查。零知識證明限實驗 |
+| 系統換鑰 | 同站重建索引、重新加密、保留會員與管理員、更新實名治理及簽發者 | 須另驗正式 HSM、權限及金鑰退役。舊站移交已[封存](archive/legacy-migration.md) |
 | 共用授權 | 登入、單次核准、掛失、結束其他登入 | 舊會員登入需更新。鏈上撤權、第三方既有登入和外部副本須分開處理 |
 | 企業 | 證據複核、代表權、按人及用途委任、撤回 | 需正式實名、商工查詢、有效鏈上角色和可追溯的人工回查 |
 | 文件 | 雙方確認、企業覆核、版本鏈、可下載的證據 | 只支援純文字。保管和簽發須另設金鑰。服務處理明文 |
 | 私人文字 | 雙方驗證裝置、簽章、逐訊息加密 | 每人一個瀏覽器，無舊訊息復原或前向保密保證 |
 | 代理預算 | 首頁本機試算、Solidity 限額與結算測試 | 尚無正式政策服務、計量或部署，不能從網頁啟用自動付款 |
+
+申請機構、啟用私密目錄、輪替系統金鑰及多簽交接請依[身分服務操作說明](identity-services.md)。機構開發者請讀[後端整合指南](integration.md)。
 
 ## 共用身分授權與掛失
 
@@ -119,14 +123,16 @@ npm run document:verify -- ./agreement.json "$HOME/.cafeca-local-documents/docum
 ```sh
 (cd app && npm run typecheck && npm run lint && npm test)
 (cd contracts && forge test --offline)
-(cd app && npm run test:identity-chain)
+(cd app && npm run test:registry-chain && npm run test:identity-chain)
 node --test experiments/agent-budget/decision-model.test.mjs
 (cd app && CAFECA_NETWORK=local CAFECA_MODE=development CAFECA_STANDALONE=1 npm run build)
 export CHROME_BIN="/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
-(cd experiments/identity-browser && npm ci && npm run test:workflows && npm run test:company)
+(cd experiments/identity-browser && npm ci --ignore-scripts && npm test && npm run test:workflows && npm run test:company)
 ```
 
-`test:identity-chain` 使用 Foundry 的 Anvil、合成憑證、實際部署的本機測試合約及模擬的 BORG 協定。它涵蓋復職、撤權、文件封印、代送逾時、五組多簽部署、政策換鑰及預算結算。瀏覽器驗證需要 Chrome 和本機回環連線，請依系統調整 `CHROME_BIN`。這兩組瀏覽器測試使用隔離的 standalone 副本與模擬 Passkey。`test:workflows` 涵蓋節點離線配對、移除、私人文字與個人簽署。`test:company` 以四個獨立瀏覽器身分、模擬商工查詢及 Anvil 的測試實名、成員合約，演練從複核、委任到企業三方簽署及撤權。這裡模擬公司帳戶安裝成員模組，正式工廠部署、實體裝置和外部查核仍需另驗。
+`test:registry-chain` 在本機產生合約、核對治理關係並完成簽發與多簽交接。瀏覽器的 `npm test` 使用原 Passkey，檢查兩次輪替前後的會員、管理員與網站代號。獨立證明另見[實驗步驟](../experiments/README.md)。
+
+`test:identity-chain` 使用 Foundry 的 Anvil、合成憑證、實際部署的本機測試合約及模擬的 BORG 協定。它涵蓋復職、撤權、文件封印、代送逾時、五組多簽部署、政策換鑰及預算結算。瀏覽器驗證需要 Chrome 和本機回環連線，請依系統調整 `CHROME_BIN`。各組瀏覽器測試使用隔離的 standalone 副本與模擬 Passkey。`test:workflows` 涵蓋節點離線配對、移除、私人文字與個人簽署。`test:company` 以四個獨立瀏覽器身分、模擬商工查詢及 Anvil 的測試實名、成員合約，演練從複核、委任到企業三方簽署及撤權。這裡模擬公司帳戶安裝成員模組，正式工廠部署、實體裝置和外部查核仍需另驗。
 
 建置前請排除資料卷、金鑰及環境檔，包含 `.env` 與 `.env.production`。`npm run build` 在 standalone 模式另檢查輸出的根目錄，若發現執行期資料則拒絕通過，切勿發布失敗的建置。
 

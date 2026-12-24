@@ -1,6 +1,8 @@
 # 身分延續實驗
 
-本目錄用合成資料及一次性的本機測試環境。沒有 production 連線設定。禁止以真實證件、金鑰、帳戶、舊會員簽章或真實資料卷進行測試。結果與限制見[換鑰與私密登入](../docs/identity-migration.md)。
+本目錄用合成資料及一次性的本機測試環境。沒有 production 連線設定。禁止以真實證件、金鑰、帳戶、舊會員簽章或真實資料卷進行測試。結果與限制見[換鑰與私密登入](../docs/identity-services.md)。
+
+[私密登入 A](../docs/integration.md)由 CAFECA 簽發。獨立證明 B、電路、相依套件與測試資料全在此目錄。正式網站拒絕 B 的註冊和授權，部署無須安裝本目錄的相依套件。
 
 ## 應用與合約
 
@@ -10,6 +12,7 @@
 (cd contracts && forge test --offline)
 (cd app && npm run lint && npm exec --offline -- next typegen && npm run typecheck)
 (cd app && node --import tsx --conditions react-server --test 'src/**/*.test.ts')
+(cd app && npm run test:registry-chain && npm run test:identity-chain)
 ```
 
 ## 共同資格與隱藏帳戶證明
@@ -34,8 +37,10 @@ PILOT_BENCH=1 npm run test:combined
 在獨立的專案副本執行，排除所有實站 `.env*`、資料卷與未納入 Git 的部署檔。確認該副本已安裝應用程式套件，提供本機 Chrome 執行檔路徑於 `CHROME_BIN`，或使用 Playwright 已安裝的 Chromium。
 
 ```sh
-(cd app && CAFECA_STANDALONE=1 CALOUD_ENV=verify NEXT_TELEMETRY_DISABLED=1 npm run build)
-(cd experiments/identity-browser && npm ci --ignore-scripts && npm test)
+(cd app && CAFECA_NETWORK=local CAFECA_MODE=development CAFECA_STANDALONE=1 CALOUD_ENV=verify NEXT_TELEMETRY_DISABLED=1 npm run build)
+(cd experiments/identity-browser && npm ci --ignore-scripts && npm test && npm run test:workflows && npm run test:company)
 ```
 
 限制本機 IPC 的環境可用 `npm run build -- --webpack` 驗證相同的 standalone 輸出。[瀏覽器案例](identity-browser/check.mjs)需要本機回環監聽及無頭 Chrome，使用全新瀏覽器環境及兩個虛擬驗證器。網站回呼由測試攔截。測試驗證後台原權限、一般會員登入、授權取消、重啟與換鑰後的工作階段、舊介面停用及回呼隱私。正式角色、硬體裝置、歷史錢包及 Caloud 接管仍須另行驗收。
+
+私密登入案例另由會員在 `/security` 用 Passkey 撤回授權，機構的 `status` 隨即變為 `active: false`，本站登入維持有效。輪替資料金鑰後另驗證舊會員登入、管理員登入與機構存取權杖失效。合約測試涵蓋第一任治理、兩組獨立多簽交接、正常換鑰、舊角色退役、正式設定的 CREATE3 部署及重跑時避免重複存款。

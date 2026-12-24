@@ -44,7 +44,7 @@ async function anvil(t, start) {
   return { url, transport: http(url, { retryCount: 0, fetchOptions: { redirect: "error" } }) };
 }
 
-export async function localChain(t, start = 1790000000) {
+export async function localChain(t, start = 1790000000, issuer) {
   const { url, transport, fetch } = process.env.PILOT_EVM === "anvil"
     ? await anvil(t, start)
     : await (await import("./embedded.mjs")).embedded(start);
@@ -71,8 +71,12 @@ export async function localChain(t, start = 1790000000) {
     mine(() => wallet.writeContract({ ...contract, functionName, args, ...fees }));
   const ep = await deploy("EntryPoint");
   const impl = await deploy("CafecaAccount", ep.address);
-  const att = await deploy("AttestationRegistry", admin);
-  const registry = await deploy("IdentityRegistry", admin);
+  const att = issuer
+    ? await deploy("RotatingAttestationRegistry", admin, [issuer, "0x" + "1".repeat(40), "0x" + "2".repeat(40)], 2)
+    : await deploy("AttestationRegistry", admin);
+  const registry = issuer
+    ? { address: await node.readContract({ ...att, functionName: "identityRegistry" }), abi: artifact("IdentityRegistry").abi }
+    : await deploy("IdentityRegistry", admin);
   const dd = await deploy("DeviceDirectory");
   const cv = await deploy("ChannelValidator");
   const cm = await deploy("ChannelManager", impl.address, cv.address);
@@ -88,7 +92,7 @@ export async function localChain(t, start = 1790000000) {
   return {
     node, factory, keyring, recovery, registry, deployment, att, url, fetch,
     signer: (address, cls) => write(registry, "setSigner", address, cls),
-    legacy: (address, allowed) => write(att, "setKycSigner", address, allowed),
+    rotate: (old, next) => write(att, "rotate", 0, old, next),
     async add(device) {
       const args = [device.x, device.y];
       await write(factory, "createAccount", ...args, rpIdHash);
@@ -99,7 +103,7 @@ export async function localChain(t, start = 1790000000) {
       const digest = await node.readContract({ ...registry, functionName: "attestDigest", args });
       await write(registry, "attest", ...args, await signer.sign({ hash: digest }));
     },
-    change: (action, account, nonce) => write(registry, action, account, 1, nonce, "0x"),
+    change: (action, account, nonce) => issuer ? write(att, action, account, 1, nonce) : write(registry, action, account, 1, nonce, "0x"),
     async advance(seconds) {
       clock += seconds;
       await node.request({ method: "evm_setNextBlockTimestamp", params: [clock] });

@@ -2,11 +2,11 @@
 
 以 Passkey 登入，使用個人與企業文件簽署、私人文字、一般聊天和代理服務。網站掛失和鏈上權限分開查驗。BOLT 代理服務預算尚未開啟真實交易。
 
-[本機設定、權限、證據包與瀏覽器驗收](../docs/identity-implementation.md) · [平台策略](../docs/digital-identity-strategy.md)
+[本機設定、權限、證據包與瀏覽器驗收](../docs/identity-implementation.md) · [平台策略](../docs/digital-identity-strategy.md) · [機構串接](../docs/integration.md) · [系統換鑰與治理](../docs/identity-services.md)
 
 升級後舊的會員登入會失效。需要設定正確的 `PUBLIC_ORIGIN`。文件服務另外使用 `CAFECA_DOCUMENT_STORAGE_KEY` 及 `CAFECA_DOCUMENT_SIGNING_KEY`，不可與其他環境或用途共用。
 
-企業核准、委任及代理管理要求新版 `MemberValidator.membership`。更新 ABI 不會改變已部署的合約。查不到角色任期或正式資格時拒絕授權。先在 `contracts/` 執行 `forge test --offline`，再於此目錄執行 `npm run test:identity-chain`。測試只連接臨時 Anvil。
+企業核准、委任及代理管理要求新版 `MemberValidator.membership`。更新 ABI 不會改變已部署的合約。查不到角色任期或正式資格時拒絕授權。先在 `contracts/` 執行 `forge test --offline`，再於此目錄依序執行 `npm run test:registry-chain` 和 `npm run test:identity-chain`。測試只連接臨時 Anvil。
 
 **Caloud 每個環境各自啟動一個 [BorgChain 跟隨節點](../docs/caloud.md#borgchain-自有節點)**，連接 Borg 測試網（chain ID 28222）。
 
@@ -15,7 +15,7 @@
   - 金鑰：development 用 `.env.local`；staging／production 用 `.env.deploy.<env>`。
   - 完整部署結果寫在 `deployments/<network>.<env>.json`。`--cafeca-anchor` 只部署通用存證合約，首次部署錢包前請先看[合約與環境設定](../docs/caloud.md)。
   - **部署結果不進 git**。在[管理後台設定合約地址](../docs/caloud.md#管理後台設定合約地址)（`/admin/contracts`）匯入公開部署檔，驗證並確認套用。重啟後後台版本優先，沒有後台版本時沿用 `CAFECA_DEPLOYMENT`，本機再退回 `deployments/<network>.<env>.json`。
-- **身分與區塊鏈脫鉤**：登入、條款同意、資料調閱同意改以鏈下金鑰目錄驗證 Passkey 簽章（`src/server/passkey-auth/`），區塊鏈不可用時照常登入；ESLint 規則禁止登入與身分模組引用 `server/chain`。
+- **身分查驗**　登入、條款與調閱同意使用鏈下 Passkey 目錄。機構需要 L2 時必須再以自有節點核對已確認區塊、實名資格及復原狀態。
 - **存證**：通用合約 `CafecaAnchor`（`npm run deploy -- --cafeca-anchor`，上鏈金鑰 `ANCHOR_PRIVATE_KEY` 為 operator）；稽核紀錄改為排入上鏈佇列（`src/server/anchor/`），鏈不可用時只顯示「上鏈延遲」。
 - **Caloud** 從儲存庫根目錄匯入，使用 [Compose](../.caloud/compose.yml) 和[驗證設定](../.caloud/verify.yml)。環境變數、資料保存與既有 App 映像流程見[部署指南](../docs/caloud.md)。
 - **測試**：`npm test`（WebAuthn 鏈下驗證、header 與合約一致）；合約 `cd ../contracts && forge test --match-contract CafecaAnchor`。
@@ -27,34 +27,30 @@
 ```bash
 ONNXRUNTIME_NODE_INSTALL=skip npm install  # 使用套件內附 CPU 後端，並下載 MediaPipe 與 KYC 模型
 
-# 1. 第一次執行：自動產生部署者私鑰與所有服務金鑰（寫入 .env.local），並印出部署者地址
-npm run deploy
-
-# 2. 轉入至少 8 BOLT 到印出的部署者地址，再執行一次即開始部署
-npm run deploy
-
-npm run dev   # http://localhost:10002
-npm run demo:signin   # 選用：第三方登入範例網站 http://localhost:10003
+# Info: (20261224 - Luphia) 以合成資料和回環節點驗證，不會建立實站金鑰
+(cd ../contracts && forge test --offline)
+npm run test:registry-chain
+npm run test:identity-chain
+npm run dev
 ```
 
-**IdentityRegistry v2（規格 §16.2）**：已經部署過的環境執行 `npm run deploy -- --identity`，只增量部署 v2、把 v1 仍有效的證明遷移過去，並重新部署改讀 v2 的 paymaster（會取回舊 paymaster 的押金，需要約 6.5 BOLT）。工廠與 KeyringValidator 不動，既有身分地址不變。完成後重新啟動 `npm run dev`／`npm start`。
+**新站使用單一實名登錄。** 先準備 `PUBLIC_ORIGIN`、`SESSION_SECRET` 和該環境的設定。第一次部署錢包、啟用機構登入及正式 KYC 前，依[新站部署與多簽](../docs/identity-services.md#新站部署與多簽)準備獨立角色與密鑰。接管過程不會批次重簽使用者資格。
 
 - 身分恢復執行後，由 `POST /api/identity/sync` 重新簽發或暫停 v2 證明。恢復頁面會自動觸發；正式環境請再加排程（例如每 5 分鐘 `curl -X POST https://<網域>/api/identity/sync`）。
-- 部署在反向代理後方時設定 `PUBLIC_ORIGIN=https://<網域>`；公開 RPC 預設為 `<PUBLIC_ORIGIN>/api/rpc`，可用 `PUBLIC_RPC_URL` 覆寫。
-- `KYC_SIGNER_CLASS=PRODUCTION` 只在正式 KYC 後台上線、換上 HSM 金鑰後使用；原型期維持預設（PROTOTYPE）。
-
-已經部署過、之後合約有變更（例如 v0.3 金鑰模型）時，`npm run deploy` 會補上缺少的服務金鑰（`GUARDIAN_ROOT_KEY`、`GUARDIAN_SEED`）並整套重新部署；舊身分不會搬到新合約，需重新建立。只改了工廠合約時可用 `npm run deploy -- --factory`。
+- 開發用本機示範須同時指定 `CAFECA_MODE=development`、`CAFECA_FEDERATION=demo`、`PUBLIC_ORIGIN=http://localhost:10002`，且不得有 Caloud 環境或私密身分目錄。只有這個模式才使用 `npm run demo:signin` 與公開地址版 SDK。
+- 預設不啟用第三方登入。`CAFECA_FEDERATION=private` 須先[離線初始化](../docs/identity-services.md#首次啟用)，配合 `/admin/rp` 驗證機構。預設和私密模式都不開放公開地址流程。
+- 重新部署網站不需重建錢包。任何正式合約部署均須另行審查並授權。`--identity` 及舊工廠重播流程已[封存](../docs/archive/legacy-migration.md)。
 
 Passkey 需要安全環境：本機請用 `http://localhost:10002`，其他網域須為 https。
 
-## 伺服器部署（cafeca.io）
+## 自管主機部署
 
 ### 自管主機只更新應用程式
 
-原站沿用 PM2 管理的 `npm start` 和主機版 Next.js。先從 `pm2 describe cafeca` 確認程序的工作目錄是原站的 `app/`。在該目錄保留 `.env.local`、`deployments/`、`data/`、`migration-control/`、模型及靜態檔案。若相依版本沒有變更，只更新伺服器程式即可。建置完成後再重新啟動。
+限已採用新站資料與治理合約的環境。以 `pm2 describe cafeca` 核對工作目錄，保留 `.env.local`、`deployments/`、`data/`、模型及靜態檔案。曾使用配對、舊資料卷或停寫標記的主機請先查閱[封存界線](../docs/archive/legacy-migration.md)，不要直接套用。
 
 ```sh
-git pull --ff-only && npm run build && pm2 restart cafeca
+git pull --ff-only && CAFECA_STANDALONE=0 npm run build && pm2 restart cafeca
 pm2 status cafeca
 curl --fail --silent --show-error --retry 5 --retry-connrefused http://127.0.0.1:10002/.well-known/cafeca-configuration
 ```
@@ -65,7 +61,7 @@ curl --fail --silent --show-error --retry 5 --retry-connrefused http://127.0.0.1
 
 ### 完整部署
 
-以下指令還會補齊設定、相依套件、排程及缺少的合約。單純更新配對功能可沿用上方只更新應用程式的步驟。
+完整指令會補齊相依套件及排程，部分選項會送出鏈上交易。執行前先核對環境、合約部署檔及各項授權。
 
 ```bash
 PUBLIC_ORIGIN=https://cafeca.io npm run deploy:server
@@ -77,22 +73,22 @@ PUBLIC_ORIGIN=https://cafeca.io npm run deploy:server
 1. 安裝 `ffmpeg`（apt／dnf／yum／apk／brew，需要 sudo）
 2. `git pull --ff-only`
 3. `npm install`（含 MediaPipe 與 KYC 模型，約 140 MB，需能連 huggingface.co）
-4. `.env.local`：寫入 `PUBLIC_ORIGIN`；沒有 `KYC_REVIEW_TOKEN`（建立第一位管理者用）就產生一組；提醒開發用旗標，`CAFECA_MODE=production` 時上線閘門不通過就停止
-5. 尚未部署 IdentityRegistry v2 時執行 `npm run deploy -- --identity`（部署者需約 6.5 BOLT）
+4. 寫入 `PUBLIC_ORIGIN` 和 `CAFECA_ENV`。正式環境須預先設定 HSM、管理員註冊方式及 `CRON_SECRET`
+5. 核對新版 `attestation` 與 `identityRegistry`，缺少部署或地址不相符時停止
 6. `npm run build`（合約地址在服務啟動時載入）
 7. 重新啟動：有 pm2 用 `pm2 restart cafeca`（沒有就 `pm2 start npm --name cafeca -- start`），或 `SYSTEMD_UNIT=<服務名>` 改用 systemctl
 8. crontab 每 5 分鐘呼叫 `POST /api/identity/sync`
-9. 檢查 `/.well-known/cafeca-configuration` 的 `issuer`、`chain.rpc`、`contracts.identityRegistry`
+9. 檢查 `/.well-known/cafeca-configuration` 與設定的機構登入模式一致
 
-選項：`SKIP_PULL=1`、`SKIP_IDENTITY=1`、`SKIP_CRON=1`、`PM2_NAME=<名稱>`、`SYSTEMD_UNIT=<服務>`、`PORT=<npm start 的埠，預設 10002>`。
+選項：`SKIP_PULL=1`、`SKIP_CRON=1`、`PM2_NAME=<名稱>`、`SYSTEMD_UNIT=<服務>`、`PORT=<npm start 的埠，預設 10002>`。
 
-第一次部署（還沒有 `.env.local`）請先照上面「啟動」執行 `npm run deploy` 產生金鑰並部署合約。
+第一次部署請依[新站設定](../docs/identity-services.md)準備部署者、正式角色、公鑰及應用環境。部署檔和服務金鑰分開保管。
 
 **健康檢查與自動修復**：在 repo 根目錄執行 `shell/auto_redeploy.sh`。系統正常就不處理；異常時依序嘗試修復：
 
 | 檢查 | 自動修復 |
 | --- | --- |
-| 錢包服務回應、設定檔含合約位址、`/start`／`/id`／`/admin` 可開啟 | 重新啟動 → 重新建置後啟動 → `npm ci`、建置後啟動（建置不存在或比程式碼舊時直接重新建置） |
+| 錢包服務回應、登入模式符合設定、`/start`／`/id`／`/admin` 可開啟 | 重新啟動 → 重新建置後啟動 → `npm ci`、建置後啟動（建置不存在或比程式碼舊時直接重新建置） |
 | 事件索引 5 分鐘沒有進度且落後超過 `INDEX_MAX_LAG` 區塊 | 重新啟動 → 索引資料移到 `data/index.broken-<時間>` 重新同步 |
 | 排程（身分同步、法人監控、每日維護） | 重新寫入 crontab |
 | KYC 模型 | `npm run fetch-models` |
@@ -125,12 +121,12 @@ PUBLIC_ORIGIN=https://cafeca.io npm run deploy:server
 | `/company` | 企業驗證、管理成員、建立或撤回文件委任 | §16.4 |
 | `/admin/entity` | 商工登記、申請人與權源複核，管理員以 Passkey 確認期限、額度及代理權限 | §16.4 |
 | `/admin` | 管理後台首頁：以人員 Passkey 登入，依角色列出功能；`/admin/staff` 人員管理（邀請、角色、Passkey、停用），`/admin/join` 受邀者加入 | §16.6 P3 |
-| `/admin/rp` | 依賴方登記：名稱、統編、網域、法遵聯絡人、加密公鑰；API 金鑰只在建立時顯示一次；可停用 | §16.6 P2 |
+| `/admin/rp` | 登記網站登入來源、確認 DNS、續期和停用。調閱 API、DPA、法遵聯絡及調閱加密公鑰另行管理 |
 | `/admin/disclosures` | 資料調閱雙人覆核：法律依據、客戶關係證明、當事人同意、資料預覽；第一位核准欄位、第二位（不同人）放行或退件 | §16.6 P2 |
 | `/admin/audit` | 稽核紀錄（hash-chained）：查詢與整條鏈驗證，竄改或刪除任一筆都會指出位置 | §16.6 P2 |
 | `/admin/limits` | 交易額度管理（只給管理者）：查詢帳戶額度與今日已用、調升或調降（原因碼＋備註必填）、鏈上調整紀錄 | §4.3 |
-| `/dl/auth` | Sign in with CAFECA：公開地址版網站登入（私密模式改用登記機構流程）（彈出視窗／整頁導向／跨裝置 QR），顯示網域與第一次連線提醒、可取消提供的資料；`/security` 列出登入過的網站。串接說明見[根目錄 README](../README.md#sign-in-with-cafeca第三方網站登入串接) | §15 |
-| `/dl/sign` | 簽章通道：登入時同意開啟後，網站可請你簽署訊息、EIP-712 或付款；並列顯示網站說明與錢包解析的實際內容，逐筆確認；跨裝置經加密中繼，錢包開啟時跳出提示；`/security` 可關閉通道 | §15.8 |
+| `/authorize` | 檢視機構來源與請求範圍，用原 Passkey 確認或拒絕，固定導回核准的網址 |
+| `/security` | 以 Passkey 撤回待兌換的機構授權、複查權與調閱收據 |
 | `/recover` | 找到身分 → 新裝置建立金鑰 → 實體卡立即新增，或以證件＋臉部影像讓平台備援金鑰發起恢復（48h／有卡 7 天） | §5 |
 
 ## 架構
@@ -152,7 +148,7 @@ Next.js Route Handlers（伺服器）
  ├─ /api/private     裝置登記、雙向核對及密文傳遞
  ├─ /api/signin      /.well-known/cafeca-configuration（第三方登入探索文件）
  ├─ /api/identity    恢復後的實名證明同步（IdentityRegistry v2 重新簽發或暫停）
- ├─ /api/channel     簽章通道中繼信箱（只存端對端加密的密文）
+ ├─ /api/federation  私密登入 PAR、授權、驗章公鑰、一次性兌換與即時查核
  ├─ /api/issuer      發卡方簽署卡片證明
  ├─ /api/kyc         模擬 KYC 單位（證件＋臉部影像、活體挑戰）
  ├─ /api/recovery    平台備援金鑰（模擬 HSM）：重新驗證本人後簽署恢復
@@ -190,7 +186,7 @@ npx eslint src
 npm run build
 ```
 
-合約 ABI 在 `src/lib/contracts/abis.ts`，部署用 bytecode 在 `scripts/artifacts/`，都由 `../contracts` 編譯產生。
+合約 ABI 在 `src/lib/contracts/abis.ts`，部署用 bytecode 在 `scripts/artifacts/`，都由 `../contracts` 編譯產生。 只同步實名登錄時使用 `npm run sync-abis -- --registry`，保留其餘部署產物。
 
 ## KYC 後台驗證（規格 §14.3、§14.6）
 
@@ -213,11 +209,11 @@ npm run build
 
 **人工複核後台 `/admin/kyc`**：需要「KYC 與法人複核」角色（見下方「管理後台人員」）。可以看到浮水印版證件、臉部影片、每項檢查、擷取欄位、分數與 OCR 原始文字（統一編號已遮罩），然後核准或退件。**核准開戶案件時要對照證件確認姓名、出生日期與統一編號**：OCR 讀錯的直接改，讀不到統一編號的必須輸入（只存 HMAC，與其他身分重複時不能核准）。已核准的案件可在「更正欄位」修正，必須填寫原因。每次登入、檢視檔案與決策都寫入稽核紀錄 `data/audit/audit.jsonl`（見下方「稽核紀錄」；P2 以前的舊紀錄留在 `data/kyc/review-log.jsonl`）。核准開戶案件＝寫入 L2；核准恢復案件＝以平台備援金鑰發起恢復。
 
-**KYC Credential（規格 §16.3）**：第三方登入要求 `legal_name`、`doc_type`、`nationality`、`pairwise_id` 時，同意畫面向 `/api/kyc/credential` 取得由 KYC 簽章者簽署、綁定網站與這次登入 nonce 的 credential（`src/server/kyc-credential.ts`）。資料來自最新一筆核准案件的擷取欄位。`pairwise_id` 使用 `.env.local` 的 `KYC_PAIRWISE_KEY`（`npm run deploy`／`deploy:server` 會自動產生）；**這把金鑰一旦有網站使用就不能更換**，否則所有網站看到的同一人識別碼都會改變。沒有設定時不提供 `pairwise_id`。
+**第三方查驗**　採用[私密登入](../docs/integration.md)。預設只發給網站專屬的 `sub`，查驗 L2、同人辨識與資料調閱收據各自需要同意。
 
 **交易額度只能由管理者調整**：KeyringValidator v2 的 `setLimits` 與排程修改額度一律拒絕（實體卡也不行），只有 `limitAdmin` 能呼叫 `setLimitsFor(account, token, perTx, daily, reason)`，每次調整發出 `LimitsSetByAdmin`。測試網 `limitAdmin`＝部署者（營運錢包），正式環境請以 `transferLimitAdmin`／`acceptLimitAdmin` 移交給多簽。管理後台 `/admin/limits` 需要「交易額度」角色，每次查詢與調整都寫入稽核紀錄。
 
-> **已部署的測試網仍是 v1。** v1 的額度寫在使用者帳戶可自行修改的位置，管理者無法調整；目前由 bundler 拒絕贊助任何修改額度的操作（暫時防護，自備 BOLT 直接送交易仍可繞過）。要換成 v2 必須重新部署帳戶相關合約（`npm run deploy`，KeyringValidator 與工廠都會換新），**既有測試網身分的地址會改變、需要重新開戶**。
+> 請以實際部署檔及鏈上額度管理者為準。舊版測試網的額度設計與新版不同。更新服務金鑰或交接治理不應重新部署使用者錢包。舊合約的不可變權限另見[封存說明](../docs/archive/legacy-migration.md)。
 
 **法人帳戶（規格 §16.4）**：`MemberValidator`（成員代簽、額度只能由管理者調整）＋`EntityAccountFactory`。已部署的環境執行 `npm run deploy -- --entity` 增量部署，不影響既有身分（`deploy:server` 會自動執行）。商工登記以 `data.gcis.nat.gov.tw` 查詢（測試可用 `GCIS_COMPANY_URL` 指向模擬服務），每日監控由排程呼叫 `POST /api/entity/sync`；`/api/entity/sync?force=1` 需管理後台登入，立即重查全部法人。
 
@@ -234,57 +230,28 @@ npm run build
 - 角色：`admin`（人員與依賴方管理）、`kyc`（KYC 與法人複核）、`disclosure`（資料調閱核准）、`limits`（交易額度）、`audit`（稽核紀錄唯讀）。管理者不會自動擁有其他角色；資料調閱需要兩位不同的人員具備 `disclosure`。
 - 伺服器端驗證 WebAuthn：challenge（5 分鐘、一次性）、來源網址（正式模式只接受 `PUBLIC_ORIGIN`）、rpId、使用者驗證旗標與 ES256 簽章。停用與角色調整立即生效。
 
-**正式模式上線閘門（P3-A4）**：`.env.local` 設定 `CAFECA_MODE=production` 後，伺服器啟動與 `deploy:server` 都會檢查，以下任一項存在就拒絕啟動：`KYC_PROTOTYPE_AUTO_APPROVE`、`NEXT_PUBLIC_KYC_SIMULATE`、`MOEACA_TEST_ANCHORS`、`GCIS_COMPANY_URL`、未校準的 `KYC_AUTO_APPROVE`（校準後另設 `KYC_AUTO_CALIBRATED=1`）、非 https 的 `PUBLIC_ORIGIN`、未設定 `CRON_SECRET`。可先執行 `npm run gate` 自行檢查。正式簽章者只會在閘門通過的環境登記。
+**正式模式**　`CAFECA_MODE=production` 搭配 `KEY_BACKEND=pkcs11`。上線前執行 `npm run gate`，另驗證私密目錄、登入與調閱簽章及節點來源。`KEY_BACKEND_NEXT` 無法代替目前的 HSM 設定。
 
-**伺服器金鑰介面（P3-A1）**：KYC 簽章（`Attested`／`Suspended`／`Revoked`、`KycCredential`）、資料包 ES256 簽章與 `pairwise_id` 的 HMAC 一律經過 `src/server/keys.ts`。`KEY_BACKEND=local`（預設）從 `.env.local` 讀金鑰；改用 KMS／HSM 時新增一個實作並在 `BACKENDS` 註冊，其他程式不用改。KMS 回傳的 secp256k1 簽章多半是 DER、可能是 high-s，請用 `secp256k1FromDer` 轉換（OpenZeppelin ECDSA 拒收 high-s）。發卡方、備援金鑰根金鑰、paymaster 等其他金鑰尚未移入這個介面。
-
-**HSM（PKCS#11，P3-A1）**：`KEY_BACKEND=pkcs11` 時，KYC 簽章（secp256k1）、資料包簽章（P-256）與 pairwise HMAC 都在 HSM 內執行，金鑰在 HSM 產生、不可匯出、只能簽章（`src/server/keys-pkcs11.ts`）。設定：
+**HSM 與服務金鑰**　KYC、登入與調閱簽發使用各自的金鑰。[金鑰介面](src/server/keys.ts)支援以下 PKCS#11 設定。
 
 | 變數 | 說明 |
 | --- | --- |
 | `PKCS11_MODULE` | HSM 廠商的 PKCS#11 函式庫路徑（測試用 SoftHSM：`/usr/lib/softhsm/libsofthsm2.so`） |
 | `PKCS11_TOKEN_LABEL`、`PKCS11_PIN` | token（partition）名稱與使用者 PIN |
-| `PKCS11_KYC_SIGNER_LABEL`、`PKCS11_PAIRWISE_LABEL`、`PKCS11_DISCLOSURE_LABEL` | 目前各用途的標籤。舊代號完成接續後撤下 pairwise 標籤 |
+| `PKCS11_KYC_SIGNER_LABEL`、`PKCS11_NEXT_KYC_SIGNER_LABEL`、`PKCS11_DISCLOSURE_LABEL` | 正式實名、預備實名及獨立調閱簽章的標籤 |
 | `PKCS11_LOGIN_LABEL`、`PKCS11_NEXT_LOGIN_LABEL` | 私密登入使用的 P-256 簽章者及預告公鑰，與調閱簽章分開管理 |
 
-使用 `npm run hsm -- status` 在隔離環境檢查指定物件。實際生產環境須驗證廠商模組、不可匯出屬性、備援、權限與稽核。切換全站後端會同時影響多個角色，須獨立驗收。詳見[身分延續與私密登入](../docs/identity-migration.md)。
+使用 `npm run hsm -- status` 核對已配置的簽發和調閱物件。查不到唯一權杖、物件重複或金鑰對不完整時，請依 [HSM 查核](../docs/identity-services.md#hsm-查核)停止並排查。實際驗收須涵蓋廠商模組、不可匯出、備援、存取權及稽核。
 
-**正式 KYC 簽章者的同級輪替**
+### 同站換鑰與治理
 
-1. `npm run cutover -- prepare` 只準備下一把 KYC 簽章金鑰。一般輪替保留 `KYC_PAIRWISE_KEY` 和調閱金鑰。從舊 HMAC 轉入離線對照需另做盤點。
-2. `npm run cutover -- plan` 使用 CAFECA 自有節點，核對鏈、事件、帳戶、案件及兩代簽發權，僅列出計數。沒有有效樣本、發行紀錄缺漏、復原待決、曾退役的目標簽發者或原型資格都會阻擋輪替。暫停、撤銷及過期的紀錄保留原狀。
-3. `execute` 會動用真實治理與交易權限。僅限另行授權的維護窗口，先停止並行簽發、核對計畫、備份與回復條件。工具登記同級新簽發者，保留 v2 的類別、等級、效期、管轄地與證據，逐筆固定序號，重新檢查資格後移除兩代舊簽發權。原 v1 紀錄保留。多簽提案、狀態異動或執行中斷時先重新盤點。
-4. 完成後檢查 `.env.cutover-<時間>.local` 的保護、環境變數實際來源與服務重啟結果。輪替簽發者不會解除固定治理權。禁止把此步當作正式站台移交驗收。
+- `npm run identity:rotate -- inventory <離線目錄>` 盤點原始同站副本。依[操作步驟](../docs/identity-services.md#同站資料換鑰)進行 `verify`、`rotate`、`materialize`。作業不會修改現用資料或切換網域。
+- `npm run cutover -- prepare`、`plan`、`execute` 只處理 KYC 簽發者。多簽核准後複查 `applied`。不改用戶資格的序號或效期。
+- 整組治理採 `multisig -- handover` 提名與受領，同時更換 KYC、發卡和復原根地址。存證、額度及外部權限分開核對。正式操作請詳讀[實名治理](../docs/identity-services.md#實名治理)。
 
-只有非正式模式、回環 HTTP RPC 與鏈 ID 31337 的隔離演練能用 `--skip-gate`。不開放由該命令直接提升原型資格或切換全站後端。
+### 資料調閱
 
-**治理權移交多簽（P3-A2）**：
-
-1. 準備 2 到 5 位成員的 EOA（各自保管，建議硬體錢包，不放在伺服器）。
-2. `npm run multisig -- deploy --owners 0xA,0xB,0xC --threshold 2`：部署 `CafecaMultisig`。
-3. `npm run multisig -- handover`：部署者把 IdentityRegistry 治理權（兩段式）與 AuditAnchor 管理權交給多簽，並產生「多簽接受治理權」的提案檔（`data/multisig/`）。營運錢包仍是 anchorer，每日上鏈照常。
-4. 各成員在自己的裝置 `MULTISIG_SIGNER_KEY=0x… npm run multisig -- sign <提案檔>`，達門檻後 `npm run multisig -- execute <提案檔>`。
-5. 之後登記或移除 KYC 簽章者都要多簽：`npm run cutover -- execute` 遇到多簽會印出 `npm run multisig -- propose …`，執行、簽署後重跑即可。`npm run multisig -- status` 查看目前狀態。
-
-額度管理權（`limitAdmin`）預設**不**移交：`/admin/limits` 由營運錢包直接調整，移交後後台無法調整。要移交請加 `handover --limits`。v1 `AttestationRegistry` 的治理者固定。兩代 Keyring 與 Recovery 都仍依賴它。即使依賴方改讀 v2，舊治理者仍有權限，正式移交繼續阻擋。詳見[治理與撤權條件](../docs/identity-migration.md#驗收與限制)。
-
-**依賴方資料調閱（規格 §16.6 P2）**：依賴方（交易所等）平常只拿得到使用者同意提供的 claims；遇到洗錢防制調查或司法機關調閱，才以這個 API 申請 CAFECA 保存的實名資料（`src/server/disclosure.ts`）。
-
-1. CAFECA 在 `/admin/rp` 登記依賴方與其 P-256 加密公鑰（對方以 `npm run rp -- keygen` 產生，私鑰自己保管），發給 API 金鑰（只存 SHA-256）。
-2. 依賴方 `POST /api/rp/disclosures`（`Authorization: Bearer cafeca_rp…`）：
-
-   ```json
-   { "account": "0x…", "fields": ["legal_name", "kyc_history", "doc_images"],
-     "legalBasis": { "type": "aml", "ref": "文號", "text": "依據說明" },
-     "reason": "調閱原因", "caseRef": "內部案號",
-     "signIn": { "…": "該帳戶登入你網站時的 SignIn 回應" } }
-   ```
-
-   `fields`：`legal_name`、`birthday`、`sex`、`doc_type`、`nationality`、`issue_date`、`kyc_history`、`doc_images`（浮水印版）、`entity`（法人統編、名稱、成員、代簽紀錄）。`legalBasis.type`：`court`、`prosecutor`、`police`、`aml`、`consent`。`aml` 與 `consent` 必須證明對方是自己的客戶：附上 `signIn`（網域須是登記的網域）或 `pairwiseId`。只有 `court`／`prosecutor`／`police` 可以帶 `deferNoticeUntil`（一年內）暫緩通知當事人。
-3. `consent` 類先由使用者在 `/security` 的「資料調閱紀錄」以 Passkey 同意或拒絕（ERC-1271 簽章存證）。
-4. 複核人員在 `/admin/disclosures` 雙人覆核：第一位核准（可刪減欄位），第二位不同的人放行。
-5. 依賴方 `GET /api/rp/disclosures?id=` 取得狀態；放行後 7 天內附 `package`：以依賴方公鑰加密的 JWE（`ECDH-ES`＋`A256GCM`），內容是 CAFECA 以 `DISCLOSURE_SIGNING_KEY` 簽章的 JWS（`ES256`），驗章公鑰公布在 `/.well-known/cafeca-configuration` 的 `disclosure.jwks`。參考實作：`CAFECA_RP_KEY=… npm run rp -- fetch <錢包網址> <id> rp-key.json out/`（解密、驗章、另存證件影像）。
-6. 使用者在 `/security` 看得到誰、依什麼依據、調閱了哪些欄位；暫緩通知的案件到期後才顯示。
+機構須先完成登記、DPA、HTTPS 來源驗證及加密公鑰設定。用戶同意提供 `receipt` 後才可申請。兩位不同的審核者核准後，機構可在放行後七天內取得加密資料包。用途、欄位與參考客戶端見[調閱 API](../docs/api/public.md#apirpdisclosures)。撤回收據後不得重新取得資料包。
 
 **時限、同意期限與資料處理約定（P3-B3／B4）**：依賴方登記時必須填寫雙方簽署的 DPA 版本與日期，未登記的依賴方 API 回 403（`POST /api/admin/rp { id, dpaVersion, dpaSignedAt }` 可補登）。每件申請有回應期限 `dueAt`：洗錢防制與同意類（同意後起算）預設 5 個工作天；司法機關可帶 `respondBy`（文書所載期限），沒帶則 5 個工作天。同意請求 7 天未回覆即失效（視為不同意）。逾期案件在 `/admin/disclosures` 標示。
 

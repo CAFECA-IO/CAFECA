@@ -14,8 +14,8 @@ import {
 } from "@/lib/kyc-credential";
 import { kycSigner, pairwiseMac, signTypedDataWith, type DigestSigner } from "./keys";
 import { identityState } from "./identity";
-import { read, update, type KycCase } from "./store";
-import { allowLegacy, captureCredential, directory, ensure, rememberLegacy, saveDirectory } from "./federation/vault";
+import { read, type KycCase } from "./store";
+import { allowLegacy, ensure } from "./federation/vault";
 
 /**
  * Info: (20260929 - Luphia)
@@ -57,10 +57,8 @@ async function sourceOf(account: Address): Promise<Source | null> {
 }
 
 /**
- * Info: (20260929 - Luphia)
- * pairwise_id = HMAC-SHA256(K_pairwise, kycIdHash ‖ audience)
- * 同一人在同一依賴方永遠相同（換裝置、恢復後也相同），不同依賴方之間無法串連，也推不回證號。
- * K_pairwise（KYC_PAIRWISE_KEY）與 kycIdHash 使用的金鑰分開；正式環境放在 HSM。
+ * Info: (20261224 - Luphia)
+ * 舊式代號只在本機示範使用。私密登入與 BORG 主人資格由各自範圍的加密對照表指派。
  */
 export async function pairwiseId(idHash: string, audience: string): Promise<Hex | null> {
   const mac = pairwiseMac();
@@ -100,17 +98,7 @@ export async function issueCredential(account: Address, p: { audience: string; n
 
   let pid: Hex | null = null;
   if (want.includes("pairwise_id") && src.idHash) {
-    const index = src.idHash;
-    if (process.env.CAFECA_FEDERATION === "capture") {
-      pid = await update(async (s) => {
-        const d = directory(s);
-        const mac = pairwiseMac();
-        ensure(d.mode === "capture" && mac, "legacy_disabled", 410);
-        const val = await rememberLegacy(d, index, p.audience, mac);
-        saveDirectory(s, d);
-        return val;
-      });
-    } else pid = await pairwiseId(index, p.audience);
+    pid = await pairwiseId(src.idHash, p.audience);
   }
   const value: Record<CredentialClaim, string | null> = {
     legal_name: src.name ?? null,
@@ -140,13 +128,6 @@ export async function issueCredential(account: Address, p: { audience: string; n
     disclosed: disclosedString(disclosed),
   };
   const signature = await signTypedDataWith(await signerForCredential(st.signer), kycCredentialTypedData(CHAIN_ID, DEPLOYMENT.identityRegistry, message) as TypedDataDefinition);
-  if (process.env.CAFECA_FEDERATION === "capture" && !src.entityUbn) {
-    await update((s) => {
-      const d = directory(s);
-      captureCredential(d, p.audience, account, signature);
-      saveDirectory(s, d);
-    });
-  }
   return { message, signature };
 }
 

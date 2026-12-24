@@ -2,7 +2,7 @@ import "server-only";
 import { chainTransport, nodeStatus } from "@/server/borg-node";
 import { createPublicClient, keccak256, parseAbiItem, type Address, type Hex } from "viem";
 import { cafecaChain, NETWORK, type Deployment } from "@/lib/config";
-import { contractKeys, type ContractKey } from "@/lib/deployment";
+import { contractKeys, managedRegistry, type ContractKey } from "@/lib/deployment";
 import { env } from "./env";
 import { HttpError } from "./session";
 
@@ -10,6 +10,9 @@ import { HttpError } from "./session";
 type Link = [ContractKey, string, ContractKey];
 function links(d: Deployment): Link[] {
   return [
+    ...(d.deployed && d.identityRegistry ? [
+      ["attestation", "identityRegistry", "identityRegistry"], ["identityRegistry", "governance", "attestation"],
+    ] as Link[] : []),
     ["accountImpl", "entryPoint", "entryPoint"],
     ["factory", "accountImpl", "accountImpl"], ["factory", "keyring", "keyring"], ["factory", "recovery", "recovery"],
     ["keyring", "recovery", "recovery"], ["keyring", "deviceDirectory", "deviceDirectory"],
@@ -22,6 +25,7 @@ function links(d: Deployment): Link[] {
     ["entityFactory", "accountImpl", "accountImpl"], ["sharedAccountFactory", "implementation", "sharedAccountImpl"],
     ["factory3", "accountImpl", "accountImpl"], ["factory3", "keyring", "keyring2"], ["factory3", "recovery", "recovery2"],
     ["keyring2", "legacyKeyring", "keyring"], ["keyring2", "hasher", "erc7739Hasher"],
+    ["keyring2", "cardIssuerRegistry", "attestation"], ["recovery2", "authority", "attestation"],
     ["keyring2", "recovery", "recovery2"], ["recovery2", "keyring", "keyring2"],
   ];
 }
@@ -49,6 +53,8 @@ function rpcReader(): ContractReader {
 }
 
 export async function checkContracts(input: Deployment, reader = rpcReader()) {
+  if (input.deployed && (input.identityRegistry || process.env.CAFECA_FEDERATION === "private") && !managedRegistry(input))
+    throw new HttpError(422, "請使用同一套 RotatingAttestationRegistry 與 IdentityRegistry 地址，禁止混用舊合約");
   const { chainId, genesis, head, historyBase } = await reader.network().catch(() => {
     throw new HttpError(502, "無法讀取鏈 ID、創世區塊或最新高度，請檢查伺服器 RPC 設定");
   });

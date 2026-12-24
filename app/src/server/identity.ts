@@ -1,18 +1,13 @@
 import "server-only";
 import { keccak256, toHex, type Address, type Hex } from "viem";
+import { managedRegistry } from "@/lib/deployment";
 import { DEPLOYMENT, IdentityStatus } from "@/lib/config";
 import { attestationRegistryAbi, identityRegistryAbi } from "@/lib/contracts/abis";
 import { operatorTx, publicClient } from "./chain";
 import { kycSigner, type DigestSigner } from "./keys";
 import type { KycCase } from "./store";
 
-/**
- * Info: (20260929 - Luphia)
- * 身分證明寫入（規格 §16.2）：v1 AttestationRegistry 與 v2 IdentityRegistry 雙寫。
- * - v1：只為了 KeyringValidator 的綁卡門檻（immutable 指向 v1），沒有 nonce、不能撤銷
- * - v2：依賴方讀的版本，每筆帶 nonce、可暫停與撤銷、簽章者分 PROTOTYPE／PRODUCTION
- */
-
+// Info: (20261224 - Luphia) 私密登入、企業核驗與綁卡共用 IdentityRegistry 的同一份資格。新簽發只允許成對的治理合約。
 export type IdentityState = {
   subjectType: number;
   level: number;
@@ -47,41 +42,27 @@ async function nextNonce(account: Address): Promise<bigint> {
 
 const jur = (iso2: string) => `0x${Buffer.from(iso2.toUpperCase().slice(0, 2), "ascii").toString("hex")}` as Hex;
 
-/** Info: (20260929 - Luphia) 簽發證明：v1（綁卡相容）＋ v2（依賴方） */
 export async function attestIdentity(
   account: Address,
   p: { subjectType?: 0 | 1; level: number; claimsRoot: Hex; expiry: number; jurisdiction?: string },
-  opts: { signer?: DigestSigner; v1?: boolean; expectedNonce?: bigint } = {},
-): Promise<{ v1Tx: Hex; v2Tx?: Hex; nonce?: bigint }> {
-  const kyc = opts.signer ?? kycSigner();
-  // Info: (20261222 - Luphia) 在任何簽署前固定序號。盤點與提交之間若有撤銷，不能另取新序號覆蓋。
-  const nonce = DEPLOYMENT.identityRegistry ? await nextNonce(account) : 0n;
-  if (opts.expectedNonce !== undefined && nonce !== opts.expectedNonce + 1n) throw new Error("KYC_STATE_CHANGED");
-  // Info: (20260929 - Luphia) v1 只描述自然人
-  let v1Tx: Hex = "0x";
-  if ((p.subjectType ?? 0) === 0 && opts.v1 !== false) {
-    const digest = await publicClient.readContract({
-      address: DEPLOYMENT.attestation,
-      abi: attestationRegistryAbi,
-      functionName: "attestationDigest",
-      args: [account, p.level, p.claimsRoot, p.expiry],
-    });
-    const sig = await kyc.signDigest(digest);
-    v1Tx = (await operatorTx({ address: DEPLOYMENT.attestation, abi: attestationRegistryAbi, functionName: "attest", args: [account, p.level, p.claimsRoot, p.expiry, sig] } as never)).transactionHash;
-  }
-  if (!DEPLOYMENT.identityRegistry) return { v1Tx };
+  opts: { signer?: DigestSigner; expectedNonce?: bigint } = {},
+): Promise<{ v2Tx: Hex; nonce: bigint }> {
   const reg = DEPLOYMENT.identityRegistry;
+  if (!reg || !managedRegistry(DEPLOYMENT)) throw new Error("REGISTRY_PAIR_REQUIRED");
+  const kyc = opts.signer ?? kycSigner();
+  const nonce = await nextNonce(account);
+  if (opts.expectedNonce !== undefined && nonce !== opts.expectedNonce + 1n) throw new Error("KYC_STATE_CHANGED");
   const st = p.subjectType ?? 0;
   const j = jur(p.jurisdiction ?? "TW");
   const digest = await publicClient.readContract({ address: reg, abi: identityRegistryAbi, functionName: "attestDigest", args: [account, st, p.level, p.expiry, p.claimsRoot, j, nonce] });
   const sig = await kyc.signDigest(digest);
   const rc = await operatorTx({ address: reg, abi: identityRegistryAbi, functionName: "attest", args: [account, st, p.level, p.expiry, p.claimsRoot, j, nonce, sig] } as never);
-  return { v1Tx, v2Tx: rc.transactionHash, nonce };
+  return { v2Tx: rc.transactionHash, nonce };
 }
 
-/** Info: (20260929 - Luphia) 暫停或撤銷（v2）。v1 沒有撤銷能力，依賴方一律讀 v2 */
 export async function changeIdentityStatus(account: Address, action: "suspend" | "revoke", reason: number, signer?: DigestSigner): Promise<Hex | null> {
   if (!DEPLOYMENT.identityRegistry) return null;
+  if (!managedRegistry(DEPLOYMENT)) throw new Error("REGISTRY_PAIR_REQUIRED");
   const reg = DEPLOYMENT.identityRegistry;
   const cur = await identityState(account);
   if (!cur || cur.status === IdentityStatus.NONE || cur.status === IdentityStatus.REVOKED) return null;
@@ -107,7 +88,7 @@ function merkleRoot(leaves: Hex[]): Hex {
   return level[0];
 }
 
-/** Info: (20260929 - Luphia) 目前的 claimsRoot：證據雜湊的 Merkle root（§16.3 會改為各欄位加鹽雜湊） */
+/** Info: (20261224 - Luphia) 目前的 claimsRoot：證據雜湊的 Merkle root（規格 16.3 會改為各欄位加鹽雜湊） */
 export function claimsRootOf(c: KycCase): Hex {
   return merkleRoot((["front", "back", "face"] as const).map((k) => keccak256(toHex(`${k}:${c.hashes[k]}`)) as Hex));
 }

@@ -1,7 +1,7 @@
 import { before, test } from "node:test";
 import assert from "node:assert/strict";
 import { readFile, writeFile } from "node:fs/promises";
-import { type Address, type Hex, zeroAddress } from "viem";
+import { type Address, type Hex, getContractAddress, zeroAddress } from "viem";
 import type { Deployment } from "@/lib/config";
 import { contractGroups, importDeployment, parseDeployment, publicDeployment } from "@/lib/deployment";
 import type { ContractReader } from "./contract-checks";
@@ -136,4 +136,25 @@ test("主人合約工廠尊重環境鎖定、既有會員和舊地址檢查", as
   delete process.env.BORG_OWNER_FACTORY;
   await update((s) => { s.borgOwners = { [addr(1)]: {} as never }; });
   await assert.rejects(adminImportFactory("管理者", addr(1), null, true), /不能更換/);
+});
+
+test("新版實名合約須為治理者建立的第一個子合約，並回讀雙向治理權與代付來源", async () => {
+  const registry = getContractAddress({ from: wallet.attestation, nonce: 1n });
+  const d = { ...wallet, identityRegistry: registry };
+  const live: ContractReader = {
+    ...reader,
+    async read(a, fn, block) {
+      if (a === wallet.attestation && fn === "identityRegistry") return registry;
+      if (a === registry && fn === "governance") return wallet.attestation;
+      if (a === wallet.paymaster && fn === "attestation") return registry;
+      return reader.read(a, fn, block);
+    },
+  };
+  assert.equal((await checks.checkContracts(d, live)).deployment.identityRegistry, registry);
+  await assert.rejects(checks.checkContracts({ ...d, identityRegistry: wallet.keyring }, live), /禁止混用/);
+  for (const fn of ["governance", "identityRegistry", "attestation"]) {
+    await assert.rejects(checks.checkContracts(d, {
+      ...live, read: async (a, name, n) => name === fn ? addr(999) : live.read(a, name, n),
+    }), /不符/);
+  }
 });

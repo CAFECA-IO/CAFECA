@@ -7,12 +7,13 @@ import { privateKeyToAccount, publicKeyToAddress } from "viem/accounts";
 import { pkcs11DigestSigner, pkcs11Mac, pkcs11P256 } from "./keys-pkcs11";
 
 /**
- * Info: (20261004 - Luphia)
+ * Info: (20261224 - Luphia)
  * 伺服器金鑰介面（規格 §16.6 P3-A1）：簽章一律透過這裡，之後改用 KMS／HSM 只需要新增一個實作。
  *
  *   kycSigner()        secp256k1：Attested／Suspended／Revoked、KycCredential（EIP-712）
  *   disclosureSigner() P-256：資料調閱資料包的 ES256 JWS
- *   pairwiseMac()      HMAC-SHA256：pairwise_id
+ *   loginSigner()      P-256 機構登入簽章，與調閱分開
+ *   pairwiseMac()      僅供本機示範，私密登入的同人代號由加密目錄指派
  *
  * KEY_BACKEND=local（預設）從 .env.local 讀金鑰；KEY_BACKEND=pkcs11 使用 HSM（keys-pkcs11.ts）；其他實作在 BACKENDS 註冊。
  * KMS 回傳的 secp256k1 簽章通常是 DER 且可能是 high-s，請用 secp256k1FromDer 轉成 OpenZeppelin ECDSA 接受的 65 bytes。

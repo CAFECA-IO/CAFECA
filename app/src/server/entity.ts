@@ -1,5 +1,5 @@
 import "server-only";
-import { dataRoot } from "./migration/control";
+import { dataRoot } from "./data-root";
 import { randomBytes, createHash } from "crypto";
 import { constants, promises as fs } from "fs";
 import path from "path";

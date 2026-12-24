@@ -4,6 +4,7 @@ import { encodeAbiParameters, formatEther, getAddress, isAddress, parseAbi, zero
 import factoryArtifact from "../../../scripts/artifacts/CafecaBorgOwnerFactory.json";
 import { writeAudit } from "../audit";
 import { backendName, pairwiseMac } from "../keys";
+import { directory, localDemo } from "../federation/vault";
 import { productionMode } from "../mode";
 import { HttpError } from "../session";
 import { read, update, type BorgSettings } from "../store";
@@ -63,6 +64,10 @@ export async function borgSetup() {
     chainDetail = `無法連線：${(e as Error).message.slice(0, 80)}`;
   }
 
+  const demo = localDemo() && !s.federation;
+  let aliasReady = false;
+  try { aliasReady = demo ? !!pairwiseMac() : directory(s).mode === "private"; }
+  catch { aliasReady = false; }
   const secretSrc = await keySource("secret");
   const issuerSrc = await keySource("issuer");
   const relayerSrc = await keySource("relayer");
@@ -102,10 +107,10 @@ export async function borgSetup() {
     },
     {
       key: "pairwise",
-      title: "實名專屬代號金鑰",
-      ok: !!pairwiseMac(),
-      source: pairwiseMac() ? "環境變數或 HSM" : SRC.none,
-      how: ["與 KYC Credential 的 pairwise_id 共用（KYC_PAIRWISE_KEY 或 PKCS11_PAIRWISE_LABEL），主人身分的 nullifier 由它推導。", "這把金鑰影響 Sign in with CAFECA，只能以環境變數或 HSM 設定。"],
+      title: "BORG 實名專屬代號",
+      ok: aliasReady,
+      source: aliasReady ? (demo ? "本機示範" : "加密身分目錄") : SRC.none,
+      how: ["先離線初始化私密身分目錄，核對站台與金鑰設定。", "BORG 使用專屬隨機代號，換鑰須保留原代號。"],
     },
     {
       key: "issuer",

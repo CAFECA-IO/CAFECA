@@ -1,7 +1,6 @@
 import { createDisclosure, fetchPackage, requireRp, rpDisclosures } from "@/server/disclosure";
-import { response } from "@/server/federation/http";
+import { bounded, response } from "@/server/federation/http";
 import { ensure } from "@/server/federation/vault";
-import { bounded } from "@/server/migration/transport";
 
 // Info: (20261222 - Luphia) 伺服器對伺服器。隱私模式只接受本機構收據。回應與錯誤都不快取。
 export function POST(req: Request) {

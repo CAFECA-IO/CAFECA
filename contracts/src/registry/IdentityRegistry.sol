@@ -7,7 +7,7 @@ import {EIP712} from "@openzeppelin/contracts/utils/cryptography/EIP712.sol";
 /// @title IdentityRegistry（v2，規格 §16.2）
 /// @notice 給依賴方（relying party）使用的身分證明：主體類型（自然人／法人）、等級、效期、管轄地，
 ///         以及可撤銷、可暫停、不可重送的狀態。鏈上只放等級與 claimsRoot，個資原文不上鏈。
-/// @dev 與 v1 AttestationRegistry 並存：v1 仍供 KeyringValidator 的綁卡門檻使用，CAFECA 後台雙寫。
+/// @dev 新部署由 RotatingAttestationRegistry 建立及控制，綁卡、企業授權與機構查驗共用這份狀態。
 ///      每個帳戶有遞增的 nonce，attest／suspend／revoke 都必須帶「目前 nonce + 1」，舊簽章無法重送。
 contract IdentityRegistry is EIP712 {
     // Info: (20260929 - Luphia) ───────────────────────── 常數 ─────────────────────────
@@ -65,6 +65,8 @@ contract IdentityRegistry is EIP712 {
     address public governance;
     address public pendingGovernance;
     mapping(address signer => SignerClass) public signerClass;
+    /// @notice 正常退役僅保留既有資格，退役後不能簽發、暫停或撤銷。
+    mapping(address signer => SignerClass) public historicalClass;
     mapping(address account => Attestation) internal _att;
     /// @notice 帳戶目前的 nonce；下一次 attest／suspend／revoke 必須帶 nonceOf + 1
     mapping(address account => uint64) public nonceOf;
@@ -84,6 +86,7 @@ contract IdentityRegistry is EIP712 {
     event Suspended(address indexed account, uint8 reason, address by, uint64 nonce);
     event Revoked(address indexed account, uint8 reason, address by, uint64 nonce);
     event SignerSet(address indexed signer, SignerClass signerClass);
+    event SignerRetired(address indexed signer, SignerClass previousClass);
     event GovernanceTransferStarted(address indexed from, address indexed to);
     event GovernanceTransferred(address indexed from, address indexed to);
 
@@ -108,8 +111,21 @@ contract IdentityRegistry is EIP712 {
     // Info: (20260929 - Luphia) ───────────────────────── 治理 ─────────────────────────
 
     function setSigner(address signer, SignerClass cls) external onlyGovernance {
+        if (signer == address(0)) revert InvalidSigner();
+        if (cls == SignerClass.NONE) delete historicalClass[signer];
+        else if (historicalClass[signer] != SignerClass.NONE) revert InvalidSigner();
         signerClass[signer] = cls;
         emit SignerSet(signer, cls);
+    }
+
+    /// @notice 舊鑰即刻失去寫入權限。若需使歷史資格同時失效，由治理者呼叫 setSigner(signer, NONE)。
+    function retireSigner(address signer) external onlyGovernance {
+        SignerClass current = signerClass[signer];
+        if (current == SignerClass.NONE) revert InvalidSigner();
+        historicalClass[signer] = current;
+        delete signerClass[signer];
+        emit SignerSet(signer, SignerClass.NONE);
+        emit SignerRetired(signer, current);
     }
 
     /// @notice 兩段式轉移治理權（v1 的 governance 為 immutable，這裡改為可轉移到多簽或治理合約）
@@ -158,7 +174,7 @@ contract IdentityRegistry is EIP712 {
         uint64 nonce,
         bytes calldata sig
     ) external {
-        if (subjectType > SUBJECT_ENTITY) revert BadSubject();
+        if (account == address(0) || subjectType > SUBJECT_ENTITY) revert BadSubject();
         if (level > LEVEL_L2) revert BadLevel();
         if (expiry <= block.timestamp) revert Expired();
         _useNonce(account, nonce);
@@ -260,7 +276,7 @@ contract IdentityRegistry is EIP712 {
             a.jurisdiction,
             a.nonce,
             a.signer,
-            signerClass[a.signer],
+            _evidenceClass(a.signer),
             a.claimsRoot
         );
     }
@@ -272,7 +288,7 @@ contract IdentityRegistry is EIP712 {
     /// @notice 只計入 PRODUCTION 簽章者的等級（依賴方要求正式實名時使用）
     function productionLevelOf(address account) external view returns (uint8) {
         Attestation memory a = _att[account];
-        return signerClass[a.signer] == SignerClass.PRODUCTION ? _effective(a) : LEVEL_L0;
+        return _evidenceClass(a.signer) == SignerClass.PRODUCTION ? _effective(a) : LEVEL_L0;
     }
 
     /// @notice 與 v1 AttestationRegistry 相容的讀取介面（CafecaPaymaster 使用）；level 為有效等級
@@ -289,8 +305,13 @@ contract IdentityRegistry is EIP712 {
         return signerClass[signer] != SignerClass.NONE;
     }
 
+    function _evidenceClass(address signer) internal view returns (SignerClass) {
+        SignerClass active = signerClass[signer];
+        return active == SignerClass.NONE ? historicalClass[signer] : active;
+    }
+
     function _effective(Attestation memory a) internal view returns (uint8) {
-        if (a.status != Status.ACTIVE || a.expiry < block.timestamp || signerClass[a.signer] == SignerClass.NONE) {
+        if (a.status != Status.ACTIVE || a.expiry <= block.timestamp || _evidenceClass(a.signer) == SignerClass.NONE) {
             return LEVEL_L0;
         }
         return a.level;

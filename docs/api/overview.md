@@ -7,9 +7,7 @@
 | 測試網 | `https://cafeca.io` |
 | 本機開發 | `http://localhost:3000`（`npm run dev`） |
 
-所有端點都在同一個網域下，路徑以 `/api/` 開頭；唯一例外是 `/.well-known/cafeca-configuration`（由 `next.config.ts` rewrite 到 `/api/signin/config`）。
-
-對外網址由 `PUBLIC_ORIGIN` 決定；沒有設定時依反向代理的 `X-Forwarded-Host`／`X-Forwarded-Proto` 推算。
+錢包 API 與授權頁 `/authorize` 位於同一來源。探索端點另有 `/.well-known/cafeca-configuration` 與 `/.well-known/openid-configuration`。私密登入使用明確指定的 `PUBLIC_ORIGIN`，機構端須核對登記的發行者。
 
 ## 身分驗證
 
@@ -17,6 +15,7 @@
 |---|---|---|
 | **錢包 session** | [錢包 API](wallet.md) | `cafeca_session` cookie（HttpOnly、SameSite=Lax、7 天）。以 `/api/auth/challenge` → Passkey 簽章 → `/api/auth/verify` 取得 |
 | **人員 session** | [管理後台 API](admin.md) | 管理後台人員以 Passkey（WebAuthn）登入後的 cookie；每個端點另外檢查角色 |
+| **機構登入** | `/api/federation/par`、`/token`、`/status` | 機構後端使用 HTTP Basic 與表單。密鑰禁止進入瀏覽器 |
 | **依賴方 API 金鑰** | `/api/rp/disclosures` | `Authorization: Bearer cafeca_rp<12 位 hex>_<秘密>`；金鑰在 `/admin/rp` 建立時只顯示一次，伺服器只存 SHA-256 |
 | **排程密鑰** | `/api/maintenance` | `x-cafeca-cron: $CRON_SECRET`（常數時間比對；`deploy:server` 自動產生並建立 crontab） |
 | 不需驗證 | 公開與可重複呼叫的端點 | — |
@@ -64,20 +63,13 @@
 
 例外：
 
-- `/api/channel` 的錯誤是代碼：`{ "error": "bad_request" | "not_found" | "channel_closed" | "too_many_pending" }`。
+- 私密登入端點回傳穩定的協定錯誤碼。應停止本次授權，請勿改用地址簽章或公開錢包查詢。
 - `/api/rpc` 遵循 JSON-RPC 2.0；不允許的方法回 `{ "error": { "code": -32601 } }`。
 - `/api/merchant/[item]` 未付款時回 402 與 x402 報價。
 
 ## CORS
 
-只有給第三方網站直接從瀏覽器呼叫的端點開放 `access-control-allow-origin: *`：
-
-- `/.well-known/cafeca-configuration`
-- `/api/rpc`
-- `/api/channel`
-- `/sdk/*`
-
-其他端點只供同源的錢包頁面或伺服器對伺服器使用。`/api/kyc/credential` 另外檢查 `Sec-Fetch-Site` 與 `Origin`，拒絕任何跨站請求。
+機構後端負責探索、推送請求、兌換和資格複查。這些請求無需跨來源瀏覽器權限。授權頁與管理介面送出的敏感請求必須同源。公開 `/api/rpc` 有獨立的唯讀方法清單。舊登入與簽章通道只供明確啟用的本機示範。
 
 ## 速率限制
 
@@ -86,7 +78,7 @@
 | 建立新身分（`/api/bundler/prepare` 帶 `initCode`） | 每個 IP 每天 10 個 | `MAX_IDENTITIES_PER_IP_PER_DAY` |
 | 新裝置配對（`/api/link`） | 每個 IP 每天 50 次 | — |
 | 測試幣（`/api/faucet`） | 每個地址每天 1 次 | 合約限制 |
-| 簽章通道待處理請求 | 每個通道 5 筆 | `MAX_PENDING`（`lib/channel.ts`） |
+| 本機示範簽章通道待處理請求 | 每個通道 5 筆 | `MAX_PENDING`（`lib/channel.ts`） |
 | Gas 贊助 | 依實名等級的每日額度 | paymaster tier |
 
 ## 端點總表
@@ -94,8 +86,12 @@
 | 端點 | 方法 | 驗證 | 文件 |
 |---|---|---|---|
 | `/.well-known/cafeca-configuration` | GET | — | [public](public.md#well-knowncafeca-configuration) |
+| `/.well-known/openid-configuration`、`/api/federation/jwks` | GET | 公開資訊 | [私密登入](public.md#私密登入) |
+| `/api/federation/par`、`/api/federation/token`、`/api/federation/status` | POST | 機構登入 | [機構整合](../integration.md) |
+| `/api/me/federation` | GET、POST | 會員登入，撤回另需 Passkey | [錢包](wallet.md) |
+| `/api/admin/federation` | GET、POST | admin | [機構管理](admin.md#機構登入) |
 | `/api/rpc` | POST | — | [public](public.md#apirpc) |
-| `/api/channel` | GET、POST | — | [public](public.md#apichannel) |
+| `/api/channel` | GET、POST | 一般模式回 410 | [public](public.md#apichannel) |
 | `/api/rp/disclosures` | GET、POST | 依賴方金鑰 | [public](public.md#apirpdisclosures) |
 | `/api/tickets/verify` | GET | — | [public](public.md#apiticketsverify) |
 | `/api/merchant/{item}` | GET | x402 | [public](public.md#apimerchantitem) |

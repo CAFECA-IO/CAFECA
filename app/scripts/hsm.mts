@@ -1,10 +1,13 @@
 /**
- * Info: (20261004 - Luphia)
+ * Info: (20261224 - Luphia)
  * HSM（PKCS#11）檢查：npm run hsm -- status
  * 讀 .env.local 的 PKCS11_* 設定，確認每把金鑰存在、不可匯出，並各做一次簽章自我測試。
  * 一般輪替只準備 KYC 簽發者。登入、調閱與舊版代號物件均須分開管理。
  */
 import { existsSync, readFileSync } from "fs";
+
+if (process.argv.length > 3 || (process.argv[2] && process.argv[2] !== "status"))
+  throw new Error("用法 npm run hsm -- status");
 
 if (existsSync(".env.local"))
   for (const l of readFileSync(".env.local", "utf8").split("\n")) {
@@ -21,7 +24,18 @@ const row = (ok: boolean, msg: string) => {
   if (!ok) bad++;
   console.log(`${ok ? "✓" : "✕"} ${msg}`);
 };
-console.log(`PKCS11_MODULE=${process.env.PKCS11_MODULE} token=${process.env.PKCS11_TOKEN_LABEL}`);
+const configured = ["PKCS11_KYC_SIGNER_LABEL", "PKCS11_NEXT_KYC_SIGNER_LABEL", "PKCS11_LOGIN_LABEL",
+  "PKCS11_NEXT_LOGIN_LABEL", "PKCS11_DISCLOSURE_LABEL", "PKCS11_PAIRWISE_LABEL", "PKCS11_NEXT_PAIRWISE_LABEL"]
+  .map(k => process.env[k]).filter(Boolean);
+if (!configured.length || new Set(configured).size !== configured.length) {
+  console.error("HSM 檢查需要有效且用途分離的金鑰標籤");
+  process.exit(1);
+}
+if (process.env.CAFECA_FEDERATION === "private" && (!process.env.PKCS11_LOGIN_LABEL ||
+    process.env.PKCS11_PAIRWISE_LABEL || process.env.PKCS11_NEXT_PAIRWISE_LABEL)) {
+  console.error("私密登入須指定登入簽章標籤並停用舊版代號金鑰");
+  process.exit(1);
+}
 for (const env of ["PKCS11_KYC_SIGNER_LABEL", "PKCS11_NEXT_KYC_SIGNER_LABEL"]) {
   if (!process.env[env]) continue;
   try {
@@ -30,9 +44,9 @@ for (const env of ["PKCS11_KYC_SIGNER_LABEL", "PKCS11_NEXT_KYC_SIGNER_LABEL"]) {
     const d = keccak256(toHex(`hsm-selftest-${Date.now()}`));
     const ok = (await recoverAddress({ hash: d, signature: await s.signDigest(d) })) === addr;
     const ex = await pkcs11Extractable("ec", process.env[env]!);
-    row(ok && !ex, `${env}「${process.env[env]}」secp256k1 ${addr}${ex ? "（可匯出！）" : ""}`);
-  } catch (e) {
-    row(false, `${env}：${(e as Error).message}`);
+    row(ok && !ex, `${env} secp256k1 ${addr}${ex ? "（可匯出！）" : ""}`);
+  } catch {
+    row(false, env + " 自我測試失敗");
   }
 }
 const signingKeys = new Set<string>();
@@ -60,9 +74,9 @@ for (const env of ["PKCS11_PAIRWISE_LABEL", "PKCS11_NEXT_PAIRWISE_LABEL"]) {
     const m = pkcs11Mac(env)!;
     const a = await m.hmacHex("selftest"), b = await m.hmacHex("selftest");
     const ex = await pkcs11Extractable("hmac", process.env[env]!);
-    row(a === b && a.length === 66 && !ex, `${env}「${process.env[env]}」HMAC-SHA256${ex ? "（可匯出！）" : ""}`);
-  } catch (e) {
-    row(false, `${env}：${(e as Error).message}`);
+    row(a === b && a.length === 66 && !ex, `${env} HMAC-SHA256${ex ? "（可匯出！）" : ""}`);
+  } catch {
+    row(false, env + " 自我測試失敗");
   }
 }
 process.exit(bad ? 1 : 0);

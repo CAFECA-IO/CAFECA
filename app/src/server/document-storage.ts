@@ -6,10 +6,9 @@ import { publicKeyId, verifyPacket } from "./document-evidence";
 import type { DocumentCase, DocumentRecord } from "./documents";
 import type { Store } from "./store";
 
-function storageKey() {
-  const raw = process.env.CAFECA_DOCUMENT_STORAGE_KEY ?? "";
+export function storageKey(raw = process.env.CAFECA_DOCUMENT_STORAGE_KEY ?? "") {
   const key = Buffer.from(raw, "base64url");
-  insist(key.length === 32 && key.toString("base64url") === raw, "文件保管金鑰未就緒", 503);
+  insist(key.length === 32 && !key.equals(Buffer.alloc(32)) && key.toString("base64url") === raw, "文件保管金鑰未就緒", 503);
   return key;
 }
 
@@ -40,7 +39,7 @@ function aad(id: string, audience: string[]) {
   return Buffer.from(canonical(["CAFECA file v1", id, audience]));
 }
 
-export function saveDocument(s: Store, doc: DocumentCase) {
+export function saveDocument(s: Store, doc: DocumentCase, key: Buffer = storageKey()) {
   const id = doc.manifest.id;
   const audience = [doc.manifest.author];
   if (doc.signatures.length) {
@@ -48,14 +47,13 @@ export function saveDocument(s: Store, doc: DocumentCase) {
     if (!doc.manifest.company || doc.signatures.length >= 2) audience.push(doc.manifest.counterparty);
   }
   const iv = randomBytes(12);
-  const cipher = createCipheriv("aes-256-gcm", storageKey(), iv);
+  const cipher = createCipheriv("aes-256-gcm", key, iv);
   cipher.setAAD(aad(id, audience));
   const body = Buffer.concat([iv, cipher.update(canonical(doc), "utf8"), cipher.final(), cipher.getAuthTag()]).toString("base64url");
   (s.documents ??= {})[id] = { audience, body };
 }
 
-export function openDocument(id: string, record: DocumentRecord): DocumentCase {
-  const key = storageKey();
+export function openDocument(id: string, record: DocumentRecord, key: Buffer = storageKey()): DocumentCase {
   try {
     const raw = Buffer.from(record.body, "base64url");
     const cipher = createDecipheriv("aes-256-gcm", key, raw.subarray(0, 12));

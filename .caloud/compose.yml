@@ -19,8 +19,6 @@ services:
       - app-data:/app/data
       - app-data-2:/app/deployments
       - app-data-3:/app/models
-      - migration-control:/app/migration-control
-      - app-data-next:/app/data-next
       - borg-bootstrap:/app/borg-bootstrap
       - borg-history-init:/app/borg-history-init
 
@@ -122,8 +120,6 @@ volumes:
   app-data:
   app-data-2:
   app-data-3:
-  migration-control:
-  app-data-next:
   borg-data:
   borg-bootstrap:
   borg-history:

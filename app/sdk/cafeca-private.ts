@@ -9,7 +9,6 @@ export type Institution = { issuer: string; clientId: string; secret: string; re
 export type Permissions = { l2?: boolean; pairwise?: boolean; receipt?: boolean };
 export type Attempt = {
   issuer: string; clientId: string; redirect: string; verifier: string; state: string; nonce: string; scope: string; expires: number;
-  caseRef?: string;
 };
 const ref = () => randomBytes(32).toString("base64url");
 const sha = (s: string) => createHash("sha256").update(s).digest();
@@ -44,23 +43,14 @@ export async function beginLogin(c: Institution, want: Permissions = {}) {
   return begin(c, scope);
 }
 
-// Info: (20261222 - Luphia) 限機構後端已驗證過的舊會員。每個舊會員保存獨立隨機案件代號，禁止由姓名或地址產生。
-export const newContinuityCase = () => ref();
-export function beginContinuity(c: Institution, caseRef: string, originalCredentialSignature: string) {
-  requireValid(opaque(caseRef) && /^0x[0-9a-f]{130}$/i.test(originalCredentialSignature));
-  const proof = sha("CAFECA/continuity/v1/" + originalCredentialSignature.toLowerCase()).toString("base64url");
-  return begin(c, "openid continuity", { caseRef, proof });
-}
-
-async function begin(c: Institution, scope: string, link?: { caseRef: string; proof: string }) {
+async function begin(c: Institution, scope: string) {
   const attempt: Attempt = {
     issuer: c.issuer, clientId: c.clientId, redirect: c.redirect, nonce: ref(), state: ref(), verifier: ref(), scope, expires: Date.now() + 300_000,
-    caseRef: link?.caseRef,
   };
   const data = await backend(c, "par", {
     redirect_uri: c.redirect, client_id: c.clientId, response_type: "code", state: attempt.state, nonce: attempt.nonce, scope,
     code_challenge_method: "S256", code_challenge: sha(attempt.verifier).toString("base64url"), mode: "A",
-    ...(link ? { action: "link", legacy_proof: link.proof, case_ref: link.caseRef } : { action: "login" }),
+    action: "login",
   });
   onlyFields(data, ["request_uri", "expires_in"]);
   requireValid(/^urn:ietf:params:oauth:request_uri:[\w-]{43}$/.test(data.request_uri) && Number.isSafeInteger(data.expires_in) &&
@@ -82,10 +72,8 @@ export async function verifyLogin(jwt: string, access: string, a: Attempt, keys:
     Object.keys(h).every((k) => ["alg", "kid", "typ"].includes(k)));
   const scopes = a.scope.split(" ");
   const allowed = ["iss", "aud", "sub", "iat", "exp", "auth_time", "nonce", "mode", "action", "at_hash"];
-  if (scopes.includes("continuity")) {
-    requireValid(a.scope === "openid continuity" && opaque(a.caseRef) && p.action === "link" && p.case_ref === a.caseRef);
-    allowed.push("case_ref");
-  } else requireValid(!a.caseRef && p.action === "login");
+  requireValid(p.action === "login" && scopes.includes("openid") &&
+    scopes.every((s) => ["openid", "l2", "pairwise_id", "receipt"].includes(s)));
   for (const key of ["l2", "pairwise_id", "receipt"]) if (scopes.includes(key)) allowed.push(key);
   requireValid(Object.keys(p).every((k) => allowed.includes(k)) && p.aud === a.clientId && p.nonce === a.nonce && opaque(p.sub) &&
     p.mode === "A" && p.at_hash === sha(access).subarray(0, 16).toString("base64url") &&
@@ -96,7 +84,7 @@ export async function verifyLogin(jwt: string, access: string, a: Attempt, keys:
     (!scopes.includes("pairwise_id") || (p.l2 === true && typeof p.pairwise_id === "string" && /^0x[a-f0-9]{64}$/i.test(p.pairwise_id))) &&
     (!scopes.includes("receipt") || opaque(p.receipt)));
   return { issuer: a.issuer, sub: p.sub, expires: p.exp, l2: p.l2 === true, pairwise_id: p.pairwise_id as string | undefined,
-    receipt: p.receipt as string | undefined, caseRef: a.caseRef };
+    receipt: p.receipt as string | undefined };
 }
 
 export async function finishLogin(c: Institution, callbackUrl: string, take: (state: string) => Promise<Attempt | null>) {
@@ -118,10 +106,19 @@ export async function finishLogin(c: Institution, callbackUrl: string, take: (st
   return { ...verified, access: t.access_token as string };
 }
 
-export async function currentL2(c: Institution, sub: string, access: string) {
+// Info: (20261224 - Luphia) 一般登入和實名操作分開複查。未知欄位或錯置代號不可當成有效授權。
+async function active(c: Institution, sub: string, access: string, requireL2: boolean) {
   requireValid(opaque(sub) && opaque(access));
   const r = await backend(c, "status", { sub, access_token: access });
-  if (r.active !== true || r.l2 !== true) return false;
-  onlyFields(r, ["active", "l2", "sub"]);
-  return r.active === true && r.sub === sub && r.l2 === true;
+  if (r.active !== true) return false;
+  onlyFields(r, r.l2 === true ? ["active", "sub", "l2"] : ["active", "sub"]);
+  return r.sub === sub && (!requireL2 || r.l2 === true);
+}
+
+export function currentLogin(c: Institution, sub: string, access: string) {
+  return active(c, sub, access, false);
+}
+
+export function currentL2(c: Institution, sub: string, access: string) {
+  return active(c, sub, access, true);
 }

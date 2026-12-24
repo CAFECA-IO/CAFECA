@@ -2,7 +2,7 @@
 
 給 CAFECA 錢包自己的頁面（同源）呼叫。除非另外註明，都需要錢包 session（`cafeca_session` cookie），沒有登入回 401。共通規則見 [overview.md](overview.md)。
 
-第三方網站**不應**直接呼叫這些端點。要取得使用者資料或簽章，請改走登入協定與簽章通道（[public.md](public.md)）。
+這些端點供 CAFECA 站內使用。機構登入、資格及調閱請使用[機構後端整合指南](../integration.md)。文件簽署需由使用者另外授權。
 
 ---
 
@@ -143,23 +143,10 @@ hash = keccak256(abi.encode("CAFECA_LOGIN", chainId, address, nonce, exp))
 | 403 | 未完成 L2 |
 | 409 | 備援金鑰已啟用 |
 
-### `/api/kyc/credential`
+### 機構登入與授權
 
-只接受錢包頁面自己的請求：檢查 `Sec-Fetch-Site` 與 `Origin`，跨站請求回 403。第三方網站只能透過使用者在登入同意畫面上逐項同意取得。
+`/api/kyc/credential` 在私密與停用模式回傳 410。機構查核使用[機構後端流程](../integration.md)。本站 `GET /api/me/federation` 列出當前帳戶的待處理或有效授權。`POST /api/me/federation` 要求同源 JSON，帶入 `clientId` 和綁定 `federation.revoke` 的新 Passkey `proof`。撤銷與核准採同一筆寫入，不改機構登入代號。
 
-| 方法 | 參數 | 回應 |
-|---|---|---|
-| `GET` | `?account=`（選填：自己所屬的法人帳戶） | 可提供的 claims 預覽：`{ active, legal_name, doc_type, nationality, pairwise_id, entity_ubn, entity_name }`（`pairwise_id` 是布林值，表示能否產生） |
-| `POST` | `{ audience, nonce, claims[], account? }` | `{ "credential": { "message": …, "signature": "0x…" } \| null }`：KYC 簽章者簽署、綁定 `audience` 與 SignIn `nonce` 的 EIP-712 `KycCredential`，有效 10 分鐘 |
-
-POST 參數規則：
-
-- `audience` 必須是 https origin（本機可用 `http://localhost`）。
-- `nonce` 是 8–128 個 `[A-Za-z0-9_-]` 字元。
-
-身分無效或沒有可提供的資料時回 409。
-
----
 
 ## `/api/terms`
 

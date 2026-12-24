@@ -4,13 +4,12 @@
 # Info: (20260929 - Luphia)   PUBLIC_ORIGIN=https://cafeca.io npm run deploy:server
 #
 # Info: (20260929 - Luphia) 依序：安裝 ffmpeg → 更新程式 → npm install（含 KYC 模型）→ 補齊 .env.local →
-# Info: (20260929 - Luphia)       （需要時）增量部署 IdentityRegistry v2 → 建置 → 重新啟動 → 排程 /api/identity/sync → 檢查
+# Info: (20261224 - Luphia)       查驗實名治理合約 → 建置 → 重新啟動 → 排程 /api/identity/sync → 檢查
 # Info: (20260929 - Luphia) 每一步都可以重複執行；已完成的步驟會自動略過。
 #
 # Info: (20260929 - Luphia) 選項（環境變數）
 # Info: (20260929 - Luphia)   PUBLIC_ORIGIN      對外網址，例 https://cafeca.io（第一次必填，之後從 .env.local 讀）
 # Info: (20260929 - Luphia)   SKIP_PULL=1        不執行 git pull
-# Info: (20260929 - Luphia)   SKIP_IDENTITY=1    不自動執行 npm run deploy -- --identity
 # Info: (20260929 - Luphia)   SKIP_ENTITY=1      不自動執行 npm run deploy -- --entity（法人帳戶合約）
 # Info: (20260929 - Luphia)   SKIP_CRON=1        不建立 /api/identity/sync 的 crontab
 # Info: (20260930 - Luphia)   SKIP_ANCHOR=1      不部署稽核紀錄上鏈合約 AuditAnchor
@@ -106,17 +105,20 @@ origin="${origin%/}"
 env_set PUBLIC_ORIGIN "$origin"
 env_set CAFECA_ENV "$CAFECA_ENV"
 ok "PUBLIC_ORIGIN=$origin"
+if [ "$CAFECA_ENV" = "production" ] || [ "${CAFECA_MODE:-$(env_get CAFECA_MODE)}" = "production" ]; then
+  ok "正式環境由維運設定管理員啟用方式與 HSM，略過本機金鑰生成"
+else
 if [ -z "$(env_get KYC_REVIEW_TOKEN)" ]; then
   env_set KYC_REVIEW_TOKEN "$(node -e 'console.log(require("crypto").randomBytes(16).toString("hex"))')"
   ok "已產生 KYC_REVIEW_TOKEN（建立第一位管理者用，見 .env.local；之後人員以 Passkey 登入 $origin/admin）"
 else
   ok "KYC_REVIEW_TOKEN 已設定"
 fi
-if [ -n "${CAFECA_FEDERATION:-$(env_get CAFECA_FEDERATION)}" ]; then
+if [ "${CAFECA_FEDERATION:-$(env_get CAFECA_FEDERATION)}" != "demo" ]; then
   ok "身分對照由離線初始化管理，略過 KYC_PAIRWISE_KEY 自動產生"
 elif [ -z "$(env_get KYC_PAIRWISE_KEY)" ]; then
   env_set KYC_PAIRWISE_KEY "$(node -e 'console.log(require("crypto").randomBytes(32).toString("hex"))')"
-  ok "已產生 KYC_PAIRWISE_KEY（pairwise_id 的 HMAC 金鑰；一旦使用就不可更換，否則依賴方看到的同一人識別碼會全部改變）"
+  ok "已產生僅供本機示範的 KYC_PAIRWISE_KEY"
 else
   ok "KYC_PAIRWISE_KEY 已設定"
 fi
@@ -130,27 +132,22 @@ if [ -z "$(env_get DISCLOSURE_SIGNING_KEY)" ]; then
 else
   ok "DISCLOSURE_SIGNING_KEY 已設定"
 fi
+fi
 [ -n "$(env_get MOEACA_TEST_ANCHORS)" ] && warn "MOEACA_TEST_ANCHORS 只限自動化測試（會信任測試 PKI 的工商憑證），正式環境請移除"
 for k in KYC_PROTOTYPE_AUTO_APPROVE NEXT_PUBLIC_KYC_SIMULATE; do
   [ "$(env_get $k)" = "1" ] && warn "$k=1 只限開發，正式環境請移除"
 done
-if [ "$(env_get CAFECA_MODE)" = "production" ]; then
+if [ "$CAFECA_ENV" = "production" ] || [ "${CAFECA_MODE:-$(env_get CAFECA_MODE)}" = "production" ]; then
   npx tsx scripts/launch-gate.mts || die "CAFECA_MODE=production：上線閘門未通過（見上方），請先移除這些設定"
   ok "正式模式上線閘門通過"
 fi
 [ "$(env_get KYC_AUTO_APPROVE)" = "1" ] && ok "KYC_AUTO_APPROVE=1（高信心案件自動通過）" || ok "KYC_AUTO_APPROVE 未開啟：所有案件轉人工複核（門檻校準前的預設）"
 
-# Info: (20260929 - Luphia) ───────────────────────── 5. IdentityRegistry v2 ─────────────────────────
-step "IdentityRegistry v2"
-dep_file="deployments/${CAFECA_NETWORK:-borgchain}.${CAFECA_ENV:-production}.json"
-if node -e "process.exit(require('./$dep_file').identityRegistry ? 0 : 1)" 2>/dev/null; then
-  ok "已部署：$(node -p "require('./$dep_file').identityRegistry")"
-elif [ "${SKIP_IDENTITY:-}" = "1" ]; then
-  warn "SKIP_IDENTITY=1，略過（依賴方仍會讀不到 v2）"
-else
-  warn "尚未部署，執行 npm run deploy -- --identity（需要部署者約 6.5 BOLT）"
-  npm run deploy -- --identity
-fi
+# Info: (20261224 - Luphia) 新站須先獨立部署一套治理合約，禁止啟動期間改寫實名狀態。
+step "實名治理合約"
+dep_file="deployments/${CAFECA_NETWORK:-borgchain}.${CAFECA_ENV}.json"
+node -e 'const d=require("./"+process.argv[1]),v=require("viem");process.exit(d.attestation && d.identityRegistry && v.isAddressEqual(v.getContractAddress({from:d.attestation,nonce:1n}),d.identityRegistry)?0:1)' "$dep_file" ||
+  die "請先完成新版治理與資格合約部署及地址驗證。請參閱 docs/identity-services.md"
 
 # Info: (20260929 - Luphia) ───────────────────────── 5b. 法人帳戶合約 ─────────────────────────
 step "法人帳戶合約（MemberValidator＋EntityAccountFactory）"
@@ -160,7 +157,7 @@ if node -e "process.exit(require('./$dep_file').entityFactory ? 0 : 1)" 2>/dev/n
 elif [ "${SKIP_ENTITY:-}" = "1" ]; then
   warn "SKIP_ENTITY=1，略過（公司帳戶功能不會啟用）"
 elif ! node -e "process.exit(require('./$dep_file').identityRegistry ? 0 : 1)" 2>/dev/null; then
-  warn "需要先部署 IdentityRegistry v2，略過"
+  warn "需要先部署新版實名治理合約，略過"
 else
   warn "尚未部署，執行 npm run deploy -- --entity（不影響既有身分）"
   npm run deploy -- --entity
@@ -233,14 +230,9 @@ done
 if [ -z "$cfg" ]; then
   die "本機 http://127.0.0.1:$PORT 沒有回應，請核對服務管理器的工作目錄、埠號與啟動日誌"
 else
-  echo "$cfg" | node -e '
-    let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{
-      const c=JSON.parse(s), want=process.argv[1];
-      const line=(ok,t)=>console.log(`  ${ok?"\x1b[32m✓\x1b[0m":"\x1b[31m✕\x1b[0m"} ${t}`);
-      line(c.issuer===want, `issuer ${c.issuer}`);
-      line(!!c.chain?.rpc && !/boltchain\.cafeca\.io/.test(c.chain.rpc), `chain.rpc ${c.chain?.rpc}`);
-      line(!!c.contracts?.identityRegistry, `contracts.identityRegistry ${c.contracts?.identityRegistry}`);
-    });' "$origin"
+  echo "$cfg" | node scripts/check-signin.mjs "$origin" "${CAFECA_FEDERATION:-$(env_get CAFECA_FEDERATION)}" ||
+    die "請核對機構登入設定、站台來源及密鑰"
+  ok "機構登入模式與預期相符"
 fi
 curl -fsS -X POST "http://127.0.0.1:$PORT/api/identity/sync" >/dev/null 2>&1 && ok "/api/identity/sync 可呼叫" || warn "/api/identity/sync 呼叫失敗"
 idx="$(curl -fsS "http://127.0.0.1:$PORT/api/index/status" 2>/dev/null || true)"

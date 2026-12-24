@@ -1,5 +1,5 @@
 import "server-only";
-import { dataRoot, frozen } from "./migration/control";
+import { dataRoot, frozen } from "./data-root";
 import { promises as fs } from "fs";
 import path from "path";
 import { decodeEventLog, getAddress, parseAbi, type Address, type Hex, type Log } from "viem";

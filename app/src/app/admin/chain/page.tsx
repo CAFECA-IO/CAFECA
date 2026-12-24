@@ -127,7 +127,7 @@ export default function AdminChainPage() {
 
           <AdminSection
             title="錢包合約"
-            description="第三方網站以錢包合約的 isValidSignature 驗證登入，錢包合約不在鏈上時一定驗不過。平台代為部署（不需要使用者簽章），鏈上只會有根金鑰；其他裝置由使用者在「安全」頁同步。使用者登入第三方網站前，錢包也會自動部署。"
+            description="需要鏈上實名查核時，錢包與這台裝置都必須在鏈上。平台代為部署只會登記根金鑰，其他裝置須由使用者在「安全」頁同步。機構不會收到錢包地址。"
             action={
               acc && acc.todo.length > 0 && (
                 <Button size="sm" busy={busy === "redeploy"} onClick={() => act("redeploy", `部署 ${acc.todo.length} 個身分的錢包合約（每個 1 筆交易，由營運錢包付手續費）。`)}>
@@ -172,7 +172,7 @@ export default function AdminChainPage() {
             description="只重現資料庫中仍有效的核准結果：等級相同、到期日＝核准時間＋365 天；需要重新驗證、已過期、暫停或撤銷的不簽。可以重跑，已簽發的會略過。"
             action={
               ra && ra.todo.length > 0 && (
-                <Button size="sm" busy={busy === "reattest"} onClick={() => act("reattest", `以目前的 KYC 簽章者重新簽發 ${ra.todo.length} 個帳戶的證明（每個帳戶 1～2 筆交易，由營運錢包付手續費）。`)}>
+                <Button size="sm" busy={busy === "reattest"} onClick={() => act("reattest", `以目前的 KYC 簽章者重新簽發 ${ra.todo.length} 個帳戶的證明（每個帳戶 1 筆交易，由營運錢包付手續費）。`)}>
                   重新簽發 {ra.todo.length} 個
                 </Button>
               )

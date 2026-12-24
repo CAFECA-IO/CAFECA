@@ -9,9 +9,9 @@ import { CLAIMS, SIGNIN_VERSION } from "@/lib/signin";
 import { BASES, FIELDS, disclosureJwks } from "@/server/disclosure";
 
 /**
- * Info: (20260927 - Luphia)
+ * Info: (20261224 - Luphia)
  * GET /.well-known/cafeca-configuration（next.config rewrite 到這裡）
- * 第三方網站或 SDK 取得錢包入口、鏈與合約位址；公開資訊，不含任何秘密，開放 CORS。
+ * 私密登入只公布機構登入所需的端點與範圍。舊錢包與鏈設定只供本機示範。
  */
 /**
  * Info: (20260929 - Luphia)
@@ -29,8 +29,10 @@ function publicOrigin(req: Request): string {
 export async function GET(req: Request) {
   if (!(await allowLegacy())) {
     return response(async () => {
-      ensure(directory(await read()).mode === "private", "temporarily_unavailable", 503);
-      return { ...discovery(), protocol: "cafeca-private", versions: [2] };
+      const s = await read();
+      if (!process.env.CAFECA_FEDERATION && !s.federation) return { protocol: "cafeca-private", enabled: false, versions: [] };
+      ensure(directory(s).mode === "private", "temporarily_unavailable", 503);
+      return { ...discovery(), protocol: "cafeca-private", enabled: true, versions: [2] };
     });
   }
   const origin = publicOrigin(req);

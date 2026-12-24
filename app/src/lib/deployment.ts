@@ -1,5 +1,11 @@
-import { getAddress, isAddress, zeroAddress } from "viem";
+import { getAddress, getContractAddress, isAddress, zeroAddress } from "viem";
 import type { Deployment } from "./config";
+
+// Info: (20261224 - Luphia) 治理合約的第一個 CREATE 固定建立唯一資格登錄。地址核對另搭配同一高度的雙向鏈上查詢。
+export function managedRegistry(d: Pick<Deployment, "attestation" | "identityRegistry">) {
+  return !!d.attestation && !!d.identityRegistry &&
+    getContractAddress({ from: d.attestation, nonce: 1n }).toLowerCase() === d.identityRegistry.toLowerCase();
+}
 
 export const contractGroups = [
   { title: "錢包核心", keys: ["entryPoint", "accountImpl", "factory", "keyring", "recovery", "channelValidator", "channelManager", "attestation", "deviceDirectory", "paymaster"] },

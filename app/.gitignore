@@ -52,4 +52,3 @@ rp-key.json
 # Info: (20261220 - Luphia) 啟動時優先載入後台合約設定，其次為 CAFECA_DEPLOYMENT 或本機部署檔。
 /deployments/*.json
 !/deployments/networks.json
-!/deployments/legacy-identities.json

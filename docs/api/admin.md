@@ -194,6 +194,19 @@ POST 參數規則：
 
 ## 依賴方登記 — `admin`
 
+### 機構登入
+
+在 `/admin/rp` 以 `admin` 操作。`GET /api/admin/federation` 回傳模式與登記清單。`POST` 需同源 JSON 與管理員登入，操作記入稽核。
+
+| `action` | 其他欄位 | 結果 |
+| --- | --- | --- |
+| `challenge` | `name`、`redirect`、`login: "A"`、`evidence`、選填 `disclosureRp` | 取得 `host`、`value`、`proof`。請在指定網域加入 TXT |
+| `confirm` | `proof` | 同一管理員在 30 分鐘內查驗。成功後只顯示一次機構登入密鑰 |
+| `renew` | `id` | 以原登記資料產生新挑戰。確認後更換密鑰 |
+| `disable` | `id` | 停用機構並使相關請求失效 |
+
+每一來源只登記一個精確回呼網址。資料調閱須另簽 DPA、登記依賴方及綁定同一來源。機構登入與調閱使用不同密鑰。見[私密登入整合](../integration.md)。
+
 ### `GET /api/admin/rp`
 
 依賴方列表。

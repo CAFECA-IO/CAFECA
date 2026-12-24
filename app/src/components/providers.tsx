@@ -9,7 +9,7 @@ import { ConfirmProvider } from "./admin-ui";
 import { ToastProvider } from "./ui";
 import { WalletProvider } from "./wallet-provider";
 
-export function Providers({ children }: { children: ReactNode }) {
+export function Providers({ children, demo }: { children: ReactNode; demo: boolean }) {
   // Info: (20261222 - Luphia) 隱私登入不啟動錢包同步、聊天室或網站簽章通道。
   if (usePathname() === "/authorize") return children;
   return (
@@ -20,7 +20,7 @@ export function Providers({ children }: { children: ReactNode }) {
             {/* Info: (20261211 - Luphia) 確認對話框（會員端與管理後台共用；不用 window.confirm） */}
             <ConfirmProvider>
               {children}
-              <ChannelInbox />
+              {demo && <ChannelInbox />}
             </ConfirmProvider>
           </InboxProvider>
         </CardProvider>

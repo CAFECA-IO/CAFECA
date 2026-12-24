@@ -1,5 +1,6 @@
 import type { Metadata, Viewport } from "next";
 import "./globals.css";
+import { allowLegacy } from "@/server/federation/vault";
 import { Providers } from "@/components/providers";
 import { deploymentSnapshot } from "@/lib/config";
 import { TestnetRibbon } from "@/components/testnet-ribbon";
@@ -31,7 +32,7 @@ export default async function RootLayout({ children }: LayoutProps<"/">) {
         />
       </head>
       <body className="min-h-full">
-        <Providers>{children}</Providers>
+        <Providers demo={await allowLegacy()}>{children}</Providers>
         {testnet && <TestnetRibbon />}
       </body>
     </html>

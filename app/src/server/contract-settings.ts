@@ -8,7 +8,7 @@ import { writeAudit } from "./audit";
 import { checkContracts, type ContractReader } from "./contract-checks";
 import { env } from "./env";
 import { HttpError } from "./session";
-import { dataRoot, requireWritable } from "./migration/control";
+import { dataRoot, requireWritable } from "./data-root";
 
 type Version = { revision: number; deployment: Deployment; who: string; at: number; reason: string };
 type RecordFile = { current: Version; previous: Version[] };

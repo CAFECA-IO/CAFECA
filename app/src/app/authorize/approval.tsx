@@ -35,7 +35,6 @@ export function Approval(p: Details) {
     ["l2", "正式實名資格", "這次登入後，網站可在兩分鐘內複查資格是否仍有效。"],
     ["pairwise_id", "本站同人識別碼", "網站可辨識你在本站使用的不同帳戶，不會合併帳戶或資產。"],
     ["receipt", "客戶關係收據", "機構可憑收據另行申請調閱資料，仍須依申請理由完成審查。"],
-    ["continuity", "接續原有的網站會員", "只在你已登入該網站的原會員帳號時同意。網站會把原會員與本次 CAFECA 登入代號連結。"],
   ].filter(([key]) => scopes.includes(key));
   const incomplete = requests.some(([key]) => !checked.includes(key));
   async function submit(approve: boolean, useWallet = false) {

@@ -22,11 +22,11 @@ test("兩次簽發者輪替後，以相同帳戶、L2 與兩組機構代號核�
   const dir = mkdtempSync(join(tmpdir(), "cafeca-identity-combined-"));
   t.after(() => { process.chdir(root); rmSync(dir, { recursive: true, force: true }); });
   const start = Math.floor(Date.now() / 1000) - 30;
-  const chains = await Promise.all([localChain(t, start), localChain(t, start)]);
+  const source = privateKeyToAccount(generatePrivateKey());
+  const chains = await Promise.all([localChain(t, start, source.address), localChain(t, start, source.address)]);
   const [chain] = chains;
   if (chain.fetch) t.mock.method(globalThis, "fetch", chain.fetch);
   const both = (fn) => Promise.all(chains.map(fn));
-  const source = privateKeyToAccount(generatePrivateKey());
   const next = [privateKeyToAccount(generatePrivateKey()), privateKeyToAccount(generatePrivateKey())];
   const genesis = (await chain.node.getBlock({ blockNumber: 0n })).hash;
   const deployment = {
@@ -40,25 +40,23 @@ test("兩次簽發者輪替後，以相同帳戶、L2 與兩組機構代號核�
   Object.assign(process.env, {
     CAFECA_DEPLOYMENT: JSON.stringify(deployment), NEXT_PUBLIC_CAFECA_NETWORK: JSON.stringify({ chainId: 31337, rpc: chain.url }),
     RPC_URL: chain.url, KEY_BACKEND: "local", PUBLIC_ORIGIN: issuer, SESSION_SECRET: hex(), CAFECA_FEDERATION: "private",
-    CAFECA_IDENTITY_VAULT_KEY: hex(), CAFECA_RECORD_SECRET: hex(), KYC_PAIRWISE_KEY: hex(), LOGIN_SIGNING_KEY: hex(),
+    CAFECA_IDENTITY_VAULT_KEY: hex(), CAFECA_RECORD_SECRET: hex(), LOGIN_SIGNING_KEY: hex(),
   });
   const { read, update } = await import("../../app/src/server/store.ts");
   const { vaultKey, initialize, opaque, hash } = await import("../../app/src/server/federation/vault.ts");
   const { rootKeyIdOf } = await import("../../app/src/server/passkey-auth/identities.ts");
   const { kycIdHash } = await import("../../app/src/server/kyc.ts");
   const { claimsRootOf } = await import("../../app/src/server/identity.ts");
-  const { pairwiseMac } = await import("../../app/src/server/keys.ts");
-  const { planHandoff, reissueArgs, readKycRow } = await import("../../app/src/server/migration/kyc-handoff.ts");
+  const { planHandoff, readKycRow } = await import("../../app/src/server/rotation/kyc-handoff.ts");
   const client = await import("../../app/src/server/federation/clients.ts");
   const { pushRequest, preview, consent, redeem, uriPrefix, status } = await import("../../app/src/server/federation/grants.ts");
   const { qualificationAt, checkProduction } = await import("../../app/src/server/federation/eligibility.ts");
   const { jwks } = await import("../../app/src/server/federation/tokens.ts");
   const { verifyLogin } = await import("../../app/sdk/cafeca-private.ts");
-  const rotation = await import("../../app/src/server/migration/identity-rotation.ts");
+  const rotation = await import("../../app/src/server/rotation/identity-rotation.ts");
   process.chdir(dir);
   const documents = [];
   const users = [];
-  await both(async (c) => { await c.signer(source.address, 2); await c.legacy(source.address, true); });
   for (let i = 0; i < 6; i++) {
     const device = testKey();
     const [account, twin] = await both((c) => c.add(device));
@@ -86,7 +84,7 @@ test("兩次簽發者輪替後，以相同帳戶、L2 與兩組機構代號核�
   const sites = [];
   for (const origin of origins) {
     const redirect = origin + "/cb";
-    const p = client.domainChallenge("admin", { name: "測試機構", redirect, login: "A", history: "existing", evidence: "case-1234" });
+    const p = client.domainChallenge("admin", { name: "測試機構", redirect, login: "A", evidence: "case-1234" });
     const auth = await client.confirmClient("admin", p.proof, async () => [[p.value]]);
     sites.push({ auth, origin, redirect });
   }
@@ -132,28 +130,22 @@ test("兩次簽發者輪替後，以相同帳戶、L2 與兩組機構代號核�
   let current = source;
   for (const target of next) {
     const s = await read();
-    const plan = await planHandoff(s, current.address, target.address);
-    assert.deepEqual(plan.summary.blocked, {});
-    assert.equal(plan.todo.length, 6);
-    await both(async (c) => { await c.signer(target.address, 2); await c.legacy(target.address, true); });
-    for (const item of plan.todo) {
-      const args = reissueArgs(item, await readKycRow(chain.registry.address, item.account), Math.floor(Date.now() / 1000));
-      await both((c) => c.attest(item.account, target, args[6], args[3], args[1], args[4]));
-    }
-    await both(async (c) => { await c.signer(current.address, 0); await c.legacy(current.address, false); });
-    const complete = await planHandoff(s, current.address, target.address);
-    assert.deepEqual(complete.summary.blocked, {});
-    assert.equal(complete.done.length, 6);
-    const back = await planHandoff(s, target.address, current.address);
-    assert.ok(back.summary.blocked.INVALID_SIGNER_HISTORY);
+    const rows = () => Promise.all(users.map(({ account }) => readKycRow(chain.registry.address, account)));
+    const before = await rows();
+    const plan = await planHandoff(current.address, target.address);
+    assert.equal(plan.phase, "ready");
+    await both((c) => c.rotate(current.address, target.address));
+    const complete = await planHandoff(current.address, target.address);
+    assert.equal(complete.phase, "applied");
+    assert.deepEqual(await rows(), before);
+    await assert.rejects(planHandoff(target.address, current.address), /TARGET_NOT_FRESH/);
     const old = { vault: vaultKey(), session: process.env.SESSION_SECRET, record: process.env.CAFECA_RECORD_SECRET };
     const keys = rotation.temporaryKeys();
-    const converted = await rotation.rotateIdentityData(s, { source: old, target: keys, legacy: pairwiseMac(), documents, origins });
+    const converted = await rotation.rotateIdentityData(s, { source: old, target: keys, documents, origins });
     const packet = rotation.rotationPacket(s, converted.projection, keys);
     await update((store) => Object.assign(store, rotation.verifyRotationPacket(store, packet, keys)));
     Object.assign(process.env, { CAFECA_IDENTITY_VAULT_KEY: keys.vault.toString("hex"), SESSION_SECRET: keys.session,
       CAFECA_RECORD_SECRET: keys.record, LOGIN_SIGNING_KEY: hex() });
-    delete process.env.KYC_PAIRWISE_KEY;
     current = target;
     for (const i of [0, 1]) assert.deepEqual((await login(sites[i])).scope, initial[i].scope);
   }
@@ -204,7 +196,8 @@ test("兩次簽發者輪替後，以相同帳戶、L2 與兩組機構代號核�
   const prior = await readKycRow(chain.registry.address, alice.account);
   await both((c) => c.change("revoke", alice.account, prior[7] + 1n));
   const latest = await readKycRow(chain.registry.address, alice.account);
-  assert.throws(() => reissueArgs({ account: alice.account, row: prior }, latest, start), /KYC_STATE_CHANGED/);
+  assert.equal(latest[7], prior[7] + 1n);
+  assert.equal(latest[2], 0);
   const after = await status(sites[1].auth, last.scope.sub, last.access, check);
   assert.deepEqual(after, { active: false });
   const finalPin = await checkpoint(chains);

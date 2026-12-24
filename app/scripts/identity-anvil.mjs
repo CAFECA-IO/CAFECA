@@ -64,13 +64,15 @@ export async function companyFixture(t) {
   const service = privateKeyToAccount(operator), signer = privateKeyToAccount(signing);
   const company = privateKeyToAccount(generatePrivateKey());
   for (const actor of [service, company]) await fund(actor);
-  const registry = await deploy(service, artifact("IdentityRegistry.sol/IdentityRegistry"), [service.address]);
+  const role = () => privateKeyToAccount(generatePrivateKey()).address;
+  const attestation = await deploy(service, artifact("RotatingAttestationRegistry.sol/RotatingAttestationRegistry"),
+    [service.address, [signer.address, role(), role()], 2]);
+  const registry = { address: await read(attestation, "identityRegistry", []), abi: artifact("IdentityRegistry.sol/IdentityRegistry").abi };
   const roles = await deploy(service, artifact("MemberValidator.sol/MemberValidator"), [registry.address, service.address]);
-  await write(service, registry, "setSigner", [signer.address, 2]);
   return {
     entity: company.address,
     env: { RPC_URL: url, KYC_SIGNER_KEY: signing, DEPLOYER_PRIVATE_KEY: operator },
-    deployment: { memberValidator: roles.address, identityRegistry: registry.address, entityFactory: company.address },
+    deployment: { attestation: attestation.address, memberValidator: roles.address, identityRegistry: registry.address, entityFactory: company.address },
     async setup(accounts) {
       const expiry = Number((await client.getBlock()).timestamp) + 86400 * 10;
       for (const address of accounts) {

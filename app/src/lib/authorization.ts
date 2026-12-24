@@ -5,6 +5,7 @@ export const purposes = [
   "document.sign", "document.countersign", "document.accept", "document.cancel",
   "private.enroll", "private.trust", "private.remove", "private.block",
   "agent.connect", "agent.chat", "agent.manage", "agent.oauth",
+  "federation.login", "federation.revoke",
   "borg.owner", "borg.credential",
 ] as const;
 export type Purpose = (typeof purposes)[number];

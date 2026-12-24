@@ -53,7 +53,7 @@ test("跟隨節點須通過鏈 ID、創世、區塊時間、最終確認與對�
   assert.equal((await inspectNode(async () => { throw new Error("node offline"); })).status, "unavailable");
 });
 
-test("專案節點覆蓋兩組舊網址及後台設定，對外只公布本站代理，拒絕含寫入的批次", async (t) => {
+test("專案節點覆蓋兩組舊網址及後台設定，私密登入不公布節點，示範版只公布本站代理，拒絕含寫入的批次", async (t) => {
   const calls: string[] = [];
   t.mock.method(globalThis, "fetch", fakeNode({}, calls));
   const { env } = await import("./env");
@@ -68,7 +68,16 @@ test("專案節點覆蓋兩組舊網址及後台設定，對外只公布本站�
   assert.deepEqual(settings.rpcUrl, { source: "env", value: BORG_NODE.rpc });
   assert.deepEqual(settings.chainId, { source: "env", value: 28222 });
   const doc = await (await config(new Request("https://wallet.example/"))).json();
-  assert.equal(doc.chain.rpc, "https://wallet.example/api/rpc");
+  assert.deepEqual(doc, { protocol: "cafeca-private", enabled: false, versions: [] });
+  const previous = { ...process.env };
+  try {
+    Object.assign(process.env, { CAFECA_MODE: "development", CAFECA_FEDERATION: "demo", PUBLIC_ORIGIN: "http://localhost:10002" });
+    const demo = await (await config(new Request("http://localhost:10002/"))).json();
+    assert.equal(demo.chain.rpc, "http://localhost:10002/api/rpc");
+  } finally {
+    for (const name of ["CAFECA_MODE", "CAFECA_FEDERATION"]) if (!(name in previous)) delete process.env[name];
+    Object.assign(process.env, previous);
+  }
   const read = { jsonrpc: "2.0", id: 1, method: "eth_blockNumber", params: [] };
   const send = (payload: unknown) => POST(new Request("https://wallet.example/api/rpc", { method: "POST", body: JSON.stringify(payload) }));
   for (const method of ["eth_sendRawTransaction", "borgchain_hostBlocks", "eth_sign"]) {

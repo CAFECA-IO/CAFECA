@@ -9,7 +9,7 @@ import { credentialFields } from "@/lib/borg-execution";
 import type { Proof } from "@/lib/authorization";
 import { issuerSigner } from "./keys";
 import { pairwiseId } from "../kyc-credential";
-import { aliasFor, BORG_SCOPE, directory, ensure, saveDirectory } from "../federation/vault";
+import { aliasFor, BORG_SCOPE, directory, ensure, localDemo, saveDirectory } from "../federation/vault";
 import { HttpError } from "../session";
 import { read, update } from "../store";
 import { borgPublic } from "./chain";
@@ -17,14 +17,13 @@ import { requireBorg } from "./config";
 import { kycOf, ownerOf } from "./owner";
 
 /**
- * Info: (20261210 - Luphia)
+ * Info: (20261224 - Luphia)
  * CAFECA 擔任 Borg 主人身分憑證的發行者（ADR-15；Borg CHAIN.md §4.3 的 OwnerRegistry）。
  *
  * 憑證＝發行者以 secp256k1 簽 keccak256("borg-owner-credential" ‖ chainId(32) ‖ drone(20) ‖ owner(20) ‖ nullifier(32))，
  * 65 位元組（r ‖ s ‖ v，v＝27/28），與 Borg `borg_protocol::credential_digest` 相同。
  * - owner：會員的主人合約（ERC-1271），由 CAFECA 為這位會員建立，所以簽發時不需要另外證明控制權；
- * - nullifier：與 KYC pairwise_id 相同的作法，audience 固定為 "borg-owner"：同一張證件永遠相同、推不回證號，
- *   Borg 依它維持「一人一個主人編號」。
+ * - nullifier 取自加密目錄的 borg-owner 專屬隨機代號。同一人延續同一編號，與其他機構的代號隔離。
  * 只發給完成實名（L2）的會員；平台以 setIssuer 把 CAFECA 的發行者地址加入認可清單後才有效。
  */
 
@@ -65,7 +64,7 @@ async function nullifierOf(account: string): Promise<Hex> {
   const n = await update(async (s) => {
     const current = kycOf(s, account);
     ensure(current.l2 && current.idHash === idHash, "qualification_changed", 409);
-    const d = s.federation || process.env.CAFECA_FEDERATION ? directory(s) : null;
+    const d = localDemo() && !s.federation ? null : directory(s);
     const key = d ? await aliasFor(d, idHash, BORG_SCOPE) : await pairwiseId(idHash, BORG_SCOPE);
     for (const drone of Object.values(s.borgDrones ?? {})) {
       if (lower(drone.account) === lower(account)) ensure(drone.nullifier === key, "borg_reference_changed", 409);
@@ -73,7 +72,7 @@ async function nullifierOf(account: string): Promise<Hex> {
     if (d) saveDirectory(s, d);
     return key;
   });
-  if (!n) throw new HttpError(503, "缺少 pairwise 金鑰（KYC_PAIRWISE_KEY），暫時無法簽發主人身分憑證");
+  if (!n) throw new HttpError(503, "無法取得 BORG 專屬代號，暫時無法簽發主人身分憑證");
   return n;
 }
 

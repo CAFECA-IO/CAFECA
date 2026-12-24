@@ -5,7 +5,7 @@ import { p256 } from "@noble/curves/p256";
 import { compactDecrypt, compactVerify, createLocalJWKSet, decodeJwt, exportJWK, generateKeyPair } from "jose";
 import { type Hex } from "viem";
 import { addr, sandbox } from "@/test/sandbox";
-import { beginContinuity, beginLogin, finishLogin, newContinuityCase, verifyLogin, type Institution } from "../../../sdk/cafeca-private";
+import { beginLogin, currentLogin, currentL2, finishLogin, verifyLogin, type Institution } from "../../../sdk/cafeca-private";
 import type { KycCase, RelyingParty, Store } from "../store";
 import { read, update } from "../store";
 import { confirmClient, domainChallenge, manageClient } from "./clients";
@@ -15,23 +15,21 @@ import { checkAttestation, type Checker } from "./eligibility";
 import { jwks } from "./tokens";
 import { rootKeyIdOf } from "../passkey-auth/identities";
 import { kycIdHash } from "../kyc";
-import { pairwiseId } from "../kyc-credential";
+import { invalidateKey } from "../access";
 import { canOpenLink } from "../drophere";
 import { claimsRootOf } from "../identity";
 import { approveDisclosure, createDisclosure, disclosureJwks, fetchPackage, rpDisclosures } from "../disclosure";
 import { GET, POST } from "@/app/api/federation/[op]/route";
-import { localRotationReport, requireFinalTransfer, rotateIdentityData, rotationPacket, temporaryKeys, verifyRotationPacket } from "../migration/identity-rotation";
-import { pairwiseMac } from "../keys";
-import { BORG_SCOPE, aliasFor, captureCredential, finishCapture, unlock } from "./vault";
+import { localRotationReport, rotateIdentityData, rotationPacket, temporaryKeys, verifyRotationPacket } from "../rotation/identity-rotation";
+import { BORG_SCOPE, aliasFor, allowLegacy, unlock } from "./vault";
 import { checkFederation } from "./startup";
-import { rehearsalMaterial } from "../migration/continuity";
 import { localCredentialHints, walletKey } from "@/lib/local-wallet";
 
 const issuer = "https://cafeca.io";
 const hex = () => randomBytes(32).toString("hex");
 sandbox({
   PUBLIC_ORIGIN: issuer, CAFECA_FEDERATION: "private", CAFECA_IDENTITY_VAULT_KEY: hex(), CAFECA_RECORD_SECRET: hex(),
-  LOGIN_SIGNING_KEY: hex(), DISCLOSURE_SIGNING_KEY: hex(), KYC_PAIRWISE_KEY: hex(), KEY_BACKEND: "local",
+  LOGIN_SIGNING_KEY: hex(), DISCLOSURE_SIGNING_KEY: hex(), KEY_BACKEND: "local",
 });
 function testDevice() {
   const privateKey = p256.utils.randomPrivateKey();
@@ -63,9 +61,9 @@ function assertion(challenge: string, fields: object = {}, flags = 5, device = o
     signature: Buffer.from(signature.toDERRawBytes()).toString("base64url"), credentialId: device.credentialId };
 }
 
-async function enroll(origin: string, login: "A" | "B" = "A", disclosureRp?: string, history: "existing" | "new" = "existing") {
+async function enroll(origin: string, login: "A" = "A", disclosureRp?: string) {
   const redirect = origin + "/callback";
-  const t = domainChallenge("admin", { name: "機構", redirect, login, history, evidence: "ticket-1", disclosureRp });
+  const t = domainChallenge("admin", { name: "機構", redirect, login, evidence: "ticket-1", disclosureRp });
   await assert.rejects(confirmClient("admin", t.proof, async () => [["wrong"]]), /domain_unverified/);
   const registered = await confirmClient("admin", t.proof, async (name) => {
     assert.equal(name, t.host + ".");
@@ -81,6 +79,9 @@ beforeEach(async () => {
     dpa: { signedAt: "2026-01-01", version: "1" }, encJwk: await exportJWK((await encryption).publicKey) } as RelyingParty;
   await update(async (s) => {
     delete s.federation;
+    delete s.lostCredentials;
+    delete s.accessVersions;
+    delete s.accountDeletions;
     delete s.dropHere;
     delete s.emailCodes;
     delete s.staffInvites;
@@ -135,15 +136,16 @@ async function login(c: Institution, scope = "openid", device = original) {
   return { ...claims, access: t.access_token };
 }
 
-test("同一個 Passkey 對兩家機構回傳獨立代號，延用含非預設連接埠的舊值", async () => {
+test("同一個 Passkey 對兩家機構回傳獨立代號，區分含非預設連接埠的來源", async () => {
   const basic = await login(a);
   assert.equal(basic.pairwise_id, undefined);
   const first = await login(a, "openid l2 pairwise_id");
   const second = await login(b, "openid l2 pairwise_id");
   assert.equal(basic.sub, first.sub);
   assert.notEqual(first.sub, second.sub);
-  assert.equal(first.pairwise_id, await pairwiseId(index, "https://a.example"));
-  assert.equal(second.pairwise_id, await pairwiseId(index, "https://b.example:8443"));
+  const alt = await enroll("https://b.example");
+  assert.notEqual((await login(alt, "openid l2 pairwise_id")).pairwise_id, second.pairwise_id);
+  assert.equal((await login(b, "openid l2 pairwise_id")).pairwise_id, second.pairwise_id);
   assert.notEqual(first.pairwise_id, second.pairwise_id);
   assert.deepEqual(await status(credentials(b), first.sub, first.access, eligible), { active: false });
   assert.deepEqual(await status(credentials(a), first.sub, first.access, eligible), { active: true, sub: first.sub, l2: true });
@@ -184,19 +186,19 @@ test("同帳戶換裝置沿用登入代號，同人跨帳戶只共用本站同�
   assert.equal(await active(mobile), false);
   await assert.rejects(login(a, scope, phone), /access_denied/);
   assert.equal(await active(first), true);
-  await revoke(account, a.clientId);
+  await update((s) => revoke(s, account, a.clientId));
   assert.equal(await active(first), false);
   assert.equal(await active(different), true);
   assert.equal((await login(a, scope)).sub, first.sub);
 });
 
 test("敏感操作、B 專用客戶端、未知欄位、重複參數與轉址差異都不允許", async () => {
-  const onlyB = await enroll("https://proof.example", "B");
-  await assert.rejects(pushRequest(credentials(onlyB), params(onlyB).form), /independent_proof_unavailable/);
+  assert.throws(() => domainChallenge("admin", { name: "機構", redirect: "https://proof.example/cb",
+    evidence: "case-123", login: "B" }), /independent_proof_unavailable/);
   await assert.rejects(enroll("https://a.example"), /origin_reserved/);
   for (const pair of [
     ["redirect_uri", a.redirect + "/"], ["action", "sensitive"], ["mode", "B"], ["code_challenge_method", "plain"],
-    ["scope", "openid pairwise_id"], ["scope", "openid account"], ["account", account], ["scope", "openid openid"],
+    ["scope", "openid continuity"], ["action", "link"], ["legacy_proof", opaque()], ["scope", "openid pairwise_id"], ["scope", "openid account"], ["account", account], ["scope", "openid openid"],
   ]) {
     const { form } = params(a);
     form.set(pair[0], pair[1]);
@@ -277,7 +279,7 @@ test("調閱收據限原機構，雙人核准與加密保留，資料包和列�
   const whole = JSON.stringify([data, await rpDisclosures(rp), d]);
   for (const v of ["account", account, "chainId", qx, keyId, "onchain", good.root, first.receipt!]) assert.ok(!whole.includes(v));
   assert.ok((await permissions(account)).some((c) => c.receipt));
-  await revoke(account, a.clientId);
+  await update((s) => revoke(s, account, a.clientId));
   assert.deepEqual(await status(credentials(a), first.sub, first.access, eligible), { active: false });
   await assert.rejects(fetchPackage(rp, d.id), /access_denied/);
   await assert.rejects(createDisclosure(rp, request), /access_denied/);
@@ -289,7 +291,7 @@ test("機構 SDK 經實際路由完成一次登入，回呼狀態與保管的伺
   t.mock.method(globalThis, "fetch", async (url: string, options: RequestInit) => {
     const req = new Request(url, options);
     const op = new URL(url).pathname.split("/").at(-1)!;
-    assert.ok(["par", "token", "jwks"].includes(op));
+    assert.ok(["par", "token", "jwks", "status"].includes(op));
     const r = await (req.method === "POST" ? POST : GET)(req, { params: Promise.resolve({ op }) });
     assert.equal(r.headers.get("cache-control"), "no-store");
     return r;
@@ -304,6 +306,11 @@ test("機構 SDK 經實際路由完成一次登入，回呼狀態與保管的伺
   await assert.rejects(finishLogin(a, redirect.replace(attempt.state, opaque()), take));
   const response = await finishLogin(a, redirect, take);
   assert.equal(response.issuer, issuer);
+  assert.equal(await currentLogin(a, response.sub, response.access), true);
+  assert.equal(await currentLogin(a, opaque(), response.access), false);
+  assert.equal(await currentL2(a, response.sub, response.access), false);
+  await update(s => revoke(s, account, a.clientId));
+  assert.equal(await currentLogin(a, response.sub, response.access), false);
   await assert.rejects(finishLogin(a, redirect, take));
   const blocked = await POST(new Request(issuer + "/api/federation/consent", { method: "POST", headers: { origin: "https://untrusted.example" } }),
     { params: Promise.resolve({ op: "consent" }) });
@@ -314,11 +321,16 @@ test("連續兩次獨立換鑰，原 Passkey、權限、資格及各機構代號
   const scope = "openid l2 pairwise_id";
   const one = await login(a, scope);
   const two = await login(b, scope);
-  const originalBorg = await pairwiseId(index, BORG_SCOPE);
+  const originalBorg = await update(async (s) => {
+    const d = directory(s);
+    const alias = await aliasFor(d, index, BORG_SCOPE);
+    saveDirectory(s, d);
+    return alias;
+  });
   const origins = ["https://a.example", "https://b.example:8443"];
   let source = { vault: vaultKey(), record: process.env.CAFECA_RECORD_SECRET!, session: process.env.SESSION_SECRET! };
   const doc = "TEST-DOCUMENT";
-  const options = { source, target: temporaryKeys(), documents: [doc], origins, legacy: pairwiseMac() };
+  const options = { source, target: temporaryKeys(), documents: [doc], origins };
   const original = await read();
   await assert.rejects(rotateIdentityData(original, { ...options, documents: [] }), /DOCUMENT_EVIDENCE_MISSING/);
   await assert.rejects(rotateIdentityData(original, { ...options, documents: ["other"] }), /DOCUMENT_MISMATCH/);
@@ -343,8 +355,7 @@ test("連續兩次獨立換鑰，原 Passkey、權限、資格及各機構代號
     const current = await read();
     const target = temporaryKeys();
     const oldJwk = (await jwks()).keys[0].kid;
-    const { projection, fullTransfer } = await rotateIdentityData(current, { ...options, source, target, legacy: pairwiseMac() });
-    assert.equal(fullTransfer, false);
+    const { projection } = await rotateIdentityData(current, { ...options, source, target });
     const packet = rotationPacket(current, projection, target);
     assert.ok(!packet.includes(one.sub) && !packet.includes(doc));
     assert.throws(() => verifyRotationPacket({ ...current, staff: {} }, packet, target), /ROTATION_SNAPSHOT_CHANGED/);
@@ -363,10 +374,9 @@ test("連續兩次獨立換鑰，原 Passkey、權限、資格及各機構代號
     assert.ok(!canOpenLink(current.dropHere![account].secret, target.record));
     assert.throws(() => unlock(next, source.vault, source.record), /vault_unavailable/);
     const staged = unlock(next, target.vault, target.record);
-    assert.equal(staged.legacyTag, undefined);
+    assert.equal(staged.mode, "private");
     assert.equal(await aliasFor(staged, next.kyc[account].idHash!, BORG_SCOPE), originalBorg);
     await update((s) => Object.assign(s, next));
-    delete process.env.KYC_PAIRWISE_KEY;
     Object.assign(process.env, { CAFECA_RECORD_SECRET: target.record, CAFECA_IDENTITY_VAULT_KEY: target.vault.toString("hex"),
       SESSION_SECRET: target.session, LOGIN_SIGNING_KEY: hex(), DISCLOSURE_SIGNING_KEY: hex() });
     assert.notEqual(oldJwk, (await jwks()).keys[0].kid);
@@ -381,13 +391,14 @@ test("連續兩次獨立換鑰，原 Passkey、權限、資格及各機構代號
     }
     source = target;
   }
-  const third = await enroll("https://unverified.example");
-  await assert.rejects(login(third, scope), /history_unverified/);
+  const third = await enroll("https://third.example");
+  const claim = await login(third, scope);
+  assert.notEqual(claim.sub, one.sub);
+  assert.notEqual(claim.pairwise_id, one.pairwise_id);
   const report = localRotationReport(await read());
-  assert.equal(report.unknownOrigins, null);
-  assert.ok(report.blockers.includes("EXTERNAL_ACCESS_PENDING"));
-  assert.equal(report.ready, false);
-  assert.throws(requireFinalTransfer, /GOVERNANCE_IMMUTABLE/);
+  assert.equal(report.origins, 3);
+  assert.equal(report.externalLinks, 1);
+  assert.deepEqual(report.blockers, []);
 });
 
 test("網域重驗換鑰只能使用一次，舊客戶端和待處理請求均失效，原 sub 沿用", async () => {
@@ -432,7 +443,7 @@ test("撤回同時使已核准未兌換以及正查鏈中的授權碼失效，�
   const stale = await tokenRequest(a);
   const concurrent = await tokenRequest(a, "openid l2");
   await assert.rejects(redeem(credentials(a), concurrent.p, async (s, who) => {
-    await revoke(account, a.clientId);
+    await update((s) => revoke(s, account, a.clientId));
     return eligible(s, who);
   }), /invalid_grant/);
   await assert.rejects(redeem(credentials(a), stale.p), /invalid_grant/);
@@ -466,143 +477,43 @@ test("預先公布的下一把登入公鑰無簽發權，換鑰後舊簽章不�
 });
 
 
-test("舊客戶接續須有同一來源和本人簽發紀錄、原 Passkey 及隨機案件號，禁止以名字或已知代號替換", async (t) => {
-  const first = await login(a, "openid l2 pairwise_id");
-  const signature = ("0x" + randomBytes(65).toString("hex")) as Hex;
-  const unrelated = ("0x" + randomBytes(65).toString("hex")) as Hex;
-  const ref = newContinuityCase();
-  await update((s) => {
-    const d = directory(s);
-    assert.throws(() => captureCredential(d, "https://a.example", account, signature));
-    d.mode = "capture";
-    captureCredential(d, "https://a.example", account, signature);
-    captureCredential(d, "https://a.example", addr(900), unrelated);
-    d.mode = "private";
-    saveDirectory(s, d);
-  });
-  t.mock.method(globalThis, "fetch", async (url: string, options: RequestInit) => {
-    const req = new Request(url, options);
-    const op = new URL(url).pathname.split("/").at(-1)!;
-    const raw = (await req.clone().text()) + url;
-    for (const secret of [account, signature, first.pairwise_id!, unrelated]) assert(!raw.includes(secret));
-    const result = await (req.method === "POST" ? POST : GET)(req, { params: Promise.resolve({ op }) });
-    if (op === "token" && result.ok) {
-      const claims = decodeJwt((await result.clone().json()).id_token);
-      assert.equal(claims.action, "link");
-      assert.equal(claims.l2, undefined);
-      assert.equal(claims.pairwise_id, undefined);
-      assert(!JSON.stringify(claims).includes(account));
-    }
-    return result;
-  });
-  const link = async (c: Institution, ticket: string, sig: string) => {
-    const { attempt, url } = await beginContinuity(c, ticket, sig);
-    assert(!url.includes(ticket));
-    const ref = new URL(url).searchParams.get("request_uri")!.slice(uriPrefix.length);
-    const { scope, challenge } = await preview(ref, c.clientId);
-    assert.equal(scope, "openid continuity");
-    const { redirect } = await consent({ ref, scope, clientId: c.clientId, approve: true, assertion: assertion(challenge) });
-    const take = async () => attempt;
-    const r = await finishLogin(c, redirect, take);
-    await assert.rejects(finishLogin(c, redirect, take));
-    return r;
-  };
-  assert.throws(() => beginContinuity(a, ref, account));
-  assert.throws(() => beginContinuity(a, ref, first.pairwise_id!));
-  await assert.rejects(link(a, ref, unrelated));
-  await assert.rejects(link(b, ref, signature));
-  await assert.rejects(link(a, ref, "0x" + randomBytes(65).toString("hex")));
-  const result = await link(a, ref, signature);
-  assert.equal(result.caseRef, ref);
-  assert.equal(result.sub, first.sub);
-  await assert.rejects(link(a, newContinuityCase(), signature));
-  assert.equal((await link(a, ref, signature)).sub, first.sub);
-  assert.equal(directory(await read()).customerLinks?.length, 1);
+test("首次同意後立即撤回可攔截未兌換授權碼，授權清單不列出已撤回項目", async () => {
+  const { p } = await tokenRequest(a);
+  assert.equal((await permissions(account)).length, 1);
+  await update((s) => revoke(s, account, a.clientId));
+  assert.deepEqual(await permissions(account), []);
+  await assert.rejects(redeem(credentials(a), p, eligible), /invalid_grant/);
 });
 
+test("掛失撤權同步擋下登入、原收據、尚未兌換及查鏈途中的授權", async () => {
+  const first = await login(a, "openid l2 receipt");
+  const waiting = await tokenRequest(a);
+  const racing = await tokenRequest(b, "openid l2");
+  await assert.rejects(redeem(credentials(b), racing.p, async (s, who) => {
+    await update((draft) => invalidateKey(draft, account, keyId));
+    return eligible(s, who);
+  }), /invalid_grant/);
+  assert.deepEqual(await status(credentials(a), first.sub, first.access, eligible), { active: false });
+  await assert.rejects(redeem(credentials(a), waiting.p, eligible), /invalid_grant/);
+  await assert.rejects(createDisclosure(rp, { receipt: first.receipt, fields: ["legal_name"] }), /access_denied/);
+  assert.deepEqual(await permissions(account), []);
+  await update((s) => { s.lostCredentials = { [account]: { [keyId]: Date.now() } }; });
+  await assert.rejects(login(a), /access_denied/);
+});
 
-test("過渡期結束時補收未出示身分，保留已建代號，截止後不推導新舊站關係", async () => {
+test("不自動切換到公開登入，舊捕捉模式與遺失密鑰均停止", async () => {
+  assert.equal(await allowLegacy(), false);
   const s = await read();
-  const d = directory(s);
-  const key = process.env.KYC_PAIRWISE_KEY!;
-  d.mode = "capture";
-  const due = d.legacyUntil;
-  const added = kycIdHash("NEVER-PRESENTED");
-  s.kyc[addr(103)] = { ts: 1, level: 2, idHash: added };
-  saveDirectory(s, d);
   try {
-    process.env.CAFECA_FEDERATION = "capture";
-    process.env.KYC_PAIRWISE_KEY = hex();
-    await assert.rejects(finishCapture(s), /legacy_key_changed/);
-    process.env.KYC_PAIRWISE_KEY = key;
-    await finishCapture(s);
-    process.env.CAFECA_FEDERATION = "private";
-    const next = directory(s);
-    assert.equal(next.legacyUntil, due);
-    assert.equal(next.people.find((p) => p.index === added)?.historical, true);
-    const saved = await aliasFor(next, added, "https://a.example");
-    next.legacyUntil = Date.now() - 1;
-    assert.equal(await aliasFor(next, added, "https://a.example"), saved);
-    await assert.rejects(aliasFor(next, added, "https://b.example:8443"), /history_unverified/);
-    next.mode = "capture";
-    assert.throws(() => captureCredential(next, "https://a.example", account, ("0x" + "a".repeat(130)) as Hex));
+    for (const mode of ["", "capture", "demo"]) {
+      process.env.CAFECA_FEDERATION = mode;
+      assert.equal(await allowLegacy(), false);
+      await assert.rejects(checkFederation(s), /vault_scope_changed/);
+    }
+    delete process.env.CAFECA_FEDERATION;
+    assert.equal(await allowLegacy(), false);
   } finally {
     process.env.CAFECA_FEDERATION = "private";
-    process.env.KYC_PAIRWISE_KEY = key;
-  }
-});
-
-test("已知歷史的網域不能以新機構繞過核對，私密模式拒絕舊同鑰演練", async () => {
-  await update((s) => {
-    const d = directory(s);
-    d.clients = [];
-    s.relyingParties = {};
-    saveDirectory(s, d);
-  });
-  const challenge = domainChallenge("admin", { name: "接手機構", redirect: "https://a.example/callback",
-    history: "new", login: "A", evidence: "case-1234" });
-  await assert.rejects(confirmClient("admin", challenge.proof, async () => [[challenge.value]]), /history_conflict/);
-  assert.throws(() => rehearsalMaterial(process.env), /ROTATION_REQUIRED/);
-});
-
-test("新調閱機構須在私密模式開始後登記，獨立審查後可跨兩輪換鑰保留隨機代號", async () => {
-  const origin = "https://new.example";
-  const id = "rpabab12344321";
-  const old = ["https://a.example", "https://b.example:8443"];
-  const scope = "openid l2 pairwise_id receipt";
-  let source = { vault: vaultKey(), record: process.env.CAFECA_RECORD_SECRET!, session: process.env.SESSION_SECRET! };
-  const options = { documents: ["TEST-DOCUMENT"], origins: old };
-  await update((s) => {
-    const d = directory(s);
-    d.privateSince = Date.now() - 1000;
-    saveDirectory(s, d);
-    s.relyingParties![id] = { ...rp, id, domains: [origin], createdAt: d.privateSince };
-  });
-  await assert.rejects(enroll(origin, "A", id, "new"), /history_conflict/);
-  await update((s) => { s.relyingParties![id].createdAt = Date.now(); });
-  await assert.rejects(rotateIdentityData(await read(), { ...options, source, target: temporaryKeys(), legacy: pairwiseMac() }),
-    /ORIGIN_INCOMPLETE/);
-  const client = await enroll(origin, "A", id, "new");
-  const first = await login(client, scope);
-  assert.ok(first.receipt);
-  assert.notEqual(first.pairwise_id, await pairwiseId(index, origin));
-  for (let i = 0; i < 2; i++) {
-    const s = await read();
-    const target = temporaryKeys();
-    const input = { ...options, source, target, legacy: pairwiseMac() };
-    await assert.rejects(rotateIdentityData(s, { ...input, origins: [...old, origin] }), /ORIGIN_CONFLICT/);
-    const { projection } = await rotateIdentityData(s, input);
-    const next = verifyRotationPacket(s, rotationPacket(s, projection, target), target);
-    await update((draft) => Object.assign(draft, next));
-    delete process.env.KYC_PAIRWISE_KEY;
-    Object.assign(process.env, { CAFECA_RECORD_SECRET: target.record, CAFECA_IDENTITY_VAULT_KEY: target.vault.toString("hex"),
-      SESSION_SECRET: target.session, LOGIN_SIGNING_KEY: hex(), DISCLOSURE_SIGNING_KEY: hex() });
-    assert.deepEqual(directory(next).legacyOrigins, old);
-    const claim = await login(client, scope);
-    assert.equal(claim.sub, first.sub);
-    assert.equal(claim.pairwise_id, first.pairwise_id);
-    assert.notEqual(claim.receipt, first.receipt);
-    source = target;
   }
 });
 
@@ -618,11 +529,11 @@ test("背景工作啟動前先查核用途分離、原站、工作階段和封�
     process.env.LOGIN_SIGNING_KEY = process.env.SESSION_SECRET;
     await assert.rejects(checkFederation(s), /key_reused/);
     process.env.LOGIN_SIGNING_KEY = old;
-    const d = directory(s);
-    delete d.legacyTag;
-    delete d.legacyUntil;
-    saveDirectory(s, d);
-    await assert.rejects(checkFederation(s), /legacy_key_retired/);
+    for (const key of ["KYC_PAIRWISE_KEY", "NEXT_KYC_PAIRWISE_KEY", "PKCS11_PAIRWISE_LABEL", "PKCS11_NEXT_PAIRWISE_LABEL"]) {
+      process.env[key] = hex();
+      try { await assert.rejects(checkFederation(s), /legacy_key_retired/); }
+      finally { delete process.env[key]; }
+    }
     delete s.federation;
     await assert.rejects(checkFederation(s), /vault_unavailable/);
   } finally {

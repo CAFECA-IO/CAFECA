@@ -61,7 +61,7 @@ export function startSession(s: Store, address: Address, keyId: Hex, loginProof:
   return sessions[sid] = { sid, address, keyId: kid, createdAt: now, expiresAt: now + sessionSeconds * 1000 };
 }
 
-export function recordSecurityEvent(s: Store, actor: Actor, kind: Purpose, ref: string) {
+export function recordSecurityEvent(s: Store, actor: Pick<Actor, "address" | "keyId">, kind: Purpose, ref: string) {
   const key = actor.address.toLowerCase();
   const events = (s.securityEvents ??= {})[key] ??= [];
   events.unshift({ at: Date.now(), kind, ref, keyId: actor.keyId });

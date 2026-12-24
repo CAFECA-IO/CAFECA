@@ -118,7 +118,7 @@ ABI 與部署用 bytecode 已經更新：`app/scripts/artifacts/KeyringValidator
    - 找不到身分合約時，會列出每個來源的原因。最常見的原因是用了別的環境的部署金鑰。
    - 完成後寫入 `erc7739Hasher`、`keyring2`、`recovery2`、`factory3`，並印出新的 `CAFECA_DEPLOYMENT=…`。
    - 已部署過時，再執行只會更新部署檔、印出設定。確定要重新部署才加 `--force`；不要在已有使用者後重新部署，否則已經用舊 keyring2 的身分會失去對照。
-   - `--factory`、`--identity`、`--entity`、`--anchor` 也改用同樣的方式讀取並更新部署檔。
+   - `--factory`、`--entity`、`--anchor` 也改用同樣的方式讀取並更新部署檔。
 
 3. 在該環境的 [合約地址後台](caloud.md#管理後台設定合約地址) 匯入部署檔，核對新增的四個地址並套用，確認新版已生效。
    本機開發只要重新啟動 `npm run dev`。
@@ -189,7 +189,7 @@ CAFECA_ENV=production npm run deploy -- --erc7739
 
 ### 4b.3 部署後確認（約 15 分鐘）
 
-1. **合約**：`/.well-known/cafeca-configuration` 的合約位址不變（新合約不需要公布）。在區塊鏈瀏覽器確認 4 個合約已驗證或已部署：
+1. 在 `/admin/contracts` 核對部署檔與兩代模組的實名合約連結。機構登入的探索文件不提供合約地址。另在區塊鏈瀏覽器確認下列四份合約。
    - `erc7739Hasher`
    - `keyring2`
    - `recovery2`

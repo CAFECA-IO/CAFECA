@@ -14,7 +14,7 @@ import { queryEvents } from "./indexer";
 import { pairwiseId } from "./kyc-credential";
 import { disclosureSigner } from "./keys";
 import { receiptHolder, resolveReceipt } from "./federation/grants";
-import { allowLegacy, directory, ensure } from "./federation/vault";
+import { allowLegacy, ensure } from "./federation/vault";
 import { addBusinessDays, policy } from "./policy";
 import { caseDir } from "./kyc-pipeline";
 import { HttpError } from "./session";
@@ -202,7 +202,7 @@ export async function createDisclosure(
     ensure(!("account" in b || "pairwiseId" in b || "signIn" in b) && b.receipt && rp.active && rp.dpa, "receipt_required", 403);
     ensure(Array.isArray(b.fields) && b.fields.every((field) => privateFields.has(field)), "unsupported_field");
   }
-  const holder = legacy ? null : receiptHolder(directory(await read()), rp.id, b.receipt!);
+  const holder = legacy ? null : receiptHolder(await read(), rp.id, b.receipt!);
   if (holder) ensure(rp.domains.includes(holder.origin), "access_denied", 403);
   const subject = holder?.account ?? b.account;
   if (!subject || !/^0x[0-9a-fA-F]{40}$/.test(subject)) throw new HttpError(400, "account 格式錯誤");
@@ -274,7 +274,7 @@ function requireReceipt(s: Store, rp: RelyingParty, d: Disclosure) {
   const current = s.relyingParties?.[rp.id];
   ensure(current?.dpa && current.active && current.keyHash === rp.keyHash && d.relationship.type === "receipt" &&
     d.relationship.receiptHash, "receipt_required", 403);
-  const ref = resolveReceipt(directory(s), rp.id, d.relationship.receiptHash);
+  const ref = resolveReceipt(s, rp.id, d.relationship.receiptHash);
   ensure(current.domains.includes(ref.origin) && ref.account === d.account.toLowerCase(), "access_denied", 403);
 }
 
@@ -413,7 +413,7 @@ async function signingKey() {
   return { k, jwk, kid: "cafeca-disclosure-" + sha(`${jwk.x}.${jwk.y}`).slice(0, 16) };
 }
 
-/** Info: (20260929 - Luphia) 公開驗章金鑰（/.well-known/cafeca-configuration 的 disclosure.jwks） */
+/** Info: (20261224 - Luphia) 調閱驗章金鑰（/api/federation/disclosure-keys） */
 export async function disclosureJwks() {
   const s = await signingKey();
   if (!s) return null;

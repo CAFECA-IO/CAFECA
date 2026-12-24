@@ -2,7 +2,7 @@ import "server-only";
 import { createHash } from "crypto";
 import { promises as fs } from "fs";
 import path from "path";
-import { dataRoot, requireWritable } from "./migration/control";
+import { dataRoot, requireWritable } from "./data-root";
 
 /**
  * Info: (20260929 - Luphia)

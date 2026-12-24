@@ -1,11 +1,11 @@
 /**
- * Info: (20261220 - Luphia)
+ * Info: (20261224 - Luphia)
  * 鏈重置復原（docs/chain-reset.md）。在保存資料（data/）的那台主機、App 目錄下執行；
  * 也可以改用後台 /admin/chain（Caloud 上的 App 請用後台）。
  *
  *   npm run chain:recover -- plan                 預覽：創世區塊檢查、存證序列的接續、實名證明的重新簽發（不送交易）
  *   npm run chain:recover -- checkpoint           新的 CafecaAnchor 接續本機歷史
- *   npm run chain:recover -- redeploy [--limit N] 重新部署已登記身分的錢包合約（第三方登入以錢包合約驗證）
+ *   npm run chain:recover -- redeploy [--limit N] 重新部署已登記身分的錢包合約（鏈上功能與 L2 查核需要有效裝置）
  *   npm run chain:recover -- reattest [--limit N] 依資料庫的核准結果重新簽發實名證明（可重跑，已簽發的略過）
  *
  * 部署位址優先讀後台版本，再讀 CAFECA_DEPLOYMENT 或 deployments/<network>.<env>.json。

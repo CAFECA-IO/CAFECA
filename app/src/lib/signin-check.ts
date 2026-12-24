@@ -3,8 +3,8 @@ import { api, publicClient } from "./client";
 import { ERC1271_ABI, MAGIC_1271 } from "./signin";
 
 /**
- * Info: (20261214 - Luphia)
- * 第三方登入的可驗證性（ERC-1271）：網站會以公開 RPC 呼叫錢包合約的 isValidSignature。
+ * Info: (20261224 - Luphia)
+ * 本機示範登入的可驗證性（ERC-1271）：網站會以公開 RPC 呼叫錢包合約的 isValidSignature。
  * 錢包合約還沒部署、或簽章的裝置金鑰不在鏈上錢包裡時，網站一定驗不過，
  * 所以錢包在送出前先部署、送出前再自己驗一次，驗不過就不送出並說明原因。
  */

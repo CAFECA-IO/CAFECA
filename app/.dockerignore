@@ -16,3 +16,12 @@ public/mediapipe
 *.log
 .DS_Store
 tsconfig.tsbuildinfo
+**/store.json
+**/store.json.tmp
+**/store.json.bak*
+**/document.env
+**/store.initialized.json
+**/store.rotated.json
+**/identity.rotated
+**/keys-source.sealed
+**/keys-target.sealed

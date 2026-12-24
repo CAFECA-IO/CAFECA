@@ -1,5 +1,6 @@
 # CAFECA 服務重新設計：系統架構
 
+> 此為早期架構草案。現行機構登入、實名合約與 BORG 主人識別以[身分服務](identity-services.md)及[實作驗收](identity-implementation.md)為準。
 | 項目 | 內容 |
 |---|---|
 | 版本 | v2.0 草案（2026-11-10；2026-12-07 改用 BorgChain、身分與區塊鏈脫鉤、部署於 Caloud） |
@@ -409,7 +410,7 @@ v0.x 的鏈上元件在 v2 的定位：
 會員可以成為 Borg drone 的主人，並在 CAFECA 與自己的 drone 對話、撥 nanite 給它。這是身分相關功能中唯一讀寫鏈上帳戶的例外，範圍如下：
 
 - **主人合約**：只替申請成為 drone 主人的會員，在 BorgChain 部署一個主人合約（ERC-1271，參考 Borg 的 `BorgOwnerAccount`），由會員的 Passkey 控制。地址以 CREATE2 推導，salt 不使用 identityId 本身，所以鏈上無法把 drone 的主人連回 CAFECA 身分；帳戶與主人合約的對照只存在 CAFECA 資料庫。
-- **主人身分憑證**：CAFECA 擔任 Borg 認可的發行者，只簽發給完成實名（L2）的會員。nullifier 以與 pairwise_id 相同的金鑰分離作法，由實名資料推導（同一證件永遠相同、推不回證號）。
+- CAFECA 為完成實名的會員核發 BORG 主人資格。私密模式在加密目錄中保存專用隨機代號，與機構的 `pairwise_id` 分開。換鑰保留對應關係。
 - **對話**：訊息存在 CAFECA。**CAFECA 不連到 drone**：drone 定期以自己的 `drone.key` 簽章到 `POST /api/borg/drone` 取主人的訊息、回覆或送出警戒（規格見 `docs/borg-drone-inbox.md`），CAFECA 確認它在鏈上的主人仍是該會員的主人合約。drone 不需要對外開放網址。
 - **nanite 只在封閉範圍流動**：主人的 nanite 來自 Borg 平台或測試網的撥款，轉入主人合約；主人合約只能撥給「主人合約自己是鏈上主人」的 drone（`fund`），以及以控制者身分把自己 drone 的 nanite 收回主人合約。**不允許提領到外部地址**；合約本身限制呼叫對象（Borg 協定）與函式，CAFECA 的程式或伺服器出錯也無法轉給任意地址。CAFECA 不販售、不兌換 nanite。
 - **代送**：主人合約的部署與 Passkey 簽署的操作由獨立的代送錢包送出，與上鏈錢包（只付存證手續費）分開，每位會員設代送上限。

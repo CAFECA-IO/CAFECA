@@ -1,5 +1,5 @@
 import "server-only";
-import { frozen } from "../migration/control";
+import { frozen } from "../data-root";
 import { read, update } from "../store";
 import { borgConfig } from "./config";
 import { chainOwnerOf, unlinkDrone } from "./drones";

@@ -20,7 +20,7 @@ export type Deployment = {
   auditAnchor?: Address;
   /** Info: (20261207 - Luphia) 通用存證合約（資產 epoch、資料證明、稽核紀錄；見 server/anchor） */
   cafecaAnchor?: Address;
-  /** Info: (20261207 - Luphia) Boltchain 時期身分的工廠與帳戶實作，在本鏈以相同地址重建（npm run legacy:replay；docs/identity-continuity-plan.md） */
+  /** Info: (20261224 - Luphia) 舊部署已登記的唯讀地址參照。新站不自動重建歷史工廠。 */
   legacyFactory?: Address;
   legacyAccountImpl?: Address;
   multisig?: Address;

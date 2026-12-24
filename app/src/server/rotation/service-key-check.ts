@@ -1,14 +1,15 @@
 import "server-only";
-import { createHash, createHmac, randomBytes } from "node:crypto";
+import { createHash, createHmac, createPrivateKey, createPublicKey, randomBytes, sign, verify } from "node:crypto";
 import { p256 } from "@noble/curves/p256";
 import { recoverAddress, toHex, type Hex } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
 import { open, seal } from "../federation/vault";
 import { pkcs11DigestSignerByLabel, pkcs11Extractable, pkcs11MacByLabel, pkcs11P256 } from "../keys-pkcs11";
-import { check } from "./model";
+import { check } from "./check";
 
 // Info: (20261222 - Luphia) 只核對離線維護程序持有的服務金鑰，不讀取使用者、代理或 BORG 封存的私鑰。
 const purposes = {
+  CAFECA_DOCUMENT_STORAGE_KEY: "storage", CAFECA_DOCUMENT_SIGNING_KEY: "ed25519",
   SESSION_SECRET: "secret", CAFECA_RECORD_SECRET: "secret", CAFECA_IDENTITY_VAULT_KEY: "vault",
   CRON_SECRET: "secret", GUARDIAN_SEED: "seed", KYC_SIGNER_KEY: "account", LOGIN_SIGNING_KEY: "p256",
   DISCLOSURE_SIGNING_KEY: "p256", DEPLOYER_PRIVATE_KEY: "account", ANCHOR_PRIVATE_KEY: "account",
@@ -44,7 +45,18 @@ async function prove(role: Role, key: Buffer, challenge: Buffer): Promise<Proof>
     if (labelName && process.env.KEY_BACKEND === "pkcs11") check(false, "HSM_REQUIRED");
   }
   const tags = raw ? [tag(key, "local/" + normalize(raw))] : [];
-  if (kind === "account") {
+  if (kind === "storage") {
+    const bytes = Buffer.from(raw!, "base64url");
+    check(bytes.length === 32 && !bytes.equals(Buffer.alloc(32)) && bytes.toString("base64url") === raw, "KEY_MISSING");
+    tags.push(tag(key, "local/" + bytes.toString("hex")));
+  } else if (kind === "ed25519") {
+    const bytes = Buffer.from(raw!, "base64url");
+    const secret = createPrivateKey({ key: bytes, format: "der", type: "pkcs8" });
+    const pub = createPublicKey(secret);
+    check(bytes.toString("base64url") === raw && secret.asymmetricKeyType === "ed25519" &&
+      verify(null, challenge, pub, sign(null, challenge, secret)), "KEY_MISMATCH");
+    tags.push(tag(key, "ed25519/" + pub.export({ type: "spki", format: "der" }).toString("hex")));
+  } else if (kind === "account") {
     check(label || /^0x[a-f0-9]{64}$/i.test(raw!), "KEY_MISSING");
     const hash = toHex(challenge);
     const signer = label && pkcs11DigestSignerByLabel(label);
@@ -76,6 +88,7 @@ async function prove(role: Role, key: Buffer, challenge: Buffer): Promise<Proof>
 // Info: (20261222 - Luphia) 比對金鑰由此次作業獨立產生。每筆只對固定用途的隨機挑戰作本機自我測試，輸出僅有一次性加密比對標記。
 export async function serviceCheckPacket(side: Side, key: Buffer) {
   check(key.length === 32 && !key.equals(Buffer.alloc(32)) &&
+    key.toString("base64url") !== process.env.CAFECA_DOCUMENT_STORAGE_KEY &&
     roles.every((role) => !process.env[role] || normalize(process.env[role]!) !== key.toString("hex")), "KEY_REUSED");
   const checks = {} as Record<Role, Proof>;
   const nonce = randomBytes(32);

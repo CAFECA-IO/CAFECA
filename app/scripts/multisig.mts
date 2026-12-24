@@ -1,25 +1,30 @@
 /**
- * Info: (20261004 - Luphia)
- * 治理權移交多簽（規格 §16.6 P3-A2）
- *
- *   npm run multisig -- deploy --owners 0xA,0xB,0xC --threshold 2
- *       部署 CafecaMultisig（成員是各自保管的 EOA，例如硬體錢包），寫入部署檔的 multisig
- *   npm run multisig -- handover [--limits]
- *       部署者把 IdentityRegistry 治理權（兩段式）與 AuditAnchor 管理權交給多簽，並產生「多簽接受治理權」的提案檔
- *       --limits 另把 KeyringValidator／MemberValidator 的額度管理權交給多簽（之後 /admin/limits 無法直接調整，見 README）
- *   npm run multisig -- propose --to <合約> --data <calldata> [--value <wei>] [--note 說明] [--out 檔案]
- *   MULTISIG_SIGNER_KEY=0x… npm run multisig -- sign <提案檔>      成員在自己的裝置簽署（personal_sign）
- *   npm run multisig -- execute <提案檔>                            簽章數達門檻後由營運錢包代送
- *   npm run multisig -- status
- *
- * 提案檔是一般 JSON，可以用任何管道傳給各成員；檔案裡只有公開資料與簽章，沒有私鑰。
+ * Info: (20261224 - Luphia) 治理提案只包括公開資料與簽章。核對指定鏈的創世區塊、合約、成員與交易序號後簽署。
+ * 實名治理只經 RotatingAttestationRegistry 提名及受領。存證與額度管理另以 operations 明確處理。
  */
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "fs";
-import path from "path";
-import { createPublicClient, createWalletClient, defineChain, encodeFunctionData, getAddress, http, isAddress, type Abi, type Address, type Hex } from "viem";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import path from "node:path";
+import {
+  createPublicClient, createWalletClient, defineChain, encodeAbiParameters, encodeFunctionData, getAddress,
+  getContractAddress, http, isAddress, isAddressEqual, isHex, keccak256, parseAbiParameters, stringToHex, zeroAddress,
+  type Abi, type Address, type Hex,
+} from "viem";
 import { privateKeyToAccount } from "viem/accounts";
-import { deploymentFile, ENV_FILE, NETWORK } from "./network.mjs";
+import { CAFECA_ENV, DEPLOYMENT_FILE as DEP_FILE, ENV_FILE, NETWORK } from "./network.mjs";
 
+const [cmd, ...rest] = process.argv.slice(2);
+if (!["deploy", "propose", "handover", "operations", "sign", "execute", "status"].includes(cmd))
+  throw new Error("用法 npm run multisig -- deploy | handover | operations | propose | sign <檔案> | execute <檔案> | status");
+const flag = (k: string) => {
+  const i = rest.indexOf(`--${k}`);
+  if (i < 0) return;
+  if (!rest[i + 1] || rest[i + 1].startsWith("--") || rest.lastIndexOf(rest[i]) !== i) throw new Error(`參數錯誤 --${k}`);
+  return rest[i + 1];
+};
+function address(input?: string): Address {
+  if (!input || !isAddress(input) || input === zeroAddress) throw new Error("缺少有效的非零地址");
+  return getAddress(input);
+}
 const env: Record<string, string> = {};
 if (existsSync(ENV_FILE))
   for (const l of readFileSync(ENV_FILE, "utf8").split("\n")) {
@@ -28,21 +33,45 @@ if (existsSync(ENV_FILE))
   }
 Object.assign(env, Object.fromEntries(Object.entries(process.env).filter(([, v]) => v !== undefined)) as Record<string, string>);
 
-const DEP_FILE = deploymentFile()!;
-const dep = JSON.parse(readFileSync(DEP_FILE, "utf8"));
+if (!existsSync(DEP_FILE) && cmd !== "deploy") throw new Error("缺少本環境的部署檔");
+const dep = existsSync(DEP_FILE) ? JSON.parse(readFileSync(DEP_FILE, "utf8")) : { chainId: NETWORK.chainId, deployed: false };
 const art = (n: string) => JSON.parse(readFileSync(path.join("scripts", "artifacts", `${n}.json`), "utf8")) as { abi: Abi; bytecode: Hex };
-const MS = art("CafecaMultisig").abi;
-const chain = defineChain({ id: dep.chainId, name: NETWORK.name, nativeCurrency: NETWORK.native, rpcUrls: { default: { http: [env.RPC_URL ?? NETWORK.rpc] } } });
-const pub = createPublicClient({ chain, transport: http(env.RPC_URL) });
-const operator = () => createWalletClient({ chain, account: privateKeyToAccount(env.DEPLOYER_PRIVATE_KEY as Hex), transport: http(env.RPC_URL) });
-
-const [cmd, ...rest] = process.argv.slice(2);
-const flag = (k: string) => {
-  const i = rest.indexOf(`--${k}`);
-  return i >= 0 ? rest[i + 1] : undefined;
+const MS = art("CafecaMultisig").abi, RA = art("RotatingAttestationRegistry").abi;
+const rpc = env.CAFECA_RPC_URL || env.RPC_URL || NETWORK.rpc;
+const chain = defineChain({ id: NETWORK.chainId, name: NETWORK.name, nativeCurrency: NETWORK.native, rpcUrls: { default: { http: [rpc] } } });
+const transport = http(rpc, { fetchOptions: { redirect: "error" } });
+const pub = createPublicClient({ chain, transport, cacheTime: 0 });
+const operator = () => createWalletClient({ chain, account: privateKeyToAccount(env.DEPLOYER_PRIVATE_KEY as Hex), transport });
+const local = NETWORK.chainId === 31337 && CAFECA_ENV === "development" && env.CAFECA_MODE !== "production" &&
+  /^http:\/\/(127\.0\.0\.1|localhost):\d+\/?$/.test(rpc);
+const genesis = (await pub.getBlock({ blockNumber: 0n })).hash;
+if (dep.chainId !== NETWORK.chainId || await pub.getChainId() !== dep.chainId || !genesis ||
+    (existsSync(DEP_FILE) && genesis !== dep.genesisHash)) throw new Error("部署檔、網路或創世區塊不符");
+dep.genesisHash = genesis;
+const same = isAddressEqual;
+const read = (address: Address, abi: Abi, functionName: string, args: unknown[] = []) =>
+  pub.readContract({ address, abi, functionName, args });
+const controller = async () => {
+  const a = address(dep.attestation), r = address(dep.identityRegistry);
+  if (!same(getContractAddress({ from: a, nonce: 1n }), r) ||
+      !same(await read(a, RA, "identityRegistry") as Address, r) ||
+      !same(await read(r, art("IdentityRegistry").abi, "governance") as Address, a))
+    throw new Error("請核對治理與資格合約的雙向連結");
+  return address(await read(a, RA, "governance") as Address);
 };
 
-type Proposal = { chainId: number; multisig: Address; to: Address; value: string; data: Hex; nonce: string; txHash: Hex; note: string; createdAt: string; sigs: { signer: Address; sig: Hex }[] };
+async function council(multisig: Address) {
+  const [owners, threshold, nonce] = await Promise.all(["owners", "threshold", "nonce"].map(f =>
+    read(multisig, MS, f))) as [Address[], bigint, bigint];
+  if (threshold < 2n || threshold > BigInt(owners.length) || new Set(owners.map(address)).size !== owners.length)
+    throw new Error("成員或治理門檻錯誤");
+  return { owners, threshold, nonce };
+}
+const specified = () => address(flag("multisig") ?? dep.multisig);
+type Proposal = {
+  chainId: number; genesis: Hex; multisig: Address; to: Address; value: string; data: Hex; nonce: string; txHash: Hex;
+  note: string; createdAt: string; sigs: { signer: Address; sig: Hex }[];
+};
 
 async function send(address: Address, abi: Abi, functionName: string, args: unknown[]) {
   const w = operator();
@@ -53,107 +82,141 @@ async function send(address: Address, abi: Abi, functionName: string, args: unkn
   return rc;
 }
 
-async function propose(to: Address, data: Hex, value = 0n, note = "", out?: string, nonceOffset = 0n): Promise<string> {
-  if (!dep.multisig) throw new Error("尚未部署多簽（npm run multisig -- deploy）");
-  const nonce = ((await pub.readContract({ address: dep.multisig, abi: MS, functionName: "nonce" })) as bigint) + nonceOffset;
-  const txHash = (await pub.readContract({ address: dep.multisig, abi: MS, functionName: "txHash", args: [to, value, data, nonce] })) as Hex;
-  const p: Proposal = { chainId: dep.chainId, multisig: dep.multisig, to, value: value.toString(), data, nonce: nonce.toString(), txHash, note, createdAt: new Date().toISOString(), sigs: [] };
+// Info: (20261224 - Luphia) 提案檔中的說明只供辨識。獨立重算多簽交易並與鏈上結果比對，治理指令另向指定合約模擬。
+async function verify(p: Proposal, expected: Address, offset = 0n) {
+  if (p.chainId !== NETWORK.chainId || p.genesis !== genesis || !same(address(p.multisig), expected) ||
+      !isHex(p.data) || p.data.length % 2 || !/^\d+$/.test(p.value) || !Array.isArray(p.sigs)) throw new Error("提案與預期的網路、多簽或資料格式不符");
+  const { owners, threshold, nonce } = await council(expected);
+  const n = nonce + offset;
+  if (n.toString() !== p.nonce) throw new Error("多簽序號不符，請依序執行或重新提案");
+  const to = address(p.to), value = BigInt(p.value);
+  const domain = keccak256(stringToHex("CAFECA_MULTISIG_V1"));
+  const digest = keccak256(encodeAbiParameters(parseAbiParameters("bytes32, uint256, address, address, uint256, bytes32, uint256"),
+    [domain, BigInt(p.chainId), expected, to, value, keccak256(p.data), n]));
+  if (digest !== p.txHash || digest !== await read(expected, MS, "txHash", [to, value, p.data, n]))
+    throw new Error("待簽交易與提案雜湊不符");
+  if (dep.identityRegistry && same(to, dep.identityRegistry)) throw new Error("資格登錄的治理必須經過上層治理合約");
+  if (dep.attestation && same(to, dep.attestation)) {
+    const gov = await controller();
+    const [pending] = await read(to, RA, "pending") as [Address, number, Hex];
+    if (value !== 0n || (!same(expected, gov) && !same(expected, pending))) throw new Error("治理權與提案不符");
+    await pub.call({ account: expected, to, data: p.data });
+  }
+  return { threshold, owners };
+}
+
+async function propose(multisig: Address, to: Address, data: Hex, value = 0n, note = "", out?: string, offset = 0n) {
+  const nonce = (await council(multisig)).nonce + offset;
+  const txHash = await read(multisig, MS, "txHash", [to, value, data, nonce]) as Hex;
+  const p: Proposal = { chainId: dep.chainId, genesis, multisig, to, data, value: value.toString(), nonce: nonce.toString(),
+    txHash, note, createdAt: new Date().toISOString(), sigs: [] };
+  await verify(p, multisig, offset);
   const file = out ?? path.join("data", "multisig", `proposal-${nonce}-${Date.now()}.json`);
-  mkdirSync(path.dirname(file), { recursive: true });
-  writeFileSync(file, JSON.stringify(p, null, 2) + "\n");
-  console.log(`提案 #${nonce}：${note || to}\n  檔案 ${file}\n  待簽 ${txHash}`);
-  return file;
+  mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
+  writeFileSync(file, JSON.stringify(p, null, 2) + "\n", { flag: "wx", mode: 0o600, flush: true });
+  console.log(`提案 #${nonce}  ${note || to}\n  多簽 ${multisig}\n  檔案 ${file}\n  待簽 ${txHash}`);
 }
 
 if (cmd === "deploy") {
-  const owners = (flag("owners") ?? "").split(",").map((s) => s.trim()).filter(Boolean);
+  const owners = (flag("owners") ?? "").split(",").map(s => address(s.trim()));
   const threshold = BigInt(flag("threshold") ?? "0");
-  if (owners.length < 2 || !owners.every((o) => isAddress(o))) throw new Error("--owners 需要至少兩個位址（逗號分隔）");
-  if (threshold < 2n || threshold > BigInt(owners.length)) throw new Error("--threshold 必須介於 2 與成員數之間");
-  if (dep.multisig && !rest.includes("--force")) throw new Error(`已經部署過多簽（${dep.multisig}）；要重新部署請加 --force`);
-  const a = art("CafecaMultisig");
+  if (owners.length < 2 || new Set(owners).size !== owners.length || threshold < 2n || threshold > BigInt(owners.length))
+    throw new Error("需要至少兩位獨立成員及至少兩人門檻");
+  if (dep.multisig && !rest.includes("--candidate")) throw new Error("已有多簽，另建候選多簽請使用 --candidate");
   const w = operator();
-  const hash = await w.deployContract({ abi: a.abi, bytecode: a.bytecode, args: [owners.map((o) => getAddress(o)), threshold] } as never);
+  if (owners.includes(w.account.address)) throw new Error("代送者不得兼任多簽成員");
+  const a = art("CafecaMultisig");
+  const hash = await w.deployContract({ abi: a.abi, bytecode: a.bytecode, args: [owners, threshold] });
   const rc = await pub.waitForTransactionReceipt({ hash });
-  if (!rc.contractAddress) throw new Error("部署失敗");
-  dep.multisig = getAddress(rc.contractAddress);
-  writeFileSync(DEP_FILE, JSON.stringify(dep, null, 2) + "\n");
-  console.log(`✓ CafecaMultisig ${dep.multisig}（${threshold}-of-${owners.length}），已寫入 ${DEP_FILE}`);
+  if (!rc.contractAddress || rc.status !== "success") throw new Error("部署失敗");
+  const multisig = getAddress(rc.contractAddress);
+  await council(multisig);
+  if (!rest.includes("--candidate"))
+    writeFileSync(DEP_FILE, JSON.stringify({ ...dep, multisig }, null, 2) + "\n", { mode: 0o600, flush: true });
+  console.log(`CafecaMultisig ${multisig}（${threshold}-of-${owners.length}）`);
 } else if (cmd === "handover") {
-  if (!dep.multisig) throw new Error("尚未部署多簽");
-  const me = operator().account.address;
-  const RA = art("IdentityRegistry").abi;
-  const gov = (await pub.readContract({ address: dep.identityRegistry, abi: RA, functionName: "governance" })) as Address;
-  let offset = 0n;
-  if (gov.toLowerCase() === dep.multisig.toLowerCase()) console.log("IdentityRegistry 治理權已在多簽");
-  else {
-    if (gov.toLowerCase() !== me.toLowerCase()) throw new Error(`IdentityRegistry 治理權在 ${gov}，不是部署者`);
-    const pending = (await pub.readContract({ address: dep.identityRegistry, abi: RA, functionName: "pendingGovernance" })) as Address;
-    if (pending.toLowerCase() !== dep.multisig.toLowerCase()) await send(dep.identityRegistry, RA, "transferGovernance", [dep.multisig]);
-    await propose(dep.identityRegistry, encodeFunctionData({ abi: RA, functionName: "acceptGovernance" }), 0n, "多簽接受 IdentityRegistry 治理權", flag("out"), offset++);
+  const gov = await controller();
+  const receiver = address(flag("receiver") ?? dep.multisig);
+  const roles = ["kyc", "card", "guardian"].map(k => address(flag(k)));
+  const { owners } = await council(receiver);
+  if (new Set([receiver, gov, ...owners, ...roles]).size !== owners.length + 5) throw new Error("治理者與各項角色須獨立");
+  const commitment = keccak256(encodeAbiParameters(parseAbiParameters("address[3]"), [roles as [Address, Address, Address]]));
+  const pending = async () => read(dep.attestation, RA, "pending") as Promise<[Address, number, Hex]>;
+  let [candidate, deadline, hash] = await pending();
+  if (candidate === zeroAddress) {
+    const until = Number((await pub.getBlock()).timestamp) + 86400;
+    const args = [receiver, roles, until];
+    if (!local || !rest.includes("--local-nominate")) {
+      await propose(gov, dep.attestation, encodeFunctionData({ abi: RA, functionName: "nominate", args }), 0n,
+        "提名實名治理與三項新角色", flag("out"));
+      console.log("請由現任多簽完成提名，再以相同角色重跑 handover 產生受領提案");
+      process.exit(0);
+    }
+    if (!same(operator().account.address, gov)) throw new Error("本機部署者並非治理者");
+    await send(dep.attestation, RA, "nominate", args);
+    [candidate, deadline, hash] = await pending();
   }
-  if (dep.auditAnchor) {
-    const AA = art("AuditAnchor").abi;
-    const owner = (await pub.readContract({ address: dep.auditAnchor, abi: AA, functionName: "owner" })) as Address;
-    if (owner.toLowerCase() === me.toLowerCase()) await send(dep.auditAnchor, AA, "transferOwner", [dep.multisig]);
-    else console.log(`AuditAnchor 管理權在 ${owner}`);
-    console.log("  （營運錢包仍是 anchorer，每日上鏈照常；新增或移除 anchorer 需要多簽）");
+  if (!same(candidate, receiver) || hash !== commitment || BigInt(deadline) <= (await pub.getBlock()).timestamp)
+    throw new Error("提案與指定接收方、三項新角色或受領期限不符");
+  const id = await read(dep.attestation, RA, "proposalId");
+  await propose(receiver, dep.attestation, encodeFunctionData({ abi: RA, functionName: "accept", args: [id, roles] }),
+    0n, "受領實名治理與三項新角色", flag("out"));
+} else if (cmd === "operations") {
+  const target = specified();
+  if (!same(await controller(), target)) throw new Error("請先完成治理受領");
+  await council(target);
+  const me = operator().account.address;
+  let offset = 0n;
+  if (!rest.includes("--audit") && !rest.includes("--limits")) throw new Error("請明確指定 --audit 或 --limits");
+  if (rest.includes("--audit") && dep.auditAnchor) {
+    const a = art("AuditAnchor").abi;
+    const owner = await read(dep.auditAnchor, a, "owner") as Address;
+    if (same(owner, me)) await send(dep.auditAnchor, a, "transferOwner", [target]);
+    else if (!same(owner, target)) throw new Error("需另由目前的稽核管理者核准");
   }
   if (rest.includes("--limits")) {
-    for (const [name, addr] of [["KeyringValidator", dep.keyring], ["MemberValidator", dep.memberValidator]] as const) {
+    for (const [name, addr] of [["KeyringValidator", dep.keyring], ["KeyringValidator2", dep.keyring2],
+      ["MemberValidator", dep.memberValidator]] as const) {
       if (!addr) continue;
-      const A = art(name).abi;
-      const cur = (await pub.readContract({ address: addr, abi: A, functionName: "limitAdmin" }).catch(() => null)) as Address | null;
-      if (!cur) {
-        console.log(`${name} 沒有 limitAdmin（v1），略過`);
-        continue;
-      }
-      if (cur.toLowerCase() !== me.toLowerCase()) {
-        console.log(`${name} 額度管理權在 ${cur}`);
-        continue;
-      }
-      await send(addr, A, "transferLimitAdmin", [dep.multisig]);
-      await propose(addr, encodeFunctionData({ abi: A, functionName: "acceptLimitAdmin" }), 0n, `多簽接受 ${name} 額度管理權`, undefined, offset++);
+      const a = art(name).abi;
+      const current = await read(addr, a, "limitAdmin") as Address;
+      if (same(current, target)) continue;
+      if (!same(current, me)) throw new Error(`${name} 需由目前的額度管理者核准`);
+      await send(addr, a, "transferLimitAdmin", [target]);
+      await propose(target, addr, encodeFunctionData({ abi: a, functionName: "acceptLimitAdmin" }), 0n,
+        `受領 ${name} 額度管理`, undefined, offset++);
     }
   }
-  console.log("\n請把提案檔交給成員簽署（sign），達門檻後 execute。提案必須依 nonce 順序執行。");
 } else if (cmd === "propose") {
-  const to = flag("to"), data = flag("data") as Hex | undefined;
-  if (!to || !isAddress(to) || !data?.startsWith("0x")) throw new Error("需要 --to <位址> --data <0x…>");
-  await propose(getAddress(to), data, BigInt(flag("value") ?? "0"), flag("note") ?? "", flag("out"));
-} else if (cmd === "sign") {
-  const file = rest[0];
-  const p = JSON.parse(readFileSync(file, "utf8")) as Proposal;
-  const key = env.MULTISIG_SIGNER_KEY as Hex | undefined;
-  if (!key) throw new Error("請以 MULTISIG_SIGNER_KEY 提供你的成員私鑰（只在你的裝置上使用）");
-  const acct = privateKeyToAccount(key);
-  const again = (await pub.readContract({ address: p.multisig, abi: MS, functionName: "txHash", args: [p.to, BigInt(p.value), p.data, BigInt(p.nonce)] })) as Hex;
-  if (again !== p.txHash) throw new Error("提案內容與待簽雜湊不符，拒絕簽署");
-  if (!(await pub.readContract({ address: p.multisig, abi: MS, functionName: "isOwner", args: [acct.address] }))) throw new Error(`${acct.address} 不是多簽成員`);
-  console.log(`簽署提案 #${p.nonce}：${p.note}\n  to ${p.to}\n  data ${p.data.slice(0, 74)}${p.data.length > 74 ? "…" : ""}`);
-  const sig = await acct.signMessage({ message: { raw: p.txHash } });
-  p.sigs = [...p.sigs.filter((s) => s.signer.toLowerCase() !== acct.address.toLowerCase()), { signer: acct.address, sig }];
-  writeFileSync(file, JSON.stringify(p, null, 2) + "\n");
-  const t = await pub.readContract({ address: p.multisig, abi: MS, functionName: "threshold" });
-  console.log(`✓ ${acct.address} 已簽署（${p.sigs.length}／${t}）`);
-} else if (cmd === "execute") {
-  const file = rest[0];
-  const p = JSON.parse(readFileSync(file, "utf8")) as Proposal;
-  const nonce = (await pub.readContract({ address: p.multisig, abi: MS, functionName: "nonce" })) as bigint;
-  if (nonce.toString() !== p.nonce) throw new Error(`多簽目前 nonce 是 ${nonce}，這份提案是 #${p.nonce}（請依順序執行，或重新提案）`);
-  const sigs = [...p.sigs].sort((a, b) => (BigInt(a.signer) < BigInt(b.signer) ? -1 : 1)).map((s) => s.sig);
-  const rc = await send(p.multisig, MS, "execute", [p.to, BigInt(p.value), p.data, sigs]);
-  writeFileSync(file, JSON.stringify({ ...p, executedTx: rc.transactionHash }, null, 2) + "\n");
-} else if (cmd === "status") {
-  if (!dep.multisig) {
-    console.log("尚未部署多簽");
-    process.exit(0);
+  const data = flag("data");
+  if (!isHex(data)) throw new Error("請指定有效的 --data");
+  await propose(specified(), address(flag("to")), data, BigInt(flag("value") ?? "0"), flag("note"), flag("out"));
+} else if (cmd === "sign" || cmd === "execute") {
+  const file = rest[0], p = JSON.parse(readFileSync(file, "utf8")) as Proposal;
+  const { owners, threshold } = await verify(p, specified());
+  if (cmd === "sign") {
+    const key = process.env.MULTISIG_SIGNER_KEY as Hex | undefined;
+    if (!key) throw new Error("請在個人的簽署裝置提供 MULTISIG_SIGNER_KEY");
+    const acct = privateKeyToAccount(key);
+    if (!owners.includes(acct.address)) throw new Error("並非此多簽的成員");
+    console.log(JSON.stringify({ to: p.to, data: p.data, value: p.value, nonce: p.nonce, digest: p.txHash }));
+    const sig = await acct.signMessage({ message: { raw: p.txHash } });
+    p.sigs = [...p.sigs.filter(s => !same(s.signer, acct.address)), { signer: acct.address, sig }];
+    writeFileSync(file, JSON.stringify(p, null, 2) + "\n", { flush: true });
+    console.log(`已簽署 ${p.sigs.length}／${threshold}`);
+  } else {
+    if (BigInt(p.sigs.length) < threshold) throw new Error("簽章未達門檻");
+    const sigs = [...p.sigs].sort((a, b) => BigInt(a.signer) < BigInt(b.signer) ? -1 : 1).map(s => s.sig);
+    const rc = await send(p.multisig, MS, "execute", [p.to, BigInt(p.value), p.data, sigs]);
+    writeFileSync(file, JSON.stringify({ ...p, executedTx: rc.transactionHash }, null, 2) + "\n", { flush: true });
   }
-  const [owners, threshold, nonce] = await Promise.all(["owners", "threshold", "nonce"].map((f) => pub.readContract({ address: dep.multisig, abi: MS, functionName: f })));
-  console.log(`多簽 ${dep.multisig}：${threshold}-of-${(owners as Address[]).length}，nonce ${nonce}\n  成員 ${(owners as Address[]).join(", ")}`);
-  const gov = await pub.readContract({ address: dep.identityRegistry, abi: art("IdentityRegistry").abi, functionName: "governance" });
-  console.log(`  IdentityRegistry 治理權 ${gov}${String(gov).toLowerCase() === dep.multisig.toLowerCase() ? "（多簽）" : ""}`);
-  if (dep.auditAnchor) console.log(`  AuditAnchor 管理權 ${await pub.readContract({ address: dep.auditAnchor, abi: art("AuditAnchor").abi, functionName: "owner" })}`);
 } else {
-  console.log("用法：npm run multisig -- deploy | handover [--limits] | propose | sign <檔案> | execute <檔案> | status");
+  const gov = dep.attestation ? await controller() : undefined;
+  const multisig = specified();
+  const { owners, threshold, nonce } = await council(multisig);
+  const [kyc, card, guardian] = gov ? await Promise.all([0, 1, 2].map(i =>
+    read(dep.attestation, RA, "authorities", [i]))) : [];
+  console.log(JSON.stringify({ multisig, owners, threshold: String(threshold), nonce: String(nonce), governance: gov,
+    kyc, card, guardian,
+    attestation: dep.attestation, identityRegistry: dep.identityRegistry, active: !!gov && same(gov, multisig) }));
 }

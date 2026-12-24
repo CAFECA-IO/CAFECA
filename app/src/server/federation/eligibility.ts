@@ -1,8 +1,10 @@
 import "server-only";
-import { getAddress, type Address, type Hex } from "viem";
+import { getAddress, isAddressEqual, type Address, type Hex } from "viem";
+import { managedRegistry } from "@/lib/deployment";
 import { deploymentSnapshot, IdentityStatus, SignerClass } from "@/lib/config";
-import { cafecaAccountAbi, identityRegistryAbi, keyringValidatorAbi, recoveryValidatorAbi } from "@/lib/contracts/abis";
+import { cafecaAccountAbi, identityRegistryAbi, keyringValidatorAbi, recoveryValidatorAbi, rotatingAttestationRegistryAbi } from "@/lib/contracts/abis";
 import { BORG_NODE, inspectNode, projectNodeEnabled } from "../borg-node";
+import { usableKey } from "../access";
 import { publicClient } from "../chain";
 import { claimsRootOf } from "../identity";
 import { rootKeyIdOf } from "../passkey-auth/identities";
@@ -19,7 +21,7 @@ export function currentDevice(s: Store, who: Holder) {
   const account = s.identities?.[id];
   const device = s.identityKeys?.[id]?.[who.keyId];
   ensure(account?.id.toLowerCase() === id && !account.closedAt && s.accountDeletions?.[id]?.status !== "deleted" &&
-    !s.entities?.[id] && device && !device.revokedAt && device.keyClass === 1 &&
+    !s.entities?.[id] && device && usableKey(s, id, who.keyId) && device.keyClass === 1 &&
     device.rpIdHash.toLowerCase() === "0x" + hash(new URL(issuer()).hostname) &&
     rootKeyIdOf(device.qx as Hex, device.qy as Hex) === who.keyId, "access_denied", 403);
   return device;
@@ -77,19 +79,18 @@ export function checkAttestation(s: Store, who: Holder, att: {
 // Info: (20261222 - Luphia) 正式 L2 逐次讀同一個已確認高度，驗證實際安裝的模組與裝置，禁止回退到原型簽發者或外部 RPC。
 export const checkProduction: Checker = async (s, who) => {
   const d = deploymentSnapshot();
-  ensure(projectNodeEnabled() && d.deployed && d.identityRegistry && d.genesisHash === BORG_NODE.genesis &&
+  ensure(projectNodeEnabled() && d.deployed && managedRegistry(d) && d.identityRegistry && d.genesisHash === BORG_NODE.genesis &&
     d.chainId === BORG_NODE.chainId, "temporarily_unavailable", 503);
   const node = await inspectNode();
   ensure(node.source === "project" && node.status === "ready" && node.height && node.height === node.finalized &&
     node.blockHash, "temporarily_unavailable", 503);
-  return qualificationAt(s, who, BigInt(node.height), node.blockHash);
+  return qualificationAt(s, who, BigInt(node.height), node.blockHash, d);
 };
 
 // Info: (20261222 - Luphia) 由呼叫者固定已核對的區塊。在合成鏈測試相同的狀態讀取，對外路由只使用 checkProduction。
-export async function qualificationAt(s: Store, who: Holder, blockNumber: bigint, blockHash: string) {
+export async function qualificationAt(s: Store, who: Holder, blockNumber: bigint, blockHash: string, d = deploymentSnapshot()) {
   const local = currentDevice(s, who);
-  const d = deploymentSnapshot();
-  ensure(d.deployed && d.identityRegistry, "temporarily_unavailable", 503);
+  ensure(d.deployed && managedRegistry(d) && d.identityRegistry, "temporarily_unavailable", 503);
   const account = who.account;
   const installed = (module: Address) => publicClient.readContract({
     address: account, abi: cafecaAccountAbi, functionName: "isModuleInstalled", args: [1n, module, "0x"], blockNumber,
@@ -100,6 +101,20 @@ export async function qualificationAt(s: Store, who: Holder, blockNumber: bigint
   const id = s.identities![account.toLowerCase()];
   ensure(keyring && recovery && await installed(recovery) &&
     (v2 || (id.factoryKind !== "v3" && !id.keyring2At && await installed(keyring))), "access_denied", 403);
+  // Info: (20261224 - Luphia) 登入和複查均以同一部署與高度核對資格、治理和實際安裝的兩個驗證模組。
+  const parent = { address: d.attestation, abi: rotatingAttestationRegistryAbi, blockNumber } as const;
+  const [child, governor, signerClass, cards, authority, validator, recoveryModule] = await Promise.all([
+    publicClient.readContract({ ...parent, functionName: "identityRegistry" }),
+    publicClient.readContract({ address: d.identityRegistry, abi: identityRegistryAbi, functionName: "governance", blockNumber }),
+    publicClient.readContract({ ...parent, functionName: "issuerClass" }),
+    publicClient.readContract({ address: keyring, abi: keyringValidatorAbi, functionName: "cardIssuerRegistry", blockNumber }),
+    publicClient.readContract({ address: recovery, abi: recoveryValidatorAbi, functionName: "authority", blockNumber }),
+    publicClient.readContract({ address: recovery, abi: recoveryValidatorAbi, functionName: "keyring", blockNumber }),
+    publicClient.readContract({ address: keyring, abi: keyringValidatorAbi, functionName: "recovery", blockNumber }),
+  ]);
+  ensure(isAddressEqual(child, d.identityRegistry) && isAddressEqual(governor, d.attestation) &&
+    signerClass === SignerClass.PRODUCTION && isAddressEqual(cards, d.attestation) && isAddressEqual(authority, d.attestation) &&
+    isAddressEqual(validator, keyring) && isAddressEqual(recoveryModule, recovery), "temporarily_unavailable", 503);
   const [a, k, pending, oldPending] = await Promise.all([
     publicClient.readContract({ address: d.identityRegistry, abi: identityRegistryAbi, functionName: "statusOf", args: [account], blockNumber }),
     publicClient.readContract({ address: keyring, abi: keyringValidatorAbi, functionName: "getKey", args: [account, who.keyId], blockNumber }),

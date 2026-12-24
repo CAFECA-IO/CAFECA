@@ -5,7 +5,7 @@
 | 版本 | v2.1 草案（2026-11-11：取消儲值，CFC 改為免費回饋點數，所有消費以 Apple Pay／Google Pay 付款，取消額度） |
 | 相關文件 | [需求規格](requirements.md)、[系統架構](architecture.md)、[Design System](design-system.md) |
 
-本文件是實作依據：資料模型、狀態機、API、帳本演算法、外部介接與參數。需求編號（`FR-*`）對應[需求規格](requirements.md)。
+此草案涵蓋資料模型、狀態機、API、帳本演算法、外部介接與參數。現行機構登入與治理請查[身分服務](identity-services.md)和[機構整合指南](integration.md)。需求編號（`FR-*`）對應[需求規格](requirements.md)。
 
 ---
 
@@ -1314,4 +1314,3 @@ headerHash = keccak256(abi.encode(keccak256("CAFECA_ANCHOR_HEADER_V1"), seqType,
 - **驗證**（`app/src/server/passkey-auth/`）：解開 ERC-1271 簽章（validator ‖ `abi.encode(SignatureData)`），以目錄中的公鑰執行與合約 `WebAuthnLib.verify` 相同的檢查：rpIdHash、UP＋UV 旗標、無 AT 旗標、`"type":"webauthn.get"`、`"challenge":"<base64url(hash)>"`、low-s、P-256 簽章。登入、條款同意、資料調閱同意都改用此驗證。
 - **同步**：背景每分鐘依索引的 `KeyAdded`、`KeyRemoved`、`KeysWiped`、`RecoveryExecuted` 事件更新目錄；目錄沒有的金鑰（剛新增的裝置）才嘗試向鏈補讀，鏈不可用時回 503「這個裝置是新加入的，暫時無法確認」，其他已登記的裝置照常登入。
 - **邊界**：`src/app/api/auth/**`、`server/session.ts`、`server/login.ts`、`server/passkey-auth/**`（`key-sync.ts` 除外）不得引用 `server/chain` 或 `server/anchor`（ESLint `no-restricted-imports`）。
-

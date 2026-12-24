@@ -36,13 +36,13 @@ export function discovery() {
     response_types_supported: ["code"], grant_types_supported: ["authorization_code"],
     id_token_signing_alg_values_supported: ["ES256"], subject_types_supported: ["pairwise"],
     token_endpoint_auth_methods_supported: ["client_secret_basic"], code_challenge_methods_supported: ["S256"],
-    scopes_supported: ["openid", "l2", "pairwise_id", "receipt", "continuity"], cafeca_modes_supported: ["A"],
+    scopes_supported: ["openid", "l2", "pairwise_id", "receipt"], cafeca_modes_supported: ["A"],
   };
 }
 
 export type TokenData = {
   aud: string; sub: string; nonce: string; l2?: true; pairwise_id?: string; receipt?: string;
-  auth_time: number; exp: number; access: string; caseRef?: string;
+  auth_time: number; exp: number; access: string;
 };
 
 export async function signIdToken(p: TokenData) {
@@ -54,7 +54,7 @@ export async function signIdToken(p: TokenData) {
   // Info: (20261222 - Luphia) 僅列舉允許的欄位，不展開個人、錢包、鏈上狀態或授權物件。
   const payload = b64({
     iss: issuer(), aud: p.aud, sub: p.sub, nonce: p.nonce, auth_time: p.auth_time, iat: now, exp: p.exp,
-    mode: "A", action: p.caseRef ? "link" : "login", case_ref: p.caseRef, l2: p.l2, pairwise_id: p.pairwise_id, receipt: p.receipt,
+    mode: "A", action: "login", l2: p.l2, pairwise_id: p.pairwise_id, receipt: p.receipt,
     at_hash: Buffer.from(hash(p.access).slice(0, 32), "hex").toString("base64url"),
   });
   const input = protectedHeader + "." + payload;

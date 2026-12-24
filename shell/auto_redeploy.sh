@@ -39,6 +39,13 @@ ENV_FILE="$APP_DIR/.env.local"
 STATE_DIR="$APP_DIR/data/auto-redeploy"
 LOG_FILE="$STATE_DIR/auto-redeploy.log"
 APP_LOG="$STATE_DIR/app.log"
+# Info: (20261224 - Luphia) 離線維護或舊站停寫期間，禁止自動修復重啟服務或改寫資料卷。
+if [ -e "$APP_DIR/data/.maintenance" ] || [ -e "$APP_DIR/data/.migration-fence" ] || [ -L "$APP_DIR/data" ] ||
+   [ -n "${CAFECA_MIGRATION_ROLE:-}" ] || [ -n "${CAFECA_MIGRATION_MOUNT:-}" ] ||
+   [ -n "$(find "$APP_DIR/data-next" "$APP_DIR/migration-control" -mindepth 1 -print -quit 2>/dev/null || true)" ]; then
+  echo "儲存區鎖定，暫停自動修復"
+  exit 0
+fi
 mkdir -p "$STATE_DIR"
 
 env_get() { [ -f "$ENV_FILE" ] && grep -E "^$1=" "$ENV_FILE" | tail -1 | cut -d= -f2- || true; }
@@ -140,16 +147,16 @@ check_app() {
   local cfgj
   cfgj="$(json_get "$LOCAL/.well-known/cafeca-configuration")"
   if [ -z "$cfgj" ]; then APP_OK=0; bad "錢包服務 $LOCAL 沒有回應"; return; fi
-  if echo "$cfgj" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{const c=JSON.parse(s);process.exit(c.issuer&&c.contracts&&c.contracts.keyring?0:1)})' 2>/dev/null; then
+  if echo "$cfgj" | node scripts/check-signin.mjs "$ORIGIN" "$(cfg CAFECA_FEDERATION "")"; then
     APP_OK=1; ok "錢包服務正常（$LOCAL）"
   else
-    APP_OK=0; bad "設定檔內容不完整（合約位址缺少：可能建置時沒有讀到部署檔）"
+    APP_OK=0; bad "機構登入探索文件與設定不一致"
   fi
 }
 
 check_pages() {
   local p c failed=""
-  for p in /start /wallet /admin; do
+  for p in /start /id /admin; do
     c="$(http_code "$LOCAL$p" 20)"
     [ "$c" = "200" ] || failed="$failed $p($c)"
   done
@@ -208,7 +215,8 @@ check_cron() {
 check_funds() {
   [ "$APP_OK" = 1 ] && [ "$RPC_OK" = 1 ] || return
   FUNDS_MSG="$(node -e '
-    const [dep, key, rpc, minPm, minOp] = process.argv.slice(1);
+    const [dep, rpc, minPm, minOp] = process.argv.slice(1);
+    const key = require("node:util").parseEnv(require("node:fs").readFileSync(".env.local", "utf8")).DEPLOYER_PRIVATE_KEY;
     const d = require("./" + dep);
     const { privateKeyToAccount } = require("viem/accounts");
     const call = (method, params) => fetch(rpc, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }) }).then((r) => r.json()).then((j) => BigInt(j.result));
@@ -225,8 +233,8 @@ check_funds() {
         out.push((bal < BigInt(Math.round(Number(minOp) * 1e18)) ? "LOW " : "OK ") + `營運錢包 ${fmt(bal)} BOLT`);
       }
       console.log(out.join("\n"));
-    })().catch((e) => console.log("ERR " + e.message));
-  ' "$DEP_FILE" "$(env_get DEPLOYER_PRIVATE_KEY)" "$LOCAL/api/rpc" "$MIN_PAYMASTER_DEPOSIT" "$MIN_OPERATOR_BALANCE" 2>/dev/null)"
+    })().catch((e) => console.log("ERR 營運錢包餘額查詢失敗"));
+  ' "$DEP_FILE" "$LOCAL/api/rpc" "$MIN_PAYMASTER_DEPOSIT" "$MIN_OPERATOR_BALANCE" 2>/dev/null)"
   local l
   while IFS= read -r l; do
     [ -n "$l" ] || continue

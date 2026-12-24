@@ -1,5 +1,5 @@
 import "server-only";
-import { frozen } from "./migration/control";
+import { frozen } from "./data-root";
 import { encodeFunctionData, getAddress, type Address, type Hex } from "viem";
 
 import { recoveryValidatorAbi } from "@/lib/contracts/abis";
@@ -103,9 +103,9 @@ async function drain() {
 }
 
 /**
- * Info: (20260929 - Luphia)
+ * Info: (20261224 - Luphia)
  * 核准後的鏈上動作（自動通過與人工核准共用）：
- * - onboard：寫入 L2（v1＋v2），記錄統一編號 HMAC；平台備援金鑰的授權在使用者查詢結果時產生
+ * - onboard：寫入單一 L2 資格，記錄統一編號 HMAC；平台備援金鑰的授權在使用者查詢結果時產生
  * - recover：確認與開戶時是同一人後，以平台備援金鑰發起 initiateRecovery
  */
 export async function finalize(account: string, id: string, reviewer?: string) {
@@ -115,7 +115,7 @@ export async function finalize(account: string, id: string, reviewer?: string) {
   try {
     if (c.purpose === "onboard") {
       const r = await attestIdentity(a, { level: 2, claimsRoot: claimsRootOf(c), expiry: Math.floor(Date.now() / 1000) + 365 * 86400, jurisdiction: c.fields?.nationality ?? "TW" });
-      await saveCase(account, { ...c, result: { txHash: r.v2Tx ?? r.v1Tx } }, (rec) => {
+      await saveCase(account, { ...c, result: { txHash: r.v2Tx } }, (rec) => {
         rec.level = 2;
         if (c.fields?.idNumberHash) rec.idHash = c.fields.idNumberHash;
       });

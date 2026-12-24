@@ -46,3 +46,14 @@ app/public/mediapipe/
 app/migration-control/
 app/data-next/
 **/.migration-*
+# Info: (20261224 - Luphia) 離線換鑰副本及比對封包
+**/store.json
+**/store.json.tmp
+**/store.json.bak*
+**/document.env
+**/rp-key.json
+**/store.initialized.json
+**/store.rotated.json
+**/identity.rotated
+**/keys-source.sealed
+**/keys-target.sealed

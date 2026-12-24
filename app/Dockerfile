@@ -44,8 +44,8 @@ COPY --from=build /app/node_modules/multiformats ./node_modules/multiformats
 COPY --from=build --chown=node:node /app/scripts/borg-peer.mjs /app/scripts/borg-bootstrap.mjs /app/scripts/borg-prefetch.mjs ./scripts/
 COPY --from=build --chown=node:node /app/scripts/borg/genesis.json ./scripts/borg/genesis.json
 # Info: (20261207 - Luphia) data/ 放在 Caloud 的 named volume（store.json、事件索引、KYC 檔案）
-RUN mkdir -p /app/data /app/borg-bootstrap /app/borg-history-init /app/migration-control /app/data-next \
-  && chown node:node /app/data /app/borg-bootstrap /app/borg-history-init /app/migration-control /app/data-next
+RUN mkdir -p /app/data /app/borg-bootstrap /app/borg-history-init \
+  && chown node:node /app/data /app/borg-bootstrap /app/borg-history-init
 USER node
 RUN test -s public/mediapipe/face_landmarker.task \
   && node -e "import('./scripts/borg-prefetch.mjs')" \
