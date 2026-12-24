@@ -8,9 +8,13 @@
   "scripts": {
     "dev": "next dev -p 10002",
     "build": "next build",
+    "postbuild": "node scripts/check-standalone.mjs",
     "start": "next start -p ${PORT:-10002}",
     "demo:signin": "tsx examples/signin-demo/server.ts",
     "lint": "eslint",
+    "document:verify": "node --conditions react-server --import tsx scripts/verify-document.mts",
+    "document:keys": "node --import tsx scripts/document-keys.mts",
+    "test:identity-chain": "node --conditions react-server --import tsx scripts/identity-chain.mjs",
     "admin:setup": "tsx --conditions react-server scripts/admin-setup.mts",
     "migration:history": "tsx --conditions react-server scripts/migration-history.mts",
     "migration": "tsx --conditions react-server scripts/migration.mts",

@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
-import { encodeFunctionData, hexToBytes, type Hex } from "viem";
+import { encodeFunctionData, type Hex } from "viem";
 import { Action, KeyClass } from "@/lib/config";
 import { keyringValidatorAbi, recoveryValidatorAbi } from "@/lib/contracts/abis";
 import { identityMe, publicClient, saveWallet } from "@/lib/client";
@@ -12,8 +12,11 @@ import { getCard } from "@/lib/card-sim";
 import { execCall } from "@/lib/userop";
 import { registerPasskey } from "@/lib/webauthn";
 import { parseDeeplink, type PairLink } from "@/lib/deeplink";
+import { beginEnrollment } from "@/lib/device-enrollment";
+import { useConfirm } from "@/components/admin-ui";
 import { PairApprove } from "@/components/pair-approve";
 import { SignInHistory } from "@/components/signin-history";
+import { ProtectionPanel } from "@/components/protection-panel";
 import { DisclosurePanel } from "@/components/disclosure-panel";
 import { TermsSummary } from "@/components/terms-gate";
 import { UpgradePanel } from "@/components/upgrade-panel";
@@ -39,6 +42,7 @@ export default function SecurityPage() {
 function SecurityBody() {
   const { wallet, chain, refresh, logout: signOut } = useWallet();
   const confirmOnCard = useCardConfirm();
+  const confirm = useConfirm();
   const toast = useToast();
   const router = useRouter();
   const w = wallet!;
@@ -77,6 +81,8 @@ function SecurityBody() {
       // Info: (20261207 - Luphia) 鏈上補充：資料庫尚未登記的身分、或還沒同步進資料庫的金鑰
       const kr = await keyringOf(w.address);
       const ids = await publicClient.readContract({ address: kr, abi: keyringValidatorAbi, functionName: "keysOf", args: [w.address] });
+      if (me) setPendingRemoval(me.pendingRemoval.filter(k => ids.some(id => id.toLowerCase() === k.keyId.toLowerCase()))
+        .map(k => ({ keyId: k.keyId, label: labelOf(k.keyId, k.keyClass, k.label) })));
       for (const id of ids) {
         const cur = rows.find((r) => r.keyId.toLowerCase() === id.toLowerCase());
         if (cur) {
@@ -126,9 +132,9 @@ function SecurityBody() {
   /** Info: (20260927 - Luphia) 在這台瀏覽器再建立一把 passkey（例如另一個瀏覽器設定檔、或不同步的安全金鑰） */
   const addPasskey = () =>
     wrap("add", async () => {
-      // Info: (20260927 - Luphia) userHandle 存身分地址：這把金鑰在任何裝置上都能直接登入此身分
-      const pk = await registerPasskey(`CAFECA ${short(w.address)}`, label || "新裝置", hexToBytes(w.address));
-      const res = await addDeviceKey(w, pk, confirmOnCard);
+      const pk = await registerPasskey("CAFECA", label.trim() || "新裝置", undefined, "required");
+      const pair = await beginEnrollment(pk);
+      const res = await addDeviceKey(w, pk, pair, confirmOnCard);
       saveWallet({ ...w, passkeys: [...w.passkeys, pk] });
       toast(<span>已新增 Passkey{res.txHash ? <> <TxLink hash={res.txHash} /></> : res.chainError ? "（鏈上帳戶稍後同步）" : ""}</span>, "ok");
     });
@@ -151,6 +157,9 @@ function SecurityBody() {
 
   const removeKey = (k: KeyRow) =>
     wrap("rm" + k.keyId, async () => {
+      if (await confirm({ title: "移除裝置憑證？", body: k.label + " · " + short(k.keyId, 8) +
+        "。這把憑證在本站的登入會失效，私人通訊若在此裝置也會清除，個人 AI 連結與未完委任會停止。鏈上結果須另外確認。若裝置遺失，請改用掛失。",
+        confirmLabel: "移除這把憑證", tone: "danger" }) === false) return;
       const res = await removeDeviceKey(w, k, confirmOnCard);
       toast(<span>已移除 {k.label}{res.txHash ? <> <TxLink hash={res.txHash} /></> : res.chainError ? "（鏈上帳戶稍後同步）" : ""}</span>, "ok");
     });
@@ -208,6 +217,7 @@ function SecurityBody() {
         </dl>
       </Panel>
 
+      <ProtectionPanel key={w.address} devices={keys.map(k => k.keyId).join()} wallet={w} reload={load} />
       <UpgradePanel />
 
       {recovery && (
@@ -247,10 +257,10 @@ function SecurityBody() {
           ))}
         </ul>
 
-        {chainDown && <Notice tone="warn">暫時無法讀取鏈上帳戶；登入與裝置管理照常，鏈上同步會在恢復後補上。</Notice>}
-        {pendingRemoval.length > 0 && !chainDown && (
+        {chainDown && <Notice tone="warn">暫時無法查詢鏈上權限。線上掛失仍可使用，恢復連線後請重新查詢並移除鏈上憑證。</Notice>}
+        {pendingRemoval.length > 0 && (
           <div className="mt-3 rounded-xl border border-line p-3">
-            <div className="text-xs font-medium text-ink-3">已移除、鏈上帳戶待同步（這些裝置已無法登入）</div>
+            <div className="text-xs font-medium text-ink-3">{chainDown ? "線上已撤權，鏈上權限未知" : "線上已撤權，鏈上仍有效"}</div>
             <ul className="mt-1 divide-y divide-line">
               {pendingRemoval.map((k) => (
                 <li key={k.keyId} className="flex items-center justify-between py-2">
@@ -258,7 +268,7 @@ function SecurityBody() {
                     <div className="text-sm">{k.label}</div>
                     <div className="font-mono text-xs text-ink-3">{k.keyId.slice(0, 18)}…</div>
                   </div>
-                  <Button size="sm" variant="secondary" onClick={() => syncRemove(k.keyId)} busy={busy === "sr" + k.keyId}>從鏈上移除</Button>
+                  <Button size="sm" variant="secondary" disabled={chainDown} onClick={() => syncRemove(k.keyId)} busy={busy === "sr" + k.keyId}>從鏈上移除</Button>
                 </li>
               ))}
             </ul>
@@ -275,7 +285,7 @@ function SecurityBody() {
           ))}
           <li className="py-2.5">
             <div className="flex items-center gap-2 text-sm font-medium">
-              平臺備援金鑰{chain.guardian ? <Badge tone="brand">HSM 託管</Badge> : <Badge>未啟用</Badge>}
+              平臺備援金鑰{chain.guardian ? <Badge tone="brand">已設定</Badge> : <Badge>未啟用</Badge>}
             </div>
             <div className="text-xs text-ink-3">
               {chain.guardian ? (
@@ -300,7 +310,7 @@ function SecurityBody() {
           <div>
             <div className="text-sm font-medium">連結另一台裝置</div>
             <p className="mt-0.5 text-xs text-ink-2">
-              在新裝置打開 CAFECA，選「連結既有身份」並建立 passkey，畫面會出現配對 QR code。用這台裝置掃描，確認兩邊的確認碼相同後加入。
+              在新裝置打開 CAFECA，選「連結既有身份」並建立 passkey，畫面會出現配對 QR code。用這台裝置掃描，輸入新裝置顯示的確認碼，再以目前登入的 Passkey 確認。
             </p>
             {pairLink ? (
               <div className="mt-3">
@@ -337,8 +347,9 @@ function SecurityBody() {
           </div>
           <div>
             <div className="text-sm font-medium">在此瀏覽器新增 Passkey</div>
+            <p className="text-xs text-ink-2">先建立並驗證新憑證，再用目前登入的憑證授權加入。鏈上同步可能另需確認。</p>
             <div className="mt-2 flex gap-2">
-              <input className={inputCls} value={label} onChange={(e) => setLabel(e.target.value)} placeholder="Passkey 名稱" />
+              <input className={inputCls} value={label} onChange={(e) => setLabel(e.target.value)} placeholder="Passkey 名稱" maxLength={40} />
               <Button variant="secondary" onClick={addPasskey} busy={busy === "add"}><PasskeyIcon className="size-4" />新增 Passkey</Button>
             </div>
           </div>
@@ -374,7 +385,7 @@ function SecurityBody() {
       <TermsSummary />
 
       <Notice>
-        遺失裝置時：還有其他裝置就直接移除遺失的那台；有實體卡可立即把新裝置加回；全部遺失時，用平臺備援金鑰重新驗證本人（證件＋臉部影像），等待 48 小時（已綁卡 7 天）後生效。Passkey 若有雲端同步，換機後直接登入即可。
+        遺失裝置時，請先用另一把有效的 Passkey 在本頁掛失，再檢查錢包與 BORG 主人合約上的權限。掛失後，同一把 Passkey 的同步副本也無法登入本站。所有裝置都無法使用時，請依已設定的恢復方式處理。
       </Notice>
 
       <Button variant="secondary" className="w-full" onClick={logout}>登出此裝置</Button>

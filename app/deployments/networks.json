@@ -5,8 +5,8 @@
     "rpc": "https://borg-rpc.caloud.tw",
     "explorer": "https://borg-explorer.caloud.tw",
     "native": {
-      "name": "nanite",
-      "symbol": "nanite",
+      "name": "BOLT",
+      "symbol": "BOLT",
       "decimals": 18
     }
   },
@@ -32,6 +32,6 @@
       "symbol": "ETH",
       "decimals": 18
     },
-    "note": "開發與 CI：anvil --chain-id 31337，不需要 nanite"
+    "note": "開發與 CI：anvil --chain-id 31337，不需要 BOLT"
   }
 }

@@ -1,5 +1,8 @@
 import { companyAgents, registerAgent } from "@/server/agents";
-import { handle, HttpError, requireSession } from "@/server/session";
+import type { AgentSettings } from "@/lib/agent-consent";
+import type { Proof } from "@/lib/authorization";
+import { actionOrigin, actionBody } from "@/server/authorization";
+import { handle, HttpError, requireActor, requireSession } from "@/server/session";
 
 /**
  * Info: (20261209 - Luphia)
@@ -15,8 +18,8 @@ export const GET = handle(async (req: Request) => {
 });
 
 export const POST = handle(async (req: Request) => {
-  const me = await requireSession();
-  const b = (await req.json().catch(() => ({}))) as { entity?: string; name?: string; purpose?: string; homepage?: string; redirectUris?: string[]; scopes?: string[] };
-  if (!b.entity || !/^0x[0-9a-fA-F]{40}$/.test(b.entity)) throw new HttpError(400, "entity 錯誤");
-  return Response.json(await registerAgent(me, b.entity, b), { headers: { "cache-control": "no-store" } });
+  const actor = await requireActor();
+  const b = await actionBody(req) as AgentSettings & { entity?: string; proof: Proof };
+  if (typeof b.entity !== "string" || !/^0x[0-9a-fA-F]{40}$/.test(b.entity)) throw new HttpError(400, "entity 錯誤");
+  return Response.json(await registerAgent({ actor, origin: actionOrigin(req), proof: b.proof }, b.entity, b), { headers: { "cache-control": "no-store" } });
 });

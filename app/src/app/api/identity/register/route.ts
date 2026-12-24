@@ -1,10 +1,11 @@
+import { actionBody, actionOrigin } from "@/server/authorization";
 import { cookies } from "next/headers";
 import { SignJWT, jwtVerify } from "jose";
 import { isHex, type Hex } from "viem";
 import { env } from "@/server/env";
-import { createSession, handle, HttpError } from "@/server/session";
-import { expectedOrigin, newChallenge, recoverFromAssertion, type DeviceAssertion } from "@/server/passkey-auth/device-login";
-import { identityIdFor, registerIdentity } from "@/server/passkey-auth/identities";
+import { createSession, secureCookies, handle, HttpError } from "@/server/session";
+import { newChallenge, recoverFromAssertion, type DeviceAssertion } from "@/server/passkey-auth/device-login";
+import { identityIdFor, registerIdentity, rootKeyIdOf } from "@/server/passkey-auth/identities";
 import { DEPLOYMENT } from "@/lib/config";
 import { publicClient } from "@/server/chain";
 import { read } from "@/server/store";
@@ -25,17 +26,20 @@ const secret = () => new TextEncoder().encode(env.sessionSecret() + ":id-registe
 export const GET = handle(async () => {
   const challenge = newChallenge();
   const token = await new SignJWT({ challenge }).setProtectedHeader({ alg: "HS256" }).setExpirationTime("5m").sign(secret());
-  (await cookies()).set(COOKIE, token, { httpOnly: true, sameSite: "lax", path: "/", maxAge: 300 });
+  (await cookies()).set(COOKIE, token, { httpOnly: true, sameSite: "lax", path: "/", maxAge: 300, secure: secureCookies() });
   return Response.json({ challenge }, { headers: { "cache-control": "no-store" } });
 });
 
 export const POST = handle(async (req: Request) => {
-  const b = (await req.json()) as {
+  const b = await actionBody(req) as {
     kind?: "v2" | "legacy";
     passkey: { credentialId: string; qx: Hex; qy: Hex; rpIdHash: Hex; label?: string };
     assertion?: DeviceAssertion;
   };
   const pk = b.passkey;
+  const origin = actionOrigin(req);
+  if (typeof pk?.credentialId !== "string" || !/^[a-zA-Z0-9_-]{1,1400}$/.test(pk.credentialId) ||
+      (pk.label !== undefined && (typeof pk.label !== "string" || pk.label.length > 100))) throw new HttpError(400, "裝置格式錯誤");
   if (!pk || !isHex(pk.qx) || !isHex(pk.qy) || !isHex(pk.rpIdHash) || pk.qx.length !== 66 || pk.qy.length !== 66) throw new HttpError(400, "金鑰格式錯誤");
   // Info: (20261211 - Luphia) 新身分：有 ERC-7739 世代的工廠（factory3）時用 v3；這把金鑰在第一代工廠已經有身分（資料庫或鏈上）時沿用 v2
   let kind: "v2" | "legacy" | "v3" = b.kind === "legacy" ? "legacy" : DEPLOYMENT.factory3 ? "v3" : "v2";
@@ -47,30 +51,28 @@ export const POST = handle(async (req: Request) => {
   }
   const same = (x: string, y: string) => x.toLowerCase() === y.toLowerCase();
 
-  let proven = false;
+  let proof = "";
   const verified = await takeVerifiedKey();
-  if (verified && same(verified.qx, pk.qx) && same(verified.qy, pk.qy)) proven = true;
-  if (!proven && b.assertion) {
+  if (verified && same(verified.qx, pk.qx) && same(verified.qy, pk.qy) && same(verified.rpIdHash, pk.rpIdHash) && verified.credentialId === pk.credentialId) proof = verified.proof;
+  if (!proof && b.assertion) {
     const jar = await cookies();
     const token = jar.get(COOKIE)?.value;
     if (!token) throw new HttpError(400, "挑戰已過期，請再試一次");
     let challenge: string;
     try {
-      challenge = ((await jwtVerify(token, secret())).payload as { challenge: string }).challenge;
+      challenge = ((await jwtVerify(token, secret(), { algorithms: ["HS256"] })).payload as { challenge: string }).challenge;
     } catch {
       throw new HttpError(400, "挑戰已過期，請再試一次");
     }
     jar.delete(COOKIE);
-    const origin = expectedOrigin(req);
-    if (!origin) throw new HttpError(500, "伺服器未設定 PUBLIC_ORIGIN");
     try {
       const r = recoverFromAssertion(b.assertion, challenge, origin);
-      proven = r.keys.some((k) => same(k.qx, pk.qx) && same(k.qy, pk.qy)) && same(r.rpIdHash, pk.rpIdHash);
+      if (r.keys.some((k) => same(k.qx, pk.qx) && same(k.qy, pk.qy)) && same(r.rpIdHash, pk.rpIdHash) && b.assertion.credentialId === pk.credentialId) proof = challenge;
     } catch (e) {
       throw new HttpError(401, e instanceof Error ? e.message : "Passkey 驗證失敗");
     }
   }
-  if (!proven) throw new HttpError(401, "請先用這把 Passkey 簽署以證明持有");
+  if (!proof) throw new HttpError(401, "請先用這把 Passkey 簽署以證明持有");
 
   let id: `0x${string}`;
   try {
@@ -79,6 +81,6 @@ export const POST = handle(async (req: Request) => {
     throw new HttpError(409, e instanceof Error ? e.message : "無法登記身分");
   }
   await writeAudit({ who: `user:${id}`, action: "identity.register", kind });
-  await createSession(id);
+  await createSession(id, rootKeyIdOf(pk.qx, pk.qy), proof);
   return Response.json({ address: id, kind });
 });

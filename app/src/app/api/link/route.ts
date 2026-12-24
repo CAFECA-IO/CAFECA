@@ -1,42 +1,55 @@
-import { randomBytes } from "crypto";
-import { isHex, type Hex } from "viem";
+import { createHash, randomBytes } from "node:crypto";
+import { cookies } from "next/headers";
 import { clientIp } from "@/server/ratelimit";
-import { handle, HttpError } from "@/server/session";
+import { handle, HttpError, requireActor, secureCookies } from "@/server/session";
+import { actionBody, actionOrigin, insist } from "@/server/authorization";
 import { read, update } from "@/server/store";
+import type { Proof } from "@/lib/authorization";
+import {
+  cancelEnrollment, enrollmentStatus, inspectEnrollment, lifetime, requestEnrollment, verifyEnrollment,
+} from "@/server/passkey-auth/enrollment";
 
-const TTL = 10 * 60; // Info: (20260927 - Luphia) 秒
 const perIp = new Map<string, { day: number; n: number }>();
+const cookie = "cafeca_link_device";
+const headers = { "cache-control": "no-store" };
 
-/**
- * Info: (20260927 - Luphia)
- * 新裝置建立配對 session（不需登入）：只存公鑰與裝置名稱，沒有任何秘密。
- * 既有裝置加入這把公鑰後回填身分地址，新裝置輪詢拿到地址即完成。
- */
+// Info: (20261224 - Luphia) QR 只傳遞配對識別及公開資訊。只有最初申請的瀏覽器可以完成新憑證驗證及取得結果。
 export const POST = handle(async (req: Request) => {
-  const b = (await req.json()) as { qx: Hex; qy: Hex; rpIdHash: Hex; name: string };
-  if (![b.qx, b.qy, b.rpIdHash].every((v) => isHex(v) && v.length === 66)) throw new HttpError(400, "公鑰格式錯誤");
+  const b = await actionBody(req, 16384);
+  const origin = actionOrigin(req);
+  if (b.action === "inspect") {
+    insist(typeof b.id === "string", "缺少配對編號");
+    const actor = await requireActor();
+    const { fields } = inspectEnrollment(await read(), actor, origin, b.id);
+    return Response.json(fields, { headers });
+  }
+  const jar = await cookies();
+  const token = jar.get(cookie)?.value;
+  if (b.action === "verify" || b.action === "cancel") {
+    const id = b.id;
+    insist(typeof id === "string", "缺少配對編號");
+    await update(s => b.action === "cancel" ? cancelEnrollment(s, id, token)
+      : verifyEnrollment(s, origin, id, token, b.sig as Proof["sig"]));
+    return Response.json({ ok: true }, { headers });
+  }
+  insist(b.action === "request", "未知配對操作");
   const ip = clientIp(req);
   const day = Math.floor(Date.now() / 86_400_000);
   const c = perIp.get(ip);
   const n = c && c.day === day ? c.n + 1 : 1;
   if (n > 50) throw new HttpError(429, "配對請求過於頻繁，請稍後再試");
   perIp.set(ip, { day, n });
-
-  const id = randomBytes(16).toString("hex");
-  const exp = Math.floor(Date.now() / 1000) + TTL;
-  await update((s) => {
-    const now = Date.now() / 1000;
-    for (const [k, v] of Object.entries(s.pairings)) if (v.exp + 3600 < now) delete s.pairings[k];
-    s.pairings[id] = { qx: b.qx, qy: b.qy, rpIdHash: b.rpIdHash, name: String(b.name ?? "新裝置").slice(0, 40), exp, createdAt: Date.now() };
+  const next = randomBytes(32).toString("base64url");
+  const session = await update(s => {
+    const prior = token && createHash("sha256").update(token).digest("hex");
+    if (prior) for (const [id, p] of Object.entries(s.pairings)) if (!p.address && p.pollHash === prior) delete s.pairings[id];
+    return requestEnrollment(s, origin, b, next);
   });
-  return Response.json({ id, exp });
+  jar.set(cookie, next, { httpOnly: true, secure: secureCookies(), sameSite: "strict", path: "/api/link", maxAge: lifetime });
+  return Response.json(session, { headers });
 });
 
 export const GET = handle(async (req: Request) => {
   const id = new URL(req.url).searchParams.get("id") ?? "";
-  const p = (await read()).pairings[id];
-  if (!p) throw new HttpError(404, "找不到配對請求");
-  if (p.address) return Response.json({ status: "linked", address: p.address });
-  if (p.exp * 1000 < Date.now()) return Response.json({ status: "expired" });
-  return Response.json({ status: "waiting", exp: p.exp });
+  return Response.json(enrollmentStatus(await read(), id, (await cookies()).get(cookie)?.value), { headers });
 });

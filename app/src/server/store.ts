@@ -32,6 +32,17 @@ export type VisaAuth = {
 };
 
 export type Store = {
+  webSessions?: Record<string, import("./access").WebSession>;
+  privateDevices?: Record<string, import("./private-text").PrivateDevice>;
+  privateRooms?: Record<string, import("./private-text").PrivateRoom>;
+  documents?: Record<string, import("./documents").DocumentRecord>;
+  mandates?: Record<string, import("./mandate").Mandate>;
+  corporateChecks?: Record<string, import("@/lib/enterprise").CorporateCheck>;
+  usedLoginProofs?: Record<string, number>;
+  actionChallenges?: Record<string, import("./authorization").PendingAction>;
+  accessVersions?: Record<string, number>;
+  lostCredentials?: Record<string, Record<string, number>>;
+  securityEvents?: Record<string, import("./access").SecurityEvent[]>;
   handles: Record<string, string>; // Info: (20260927 - Luphia) handle → address
   profiles: Record<string, { handle: string; iss: string; createdAt: number; changedAt?: number }>;
   /** Info: (20260929 - Luphia) 變更代稱後保留的舊代稱（舊代稱 → 原擁有者），其他人不能註冊 */
@@ -174,7 +185,7 @@ export type Store = {
   /** Info: (20261210 - Luphia) CAFECA 簽發過主人身分憑證的 drone：drone 地址（小寫）→ 紀錄 */
   borgDrones?: Record<string, BorgDrone>;
   /** Info: (20261210 - Luphia) 代送紀錄（每位會員每日上限） */
-  borgRelays?: { account: string; kind: "deploy" | "execute"; tx: string; at: number }[];
+  borgRelays?: { account: string; kind: "deploy" | "execute"; tx: string; at: number; operation?: import("./borg/executions").RelayOperation }[];
   /** Info: (20261211 - Luphia) 新的 drone 經 CAFECA 加入主人的配對請求（Borg 配對規格第 2 版） */
   borgPairs?: Record<string, BorgPair>;
   /** Info: (20261211 - Luphia) 主人拒絕後的冷卻：`${drone}|${account}` → 到期時間（7 天內不再通知） */
@@ -293,6 +304,8 @@ export type AgentScope = "notify" | "chat" | "info" | "sign";
 
 export type AiAgent = {
   id: string;
+  needsRotation?: boolean;
+  tokenVersion?: string;
   /** Info: (20261209 - Luphia) 負責的公司帳戶（法人地址，小寫） */
   entity: string;
   name: string;
@@ -317,6 +330,8 @@ export type AiAgent = {
 };
 
 export type AiAgentConnection = {
+  consentId?: string;
+  chatGrant?: string;
   agentId: string;
   account: string;
   /** Info: (20261209 - Luphia) 用戶在這個 Agent 的專屬代號（不同 Agent 不同） */
@@ -338,6 +353,7 @@ export type AiAgentConnection = {
 };
 
 export type AiAgentMessage = {
+  chatGrant?: string;
   id: string;
   agentId: string;
   account: string;
@@ -382,6 +398,7 @@ export type AiAgentGrant = {
 
 export type AccountDeletion = {
   status: "scheduled" | "cancelled" | "deleted";
+  closingAt?: number;
   scheduledAt: number;
   scheduledBy: string;
   /** Info: (20261208 - Luphia) 寬限期結束時間；之前使用者再次使用即自動取消 */
@@ -580,12 +597,20 @@ export type GcisCompany = {
   fetchedAt: number;
 };
 
+export type ReviewProof = {
+  check: import("@/lib/enterprise").CorporateCheck;
+  credential: import("./passkey-auth/device-login").DeviceAssertion;
+  qx: string;
+  qy: string;
+};
+
 export type EntityRecord = {
   entity: string;
   /** Info: (20260929 - Luphia) 建立者（第一位 ADMIN） */
   creator: string;
   displayName?: string;
   createdAt: number;
+  previousApplications?: NonNullable<EntityRecord["application"]>[];
   /** Info: (20260929 - Luphia) 最近一次驗證申請 */
   application?: {
     id: string;
@@ -600,6 +625,11 @@ export type EntityRecord = {
     gcis: GcisCompany | null;
     checks: Record<string, { ok: boolean; detail: string }>;
     letter?: string;
+    evidenceHash?: string;
+    authority?: { reference: string; expiresAt: number; documentLimit: number; manageAgents: boolean; reviewer: string; digest: string; leader: string;
+      approval?: ReviewProof;
+      revocation?: { at: number; cause: "loss" } | { at: number; cause: "review"; reviewer: string; note: string; proof: ReviewProof };
+    };
     review?: { by: string; at: number; decision: "approved" | "rejected"; note?: string };
   /** Info: (20261020 - Luphia) 核准後由複核人員更正欄位的紀錄（只記欄位名稱，不記內容） */
   corrections?: { by: string; at: number; fields: string[]; note: string }[];
@@ -622,7 +652,10 @@ export type Ticket = {
   issuedAt: number;
 };
 
-export type Pairing = { qx: string; qy: string; rpIdHash: string; name: string; exp: number; createdAt: number; address?: string };
+export type Pairing = {
+  qx: string; qy: string; rpIdHash: string; name: string; exp: number; createdAt: number; address?: string;
+  credentialId?: string; origin?: string; pollHash?: string; verifiedAt?: number;
+};
 
 export type KycRecord = {
   /** Info: (20260930 - Luphia) 切換正式簽章者時標記：原型期的驗證不再有效，需要重新驗證（P3-A5） */
@@ -672,7 +705,8 @@ export type CardOrder = { owner: string; txHash: string; amount: string; paidAt:
 const storeFile = () => path.join(dataRoot(), "store.json");
 const EMPTY: Store = { handles: {}, profiles: {}, agents: {}, visa: [], visaChannels: {}, kyc: {}, kycChallenges: {}, cardOrders: {}, pairings: {}, tickets: {} };
 
-let lock: Promise<unknown> = Promise.resolve();
+// Info: (20261222 - Luphia) 同一程序的不同 Next.js 路由可能分開載入模組，須共用寫入序列以避免重複兌換授權碼。
+const writer = globalThis as typeof globalThis & { __cafecaStoreWrite?: Promise<unknown> };
 
 async function load(): Promise<Store> {
   try {
@@ -688,7 +722,7 @@ async function load(): Promise<Store> {
 }
 
 export async function read(): Promise<Store> {
-  await lock.catch(() => undefined);
+  await writer.__cafecaStoreWrite;
   return load();
 }
 
@@ -700,11 +734,11 @@ export function update<T>(fn: (s: Store) => T | Promise<T>): Promise<T> {
     const out = await fn(s);
     requireWritable();
     await fs.mkdir(path.dirname(FILE), { recursive: true });
-    await fs.writeFile(FILE + ".tmp", JSON.stringify(s, null, 2));
+    await fs.writeFile(FILE + ".tmp", JSON.stringify(s, null, 2), { mode: 0o600, flush: true });
     await fs.rename(FILE + ".tmp", FILE);
     return out;
   };
-  const next = lock.then(run, run);
-  lock = next.catch(() => undefined);
+  const next = (writer.__cafecaStoreWrite ?? Promise.resolve()).then(run);
+  writer.__cafecaStoreWrite = next.then(() => undefined, () => undefined);
   return next;
 }

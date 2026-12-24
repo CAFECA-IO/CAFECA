@@ -62,7 +62,7 @@ ID 一旦建立就不再改變；之後新增、移除、恢復金鑰都不影�
 ## 7. 既有 Boltchain 使用者的對應（不需要 Boltchain 節點）
 
 - **根金鑰**：舊身分地址可以在鏈下算出：`Clones.predictDeterministicAddress(舊帳戶實作, keccak256(abi.encode(qx, qy)), 舊工廠)`；舊工廠 `0x134d10Be…96dB`、舊實作 `0xf836cc4B…E6eb` 都在 `boltchain-testnet.json`。使用者以這把 Passkey 登入時，伺服器還原公鑰 → 算出舊地址 → 資料庫有這個身分的資料（代稱、KYC 等）就直接對應，identityId＝舊地址。
-- **後來加入的裝置**（QR 配對、恢復）：從 `store.pairings`（含 qx、qy、address）與 Boltchain 事件索引的封存（若有）匯入 `identity_keys`；都沒有時，請使用者先用原本建立身分的裝置登入，再重新加入其他裝置。
+- **後來加入的裝置**（QR 配對、恢復）以 `identityKeys` 與可驗證的鏈上紀錄為準。`store.pairings` 是短期配對資料，不作為恢復依據。
 - 既有使用者在 BorgChain 第一次用到資產時部署新錢包；舊錢包裡的測試網資產不搬。
 
 ## 8. 安全
@@ -113,12 +113,12 @@ ID 一旦建立就不再改變；之後新增、移除、恢復金鑰都不影�
   - 建立身分改為先在資料庫登記（Passkey 簽章證明持有金鑰），立即建立 session；登入與簽章驗證先查身分登記，再查鏈上同步的目錄。
 - **第 4 階段（錢包延遲部署）：已完成並上線**：建立身分時能部署就部署，失敗不影響身分；之後第一次送出鏈上操作時，`submitOp` 發現錢包未部署會自動附上 initCode（工廠與根金鑰由 `/api/identity/me` 取得）。限制：第一次部署須由根金鑰裝置簽署。
 - **第 3 階段（裝置新增／移除以資料庫為準）：已完成第一版**。
-  - 同意訊息 `src/lib/key-change.ts`：身分、動作、裝置 keyId、有效期限（5 分鐘），由現有裝置 Passkey 以 EIP-191 簽署（與條款同意相同簽法）。
-  - `POST /api/identity/keys`：鏈下驗證簽章（`verifyAccountSignature`）→ 防重放（`usedKeyChanges`）→ 更新 `identityKeys` → 稽核 `identity.key.add|remove`。
+  - [現行實作](identity-implementation.md)中，新憑證須先證明持有。既有登入裝置核對六位確認碼後，以 Passkey 核准限時三分鐘的 `security.add` 或 `security.remove`，綁定網站、身分、有效工作階段與操作內容。
+  - `POST /api/identity/keys` 在同一次儲存更新內驗證並消耗單次核准、檢查配對或移除條件及更新 `identityKeys`，完成後寫入稽核。
   - 權限與鏈上一致或更嚴格：只能增刪裝置金鑰（DAILY）；身分持有實體卡（MASTER，資料庫或鏈上鏡像任一）時只走鏈上流程；至少保留一把；不能用要被移除的金鑰同意移除自己。
   - 移除立即生效：`revokedBy: "user"` 的金鑰即使鏈上還在，登入（`accountsForKey`）與簽章驗證（`verifyAccountSignature`）都拒絕；鏈上同步不會把它復原。
   - 錢包合約同步：同意後前端接著送出 `addDailyKey`／`removeKey`；區塊鏈異常時保留為「錢包合約待同步」，在安全頁按「同步到錢包」／「從錢包移除」補送（由使用者簽署，不由伺服器代簽）。
   - 安全頁以 `/api/identity/me`（資料庫＋鏈上鏡像的 `onChain`、`pendingRemoval`）顯示裝置；讀不到錢包合約時仍可管理裝置。
-  - 裝置配對（QR）：既有裝置同意後資料庫立即生效，`/api/link/complete` 先查資料庫，新裝置不必等區塊鏈即可完成登入。
+  - 一般裝置核准加入後即可登入。查詢端須持有配對發起時的 Cookie。`/api/link/complete` 僅供需鏈上核准的情況，確認鏈上金鑰後才完成配對。
   - 恢復：實體卡恢復與平台備援恢復（時間鎖）維持鏈上流程；完成後由金鑰同步（key-sync）把新金鑰寫入、舊金鑰標記 `revokedBy: "chain"`。
   - 簡化：原規劃「使用者預簽的同步交易存入上鏈佇列，鏈恢復後自動送出」改為安全頁手動補送（UserOp 需要當下的 nonce 與費用，預簽容易失效）。

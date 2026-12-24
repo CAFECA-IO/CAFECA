@@ -2,6 +2,9 @@ import "server-only";
 import { getAddress, type Address } from "viem";
 import { writeAudit } from "./audit";
 import { removeAgentData } from "./agents";
+import { closing, forgetSession, removePrivateDevice } from "./access";
+import { openDocument } from "./document-storage";
+import { liveGrant } from "./mandate";
 import { removeSystemNotices } from "./system-notices";
 import { removeChatData } from "./chat-invites";
 import { removePairs } from "./borg/pairing";
@@ -48,6 +51,7 @@ export async function touchActivity(account: Address, force = false) {
   if (!force && now - (mem.touched.get(k) ?? 0) < TOUCH_INTERVAL) return;
   mem.touched.set(k, now);
   const cancelled = await update((s) => {
+    if (closing(s, k) || s.identities?.[k]?.closedAt) return false;
     s.accountActivity ??= {};
     s.accountActivity[k] = now;
     const d = s.accountDeletions?.[k];
@@ -164,11 +168,30 @@ export async function listAccounts(p: { q?: string; status?: string; limit?: num
   return { total: rows.length, rows: rows.slice(0, limit), policy: policy().account };
 }
 
-/** Info: (20261208 - Luphia) 刪除前需要人工處理的關聯（法人帳戶的建立者或申請人） */
-function blockersOf(s: Store, k: string): string[] {
-  return Object.values(s.entities ?? {})
-    .filter((e) => e.creator.toLowerCase() === k || e.application?.applicant.toLowerCase() === k)
+// Info: (20261224 - Luphia) 只回報待處理的類別。預先計算的主人地址也可能已收款，不能因沒有部署紀錄就刪除。
+export function blockersOf(s: Store, k: string): string[] {
+  k = k.toLowerCase();
+  const out = Object.values(s.entities ?? {})
+    .filter((e) => e.creator?.toLowerCase() === k || e.application?.applicant.toLowerCase() === k)
     .map((e) => `法人帳戶 ${e.displayName ?? e.entity}（建立者或驗證申請人）`);
+  if (s.borgOwners?.[k] || Object.values(s.borgDrones ?? {}).some(d => d.account === k && d.status !== "unlinked")) {
+    out.push("尚未確認 BORG 資產、代理及金鑰的退出狀態");
+  }
+  if (Object.values(s.mandates ?? {}).some(g => [g.member, g.representative].some(x => x.toLowerCase() === k) && liveGrant(s, g))) {
+    out.push("仍有有效的企業委任");
+  }
+  for (const [id, record] of Object.entries(s.documents ?? {})) {
+    if (!record.audience.some(x => x.toLowerCase() === k)) continue;
+    try {
+      const d = openDocument(id, record);
+      if (d.packet || d.cancellation || d.replacedBy || d.manifest.deadline <= Date.now()) continue;
+      out.push("有尚未結束的簽署文件");
+    } catch {
+      out.push("無法確認文件結案狀態");
+    }
+    break;
+  }
+  return out;
 }
 
 export async function accountDetail(id: string) {
@@ -246,7 +269,7 @@ export async function cancelDeletion(by: string, id: string, note: string) {
   const k = id.toLowerCase();
   const ok = await update((s) => {
     const d = s.accountDeletions?.[k];
-    if (d?.status !== "scheduled") return false;
+    if (d?.status !== "scheduled" || closing(s, k)) return false;
     d.status = "cancelled";
     d.cancelledAt = Date.now();
     d.cancelledBy = by;
@@ -286,23 +309,45 @@ export async function deleteAccount(by: string, id: string, confirm: string, opt
   }
   const blockers = blockersOf(s0, k);
   if (blockers.length) throw new Error(`需要先處理：${blockers.join("、")}`);
-  if (basis !== "inactive") {
-    const reason = `${BASIS_LABEL[basis]}：${(opts.reason ?? "").trim().slice(0, 200)}`;
-    await update((s) => {
-      const now = Date.now();
+  const lock = await update((s) => {
+    const now = Date.now();
+    const d = s.accountDeletions?.[k];
+    if (!s.identities?.[k] || s.identities[k].closedAt || closing(s, k) || blockersOf(s, k).length)
+      throw new Error("關戶條件已改變，請重新核對");
+    if (basis === "inactive") {
+      if (d?.status !== "scheduled" || d.scheduledAt !== s0.accountDeletions?.[k]?.scheduledAt ||
+        now < d.dueAt || lastActiveOf(s, k).at > d.scheduledAt) throw new Error("帳戶已使用或關戶狀態已改變");
+    } else {
+      const reason = `${BASIS_LABEL[basis]}：${(opts.reason ?? "").trim().slice(0, 200)}`;
       s.accountDeletions ??= {};
       s.accountDeletions[k] = { status: "scheduled", scheduledAt: now, scheduledBy: by, dueAt: now, reason, lastActiveAt: lastActiveOf(s, k).at };
       logEvent(s, k, "terminate", by, reason);
+    }
+    s.accountDeletions![k].closingAt = now;
+    return now;
+  });
+
+  const unlock = async (e: unknown): Promise<never> => {
+    await update(s => {
+      const d = s.accountDeletions?.[k];
+      if (d?.closingAt === lock) delete d.closingAt;
     });
-  }
+    throw e;
+  };
 
   const address = getAddress(ident.id);
   const handle = profileOf(s0, k)?.handle ?? null;
   // Info: (20261208 - Luphia) 先刪除 DropHere 帳戶（金鑰、聊天室、授權）；失敗時中止，保留金鑰以便重試
-  const chat = await deleteDropHereAccount(address);
+  const chat = await deleteDropHereAccount(address).catch(unlock);
 
   const removed = await update((s) => {
     const now = Date.now();
+    if (!closing(s, k) || s.accountDeletions?.[k]?.closingAt !== lock || blockersOf(s, k).length)
+      throw new Error("關戶條件已改變，請核對外部服務與待辦事項");
+    for (const session of Object.values(s.webSessions ?? {})) {
+      if (session.address.toLowerCase() === k) forgetSession(s, session.sid);
+    }
+    removePrivateDevice(s, k);
     const n = { devices: 0, handles: 0, profile: 0, chatRooms: 0, tickets: 0, pairings: 0, chatKey: 0, agents: 0, borg: 0, notices: 0, chatInvites: 0 };
     const i = s.identities![k];
     i.closedAt = now;
@@ -370,20 +415,17 @@ export async function deleteAccount(by: string, id: string, confirm: string, opt
         d.statusReason = "帳號已刪除";
         n.borg++;
       }
-    if (s.borgOwners?.[k]) {
-      delete s.borgOwners[k];
-      n.borg++;
-    }
     delete s.accountActivity?.[k];
     delete s.emailCodes?.[k];
     const del = s.accountDeletions![k];
+    delete del.closingAt;
     del.status = "deleted";
     del.deletedAt = now;
     del.deletedBy = by;
     del.removed = n;
     logEvent(s, k, "delete", by);
     return n;
-  });
+  }).catch(unlock);
   (await closedSet()).add(k);
   // Info: (20261208 - Luphia) 最後一封通知寄出後才刪除 Email
   const why =

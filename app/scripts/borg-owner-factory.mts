@@ -14,7 +14,7 @@ const pk = process.env.BORG_RELAYER_KEY as Hex | undefined;
 if (!pk) throw new Error("缺少 BORG_RELAYER_KEY");
 const art = JSON.parse(readFileSync(new URL("./artifacts/CafecaBorgOwnerFactory.json", import.meta.url), "utf8")) as { bytecode: Hex };
 const pub = createPublicClient({ transport: http(rpc) });
-const chain = defineChain({ id: await pub.getChainId(), name: "BorgChain", nativeCurrency: { name: "nanite", symbol: "NANITE", decimals: 18 }, rpcUrls: { default: { http: [rpc] } } });
+const chain = defineChain({ id: await pub.getChainId(), name: "BorgChain", nativeCurrency: { name: "BOLT", symbol: "BOLT", decimals: 18 }, rpcUrls: { default: { http: [rpc] } } });
 const w = createWalletClient({ account: privateKeyToAccount(pk), chain, transport: http(rpc) });
 const hash = await w.sendTransaction({ data: (art.bytecode + encodeAbiParameters([{ type: "address" }], [protocol]).slice(2)) as Hex });
 const r = await pub.waitForTransactionReceipt({ hash });

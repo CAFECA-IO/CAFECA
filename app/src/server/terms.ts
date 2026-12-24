@@ -1,4 +1,5 @@
 import "server-only";
+import { checkSession, type Actor } from "./access";
 import { createHash } from "crypto";
 import { existsSync, promises as fs } from "fs";
 import path from "path";
@@ -100,13 +101,16 @@ export async function termsStatus(me: Address) {
   };
 }
 
-export async function acceptTerms(me: Address, version: string, signature: Hex) {
+export async function acceptTerms(actor: Actor, origin: string, version: string, signature: Hex) {
+  const me = actor.address;
   const d = await termsDocs();
   if (version !== d.version) throw new HttpError(409, "條款已更新，請重新閱讀");
   // Info: (20261207 - Luphia) 鏈下驗證（計畫 I-1）：區塊鏈異常時仍可簽署同意
-  const sigCheck = await verifyAccountSignature(me, hashMessage(termsMessage(me, d.version, d.hash)), signature);
+  const sigCheck = await verifyAccountSignature(me, hashMessage(termsMessage(me, d.version, d.hash)), signature, origin);
   if (!sigCheck.ok) throw new HttpError(sigCheck.reason === "key-unavailable" ? 503 : 400, sigCheck.reason === "key-unavailable" ? SIGNATURE_ERROR[sigCheck.reason].message : "Passkey 簽章驗證失敗");
   await update((s) => {
+    checkSession(s, actor);
+    if (sigCheck.keyId !== actor.keyId) throw new HttpError(403, "請使用本次登入的 Passkey");
     s.termsConsents ??= {};
     const k = me.toLowerCase();
     s.termsConsents[k] = [...(s.termsConsents[k] ?? []).filter((c) => !(c.version === d.version && c.hash === d.hash)), { version: d.version, hash: d.hash, at: Date.now(), signature }];

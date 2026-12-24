@@ -8,6 +8,10 @@ import {CafecaBorgOwner, CafecaBorgOwnerFactory, IBorgProtocol} from "../src/bor
 
 /// @dev Borg 協定的最小模擬：主人登錄、撥款、控制者收回、主人操作
 contract MockBorgProtocol {
+    function credentialVersion() external pure returns (uint8) {
+        return 2;
+    }
+
     mapping(address => address) public ownerOf;
     mapping(address => uint256) public funded;
     mapping(address => uint256) public balance;

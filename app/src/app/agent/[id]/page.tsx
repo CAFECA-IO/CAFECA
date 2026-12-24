@@ -6,13 +6,16 @@ import Link from "next/link";
 import { useParams, useSearchParams } from "next/navigation";
 import { Suspense, useCallback, useEffect, useState } from "react";
 import { api } from "@/lib/client";
+import { approve } from "@/lib/approve";
+import { useWallet } from "@/components/wallet-provider";
+import { connectionFields, type ConsentTarget } from "@/lib/agent-consent";
 import { AgentTitle, SCOPE_TEXT, type PublicAgent } from "@/components/agent-ui";
 import { AppShell } from "@/components/app-shell";
 import { CheckIcon } from "@/components/icons";
 import { Button, Notice, Panel, Switch, cx, errMsg, inputCls, useToast } from "@/components/ui";
 
 type Connection = { scopes: string[]; shareHandle: boolean; emailImportant: boolean; expiresAt: number | null; status: "active" | "revoked" | "expired"; blocked: boolean };
-type Info = { agent: PublicAgent; available: string[]; connection: Connection | null; hasEmail: boolean; hasHandle: boolean };
+type Info = { agent: PublicAgent; target: ConsentTarget | null; available: string[]; connection: Connection | null; hasEmail: boolean; hasHandle: boolean };
 
 const DAYS: { v: number | null; label: string }[] = [
   { v: 30, label: "30 天" },
@@ -33,6 +36,7 @@ export default function AgentConnectPage() {
 }
 
 function ConnectBody() {
+  const { wallet } = useWallet();
   const { id } = useParams<{ id: string }>();
   const ref = useSearchParams().get("ref") ?? undefined;
   const toast = useToast();
@@ -52,7 +56,7 @@ function ConnectBody() {
       setInfo(r);
       const usable = r.agent.scopes.filter((x) => r.available.includes(x));
       const c = r.connection?.status === "active" ? r.connection : null;
-      setScopes(c ? c.scopes : usable);
+      setScopes(c ? c.scopes.filter(s => usable.includes(s)) : []);
       setShareHandle(c?.shareHandle ?? false);
       setEmailImportant(c?.emailImportant ?? false);
     } catch (e) {
@@ -73,7 +77,16 @@ function ConnectBody() {
   const connect = async () => {
     setBusy("connect");
     try {
-      await api("/api/agents/connections", { agentId: agent.id, scopes, shareHandle, emailImportant, days, ref });
+      if (!wallet || !info.target) throw new Error("請先以自己的 Passkey 登入");
+      const params = { agentId: agent.id, scopes, shareHandle, emailImportant, days, ref };
+      const summary = scopes.map(x => SCOPE_TEXT[x]?.name ?? x).join("、");
+      const detail = [shareHandle && "提供代稱", emailImportant && "轉寄重要通知", ref && "提供連結參數 " + ref].filter(Boolean).join("、");
+      if (await confirm({ title: "授權「" + agent.name + "」？",
+        body: agent.company.name + " 提供「" + agent.purpose + "」。開放" + summary + (detail ? "、" + detail : "") +
+          "，" + (days ? "有效 " + days + " 天" : "不設期限") + "。代理可讀取你傳給它的文字。這次不授權簽署或支出。",
+        confirmLabel: "以 Passkey 授權" }) === false) return;
+      const proof = await approve(wallet, "agent.connect", connectionFields(info.target, params));
+      await api("/api/agents/connections", { ...params, proof });
       setDone(true);
     } catch (e) {
       toast(errMsg(e), "danger");

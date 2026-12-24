@@ -1,41 +1,51 @@
-import { getAddress, isAddress } from "viem";
-import { finalizeEntity, gcisLookup } from "@/server/entity";
-import { audit, requireReviewer } from "@/server/kyc-review";
-import { handle, HttpError } from "@/server/session";
+import { getAddress } from "viem";
+import { finalizeEntity, gcisLookup, entityEvidence } from "@/server/entity";
+import { audit, requireReviewer, requireStaff, whoOf } from "@/server/kyc-review";
+import { handle } from "@/server/session";
 import { read, update } from "@/server/store";
 
-/** Info: (20260929 - Luphia) 法人驗證人工複核（代理人申請）：列表、核准、退件 */
+import type { DeviceAssertion } from "@/server/passkey-auth/device-login";
+import { actionBody, actionOrigin, insist } from "@/server/authorization";
+import { decideReview, parseDecision, requestReview } from "@/server/enterprise-review";
+import { loadLeader } from "@/server/mandate";
+
 export const GET = handle(async (req: Request) => {
   const who = await requireReviewer("kyc");
   const status = new URL(req.url).searchParams.get("status") ?? "review";
   const s = await read();
   const list = Object.values(s.entities ?? {})
-    .filter((r) => r.application && (status === "all" || r.application.status === status))
+    .filter((r) => r.application && (status === "all" || (r.application.authority?.revocation ? "revoked" : r.application.status) === status))
     .sort((a, b) => (b.application?.at ?? 0) - (a.application?.at ?? 0))
-    .map((r) => ({ ...r, applicantHandle: r.application ? (s.profiles[r.application.applicant]?.handle ?? null) : null }));
-  return Response.json({ reviewer: who, entities: list });
+    .map((r) => {
+      const a = r.application!;
+      const auth = a.authority;
+      return { entity: r.entity, displayName: r.displayName, verified: r.verified, monitor: r.monitor,
+        applicantHandle: s.profiles[getAddress(a.applicant)]?.handle ?? null,
+        application: { ...a, authority: auth && { digest: auth.digest, expiresAt: auth.expiresAt,
+          documentLimit: auth.documentLimit, manageAgents: auth.manageAgents, revokedAt: auth.revocation?.at } } };
+    });
+  return Response.json({ reviewer: who, entities: list }, { headers: { "cache-control": "no-store" } });
 });
 
 export const POST = handle(async (req: Request) => {
-  const who = await requireReviewer("kyc");
-  const b = (await req.json().catch(() => ({}))) as { entity?: string; id?: string; decision?: string; note?: string };
-  if (!b.entity || !isAddress(b.entity)) throw new HttpError(400, "法人帳戶地址錯誤");
-  if (b.decision !== "approved" && b.decision !== "rejected") throw new HttpError(400, "決定錯誤");
-  const note = (b.note ?? "").trim().slice(0, 300);
-  if (b.decision === "rejected" && !note) throw new HttpError(400, "退件請填寫原因");
-  const entity = getAddress(b.entity);
-  // Info: (20260929 - Luphia) 核准前重新查一次商工登記
-  const cur = (await read()).entities?.[entity.toLowerCase()];
-  if (!cur?.application || cur.application.id !== b.id || cur.application.status !== "review") throw new HttpError(409, "案件狀態已改變，請重新整理");
-  const fresh = b.decision === "approved" ? await gcisLookup(cur.application.ubn) : cur.application.gcis;
-  if (b.decision === "approved" && (!fresh || fresh.status !== "核准設立")) throw new HttpError(409, `商工登記狀況已改變：${fresh?.status ?? "查無資料"}`);
-  await update((s) => {
-    const a = s.entities![entity.toLowerCase()].application!;
-    a.status = b.decision as "approved" | "rejected";
-    a.gcis = fresh;
-    a.review = { by: who, at: Date.now(), decision: b.decision as "approved" | "rejected", note: note || undefined };
-  });
-  await audit({ who, action: "entity.decide", entity, application: b.id, decision: b.decision, note });
-  if (b.decision === "approved") await finalizeEntity(entity, who);
-  return Response.json({ ok: true, result: (await read()).entities![entity.toLowerCase()].application?.result ?? null });
+  const staff = await requireStaff("kyc");
+  const who = whoOf(staff);
+  const b = await actionBody(req);
+  const origin = actionOrigin(req);
+  const d = parseDecision(b);
+  const entity = getAddress(d.entity);
+  const a = (await read()).entities?.[entity.toLowerCase()]?.application;
+  insist(a && a.id === d.id && a.status === (d.decision === "revoked" ? "approved" : "review"), "案件狀態已改變", 409);
+  if (b.prepare === true) {
+    const leader = d.decision === "approved" ? await loadLeader(entity, a.applicant, false) : "";
+    return Response.json(await update(s => requestReview(s, staff, origin, d, leader)));
+  }
+  insist(typeof b.nonce === "string" && b.credential, "請以複核人的 Passkey 重新確認");
+  const fresh = d.decision === "approved" ? await gcisLookup(a.ubn) : null;
+  if (d.decision === "approved") await entityEvidence(entity, a);
+  const leader = d.decision === "approved" ? await loadLeader(entity, a.applicant, false) : "";
+  await update(s => decideReview(s, staff, origin, d, b.nonce as string, b.credential as DeviceAssertion, fresh, leader));
+  await audit({ who, action: "entity.decide", entity, application: d.id, decision: d.decision });
+  if (d.decision === "approved") await finalizeEntity(entity, who, d.id);
+  return Response.json({ ok: true });
 });

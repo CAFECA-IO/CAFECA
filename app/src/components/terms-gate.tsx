@@ -2,12 +2,11 @@
 
 import { CardSkeleton } from "./skeleton";
 import { useCallback, useEffect, useState, type ReactNode } from "react";
-import { hashMessage } from "viem";
 
 import { api, type LocalWallet } from "@/lib/client";
 
 import { Button, Notice, Panel, errMsg } from "./ui";
-import { sign1271 } from "@/lib/keyring";
+import { approveAccountText } from "@/lib/approve";
 
 type Upcoming = { version: string; effectiveAt: number; summary: string[] } | null;
 type Status = { version: string; hash: string; draft: boolean; accepted: boolean; message: string; upcoming?: Upcoming };
@@ -44,7 +43,7 @@ export function TermsGate({ w, children }: { w: LocalWallet; children: ReactNode
     setBusy(true);
     setErr(null);
     try {
-      const { signature } = await sign1271(w, { hash: hashMessage(st.message) });
+      const { signature } = await approveAccountText(w, st.message);
       await api("/api/terms", { version: st.version, signature });
       await load();
     } catch (e) {

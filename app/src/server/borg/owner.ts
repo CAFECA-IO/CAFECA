@@ -1,4 +1,5 @@
 import "server-only";
+import { checkSession, closing, type Actor } from "../access";
 import { concat, encodeAbiParameters, getAddress, getContractAddress, type Address, type Hex } from "viem";
 import ownerArtifact from "../../../scripts/artifacts/CafecaBorgOwner.json";
 import { writeAudit } from "../audit";
@@ -6,6 +7,8 @@ import { ownerSaltInput, saltMac } from "./keys";
 import { HttpError } from "../session";
 import { read, update, type BorgOwner, type Store } from "../store";
 import { borgConfigDetail, requireBorg } from "./config";
+import { cafecaBorgOwnerFactoryAbi } from "@/lib/contracts/abis";
+import { borgPublic } from "./chain";
 
 /**
  * Info: (20261210 - Luphia)
@@ -54,7 +57,8 @@ export type RootKey = { keyId: Hex; qx: Hex; qy: Hex; rpIdHash: Hex };
  * 建立主人合約紀錄（還不部署）：需完成實名 L2；根 Passkey 由呼叫端提供，且已經以 WebAuthn 簽章證明持有
  * （見 relay.ts 的 enableOwner）。已有紀錄時原樣回傳（地址不變）。
  */
-export async function prepareOwner(account: string, k: RootKey): Promise<BorgOwner> {
+export async function prepareOwner(actor: Actor, k: RootKey): Promise<BorgOwner> {
+  const account = actor.address;
   const cfg = await requireBorg();
   const existing = await ownerOf(account);
   if (existing) return existing;
@@ -62,7 +66,19 @@ export async function prepareOwner(account: string, k: RootKey): Promise<BorgOwn
   if (!kycOf(s0, account).l2) throw new HttpError(403, "成為區塊鏈智能代理主人需先完成實名驗證（L2）");
   const salt = await ownerSalt(account);
   const owner = predictOwner(cfg.ownerFactory, cfg.protocol, salt, k.qx, k.qy, k.rpIdHash);
+  // Info: (20261224 - Luphia) 工廠內建的建立碼包含編譯資訊。即使介面相同，部署版本不符也不能沿用推算地址。
+  const client = await borgPublic();
+  const factory = { address: cfg.ownerFactory, abi: cafecaBorgOwnerFactoryAbi } as const;
+  const [chain, protocol, predicted] = await Promise.all([
+    client.getChainId(), client.readContract({ ...factory, functionName: "protocol" }),
+    client.readContract({ ...factory, functionName: "predict", args: [salt, k.qx, k.qy, k.rpIdHash] }),
+  ]).catch(() => { throw new HttpError(503, "無法確認主人合約工廠，請稍後再試"); });
+  if (cfg.chainId !== chain || lower(protocol) !== lower(cfg.protocol) || lower(owner) !== lower(predicted))
+    throw new HttpError(409, "工廠、協定或主人預測地址不同，未建立主人合約");
   const rec = await update(async (s) => {
+    checkSession(s, actor);
+    if (closing(s, account) || s.identities?.[lower(account)]?.closedAt || !kycOf(s, account).l2)
+      throw new HttpError(409, "帳戶狀態已變更，無法建立主人合約");
     s.borgOwners ??= {};
     if (s.borgOwners[lower(account)]) return s.borgOwners[lower(account)];
     const current = await borgConfigDetail(s.borgSettings ?? {});

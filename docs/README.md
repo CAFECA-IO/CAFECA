@@ -1,5 +1,12 @@
 # CAFECA 文件
 
+## 數位身分證產品策略
+
+- [實作、驗章與驗收方式](identity-implementation.md)列出目前可測功能、金鑰設定、未開放項目和必要的放行條件。
+- [安全與易用性設計](digital-identity-strategy.md)涵蓋個人及企業簽署、真人與 AI 對話、掛失復原及 BOLT 營運資金。
+- [AI 自動支出規則](agent-spending-policy.md)說明獨立 BOLT 預算、指定用途、期限、停用與結算。
+- [現況證據、缺口與驗收案例](digital-identity-review.md)列出各項能力的放行條件。這份盤點記錄實作前的狀態。
+
 ## 部署與遷移
 
 - [Caloud 部署與驗證](caloud.md)

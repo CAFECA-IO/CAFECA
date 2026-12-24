@@ -1,6 +1,7 @@
 import "server-only";
 import { randomBytes } from "crypto";
-import { encodeAbiParameters, encodeFunctionData, getAddress, hexToBytes, isAddress, keccak256, parseEther, formatEther, type Address, type Hex } from "viem";
+import { encodeAbiParameters, encodeFunctionData, keccak256, formatEther, type Address, type Hex } from "viem";
+import { checkReceipt, finishRelay, lastExecution, reserveRelay, unresolved, type RelayOperation } from "./executions";
 import { cafecaBorgOwnerAbi, cafecaBorgOwnerFactoryAbi } from "@/lib/contracts/abis";
 import { writeAudit } from "../audit";
 import { HttpError } from "../session";
@@ -8,10 +9,13 @@ import { read, update, type BorgOwner } from "../store";
 import { chainError, borgPublic, borgRelayer } from "./chain";
 import { requireBorg } from "./config";
 import { ownerOf, prepareOwner, type RootKey } from "./owner";
-import { directoryOf } from "../passkey-auth/key-directory";
-import { isKeyRevoked, rootKeyIdOf, upsertKeyFromChain } from "../passkey-auth/identities";
-import { verifyWebAuthn, type WebAuthnSig } from "../passkey-auth/webauthn-verify";
-import { accountsOfKey } from "../indexer";
+import { takeAction, verifyDeviceDigest } from "../authorization";
+import { executionCall, executeDigest, ownerFields, type ExecAction, type OwnerTerms } from "@/lib/borg-execution";
+import type { Proof } from "@/lib/authorization";
+export { executeDigest, type ExecAction } from "@/lib/borg-execution";
+import { accessVersion, usableKey, checkSession, type Actor } from "../access";
+import { rootKeyIdOf } from "../passkey-auth/identities";
+import type { WebAuthnSig } from "../passkey-auth/webauthn-verify";
 
 /**
  * Info: (20261210 - Luphia)
@@ -26,11 +30,6 @@ import { accountsOfKey } from "../indexer";
 const lower = (a: string) => a.toLowerCase();
 const DAY = 24 * 3600 * 1000;
 
-const PROTOCOL_ABI = [
-  { type: "function", name: "fund", stateMutability: "payable", inputs: [{ name: "drone", type: "address" }], outputs: [] },
-  { type: "function", name: "transferFrom", stateMutability: "nonpayable", inputs: [{ name: "drone", type: "address" }, { name: "to", type: "address" }, { name: "amount", type: "uint256" }], outputs: [] },
-] as const;
-
 async function checkQuota(account: string) {
   const cfg = await requireBorg();
   const n = ((await read()).borgRelays ?? []).filter((r) => r.account === lower(account) && r.at > Date.now() - DAY).length;
@@ -40,7 +39,7 @@ async function checkQuota(account: string) {
 async function recordRelay(account: string, kind: "deploy" | "execute", tx: string) {
   await update((s) => {
     s.borgRelays ??= [];
-    s.borgRelays = s.borgRelays.filter((r) => r.at > Date.now() - 7 * DAY);
+    s.borgRelays = s.borgRelays.filter((r) => r.operation?.status === "pending" || r.at > Date.now() - 7 * DAY);
     s.borgRelays.push({ account: lower(account), kind, tx, at: Date.now() });
   });
 }
@@ -50,28 +49,27 @@ async function isDeployed(owner: string) {
   return !!code && code !== "0x";
 }
 
-const ownerChallenges = () => ((globalThis as unknown as { cafecaBorgOwnerCh?: Map<string, { challenge: Hex; exp: number }> }).cafecaBorgOwnerCh ??= new Map());
-
-/** Info: (20261210 - Luphia) 建立主人合約前的 challenge：會員以這台裝置的 Passkey 簽署，證明持有將成為根 Passkey 的金鑰 */
-export async function ownerChallenge(account: string) {
-  await requireBorg();
-  const challenge = keccak256(encodeAbiParameters([{ type: "string" }, { type: "address" }, { type: "bytes32" }], ["cafeca-borg-owner-enable", getAddress(account), `0x${randomBytes(32).toString("hex")}`]));
-  ownerChallenges().set(lower(account), { challenge, exp: Date.now() + 5 * 60_000 });
-  return { challenge };
+export async function ownerTerms(actor: Actor): Promise<OwnerTerms> {
+  const cfg = await requireBorg();
+  return { chainId: cfg.chainId, factory: cfg.ownerFactory, protocol: cfg.protocol, keyId: actor.keyId };
 }
 
-export type EnableProof = { challenge: Hex; passkey: { keyId: Hex; qx: Hex; qy: Hex }; sig: WebAuthnSig };
+export async function approveOwner(actor: Actor, origin: string, proof: Proof) {
+  const terms = await ownerTerms(actor);
+  const verified = await update(s => takeAction(s, actor, origin, "borg.owner", ownerFields(terms), proof));
+  return enableOwner(actor, { keyId: actor.keyId, qx: verified.qx, qy: verified.qy, rpIdHash: verified.rpIdHash }, terms);
+}
 
-/**
- * Info: (20261210 - Luphia)
- * 建立（必要時部署）主人合約。根 Passkey＝會員剛簽署 challenge 的這把金鑰：
- * - 簽章以 WebAuthn 驗證，rpIdHash 取自簽章的 authenticatorData（不信任前端提供的值）；
- * - 這把金鑰必須屬於這個身分：資料庫的裝置金鑰、鏈下金鑰目錄或鏈上 Keyring 任一處有效即可（與登入的判斷相同），
- *   只在鏈上或目錄的金鑰會補進資料庫。
- */
-export async function enableOwner(account: string, proof?: EnableProof, proven?: RootKey): Promise<BorgOwner> {
-  const existing = await ownerOf(account);
-  const rec = existing ?? (await prepareOwner(account, proven ?? (await provenRootKey(account, proof))));
+// Info: (20261224 - Luphia) 僅接受已核准的根憑證。初次建立與重試部署都必須固定工廠、網路與協定。
+export async function enableOwner(actor: Actor, key: RootKey, terms: OwnerTerms): Promise<BorgOwner> {
+  const account = actor.address;
+  const rec = await prepareOwner(actor, key);
+  const current = await ownerTerms(actor);
+  checkSession(await read(), actor);
+  if (rec.chainId !== terms.chainId || lower(rec.factory) !== lower(terms.factory) || terms.keyId !== actor.keyId ||
+      current.chainId !== terms.chainId || lower(current.factory) !== lower(terms.factory) ||
+      lower(current.protocol) !== lower(terms.protocol) || (!rec.deployedAt && lower(rec.keyId) !== lower(actor.keyId)))
+    throw new HttpError(409, "主人合約的裝置、工廠或網路已變更，請重新核對");
   if (rec.deployedAt) return rec;
   if (await isDeployed(rec.owner)) {
     return update((s) => {
@@ -82,6 +80,7 @@ export async function enableOwner(account: string, proof?: EnableProof, proven?:
   }
   await checkQuota(account);
   const w = await borgRelayer();
+  checkSession(await read(), actor);
   const hash = await w
     .writeContract({
       address: rec.factory as Address,
@@ -107,91 +106,46 @@ export async function enableOwner(account: string, proof?: EnableProof, proven?:
 
 // Info: (20261210 - Luphia) ───────────────────────── 執行：組呼叫 → Passkey 簽 → 代送 ─────────────────────────
 
-export type ExecAction =
-  | { kind: "fund"; drone: string; amount: string }
-  | { kind: "reclaim"; drone: string; amount: string }
-  | { kind: "add-passkey"; qx: string; qy: string; rpIdHash: string }
-  | { kind: "remove-passkey"; keyId: string };
-
-type Pending = { account: string; owner: Address; target: Address; value: bigint; data: Hex; nonce: bigint; deadline: bigint; digest: Hex; action: ExecAction; exp: number };
+type Pending = { sid: string; origin: string; chainId: number; protocol: Address; version: number; account: string; owner: Address; target: Address; value: bigint; data: Hex; nonce: bigint; deadline: bigint; digest: Hex; action: ExecAction; exp: number };
 
 const g = globalThis as unknown as { cafecaBorgPending?: Map<string, Pending> };
 const pending = () => (g.cafecaBorgPending ??= new Map());
 
-export function executeDigest(chainId: number, owner: Address, target: Address, value: bigint, data: Hex, nonce: bigint, deadline: bigint): Hex {
-  return keccak256(
-    encodeAbiParameters(
-      [{ type: "string" }, { type: "uint256" }, { type: "address" }, { type: "address" }, { type: "uint256" }, { type: "bytes32" }, { type: "uint256" }, { type: "uint64" }],
-      ["cafeca-borg-owner-execute", BigInt(chainId), owner, target, value, keccak256(data), nonce, deadline],
-    ),
-  );
-}
-
-function nanite(amount: string) {
-  if (!/^\d+(\.\d{1,18})?$/.test(amount.trim())) throw new HttpError(400, "金額格式錯誤");
-  const v = parseEther(amount.trim());
-  if (v <= 0n) throw new HttpError(400, "金額需大於 0");
-  return v;
-}
-
-export async function prepareExecute(account: string, action: ExecAction) {
+export async function prepareExecute(actor: Actor, origin: string, action: ExecAction) {
+  const account = actor.address;
   const cfg = await requireBorg();
   const rec = await ownerOf(account);
   if (!rec?.deployedAt) throw new HttpError(409, "請先啟用主人合約");
   const owner = rec.owner as Address;
-  let target: Address = owner;
-  let value = 0n;
-  let data: Hex;
-  let summary: string;
-  switch (action.kind) {
-    case "fund":
-    case "reclaim": {
-      if (!isAddress(action.drone)) throw new HttpError(400, "區塊鏈智能代理地址格式錯誤");
-      const drone = getAddress(action.drone);
-      const amount = nanite(action.amount);
-      target = cfg.protocol;
-      if (action.kind === "fund") {
-        value = amount;
-        data = encodeFunctionData({ abi: PROTOCOL_ABI, functionName: "fund", args: [drone] });
-        summary = `撥 ${formatEther(amount)} nanite 給區塊鏈智能代理 ${drone}`;
-      } else {
-        data = encodeFunctionData({ abi: PROTOCOL_ABI, functionName: "transferFrom", args: [drone, owner, amount] });
-        summary = `從區塊鏈智能代理 ${drone} 收回 ${formatEther(amount)} nanite 到主人合約`;
-      }
-      break;
-    }
-    case "add-passkey": {
-      data = encodeFunctionData({ abi: cafecaBorgOwnerAbi, functionName: "addPasskey", args: [action.qx as Hex, action.qy as Hex, action.rpIdHash as Hex] });
-      summary = "讓另一台裝置的 Passkey 也能管理主人合約";
-      // Info: (20261211 - Luphia) 只能加入這個身分自己的裝置金鑰
-      const keyId = rootKeyIdOf(action.qx as Hex, action.qy as Hex).toLowerCase();
-      const k = (await read()).identityKeys?.[lower(account)]?.[keyId];
-      if (!k || k.revokedAt || k.rpIdHash.toLowerCase() !== lower(action.rpIdHash)) throw new HttpError(403, "只能加入你帳號中的裝置 Passkey");
-      break;
-    }
-    case "remove-passkey": {
-      if (!/^0x[0-9a-fA-F]{64}$/.test(action.keyId)) throw new HttpError(400, "keyId 格式錯誤");
-      data = encodeFunctionData({ abi: cafecaBorgOwnerAbi, functionName: "removePasskey", args: [action.keyId as Hex] });
-      summary = "讓這台裝置的 Passkey 不能再管理主人合約";
-      break;
-    }
-    default:
-      throw new HttpError(400, "不支援的操作");
+  if (rec.chainId !== cfg.chainId) throw new HttpError(409, "主人合約所屬網路不符");
+  const scope = { chainId: cfg.chainId, owner, protocol: cfg.protocol };
+  let call;
+  try { call = executionCall(scope, action); }
+  catch { throw new HttpError(400, "操作、地址、金額或裝置格式錯誤"); }
+  const { target, value, data } = call;
+  const state = await read();
+  checkSession(state, actor);
+  if (unresolved(state, account)) throw new HttpError(409, "前一筆交易待確認，請先查詢原交易");
+  if (action.kind === "add-passkey") {
+    const keyId = rootKeyIdOf(action.qx as Hex, action.qy as Hex);
+    const k = usableKey(state, account, keyId);
+    if (!k || k.keyClass !== 1 || lower(k.rpIdHash) !== lower(action.rpIdHash))
+      throw new HttpError(403, "只能加入你帳號中有效的裝置 Passkey");
   }
   const pub = await borgPublic();
   const ok = await pub.readContract({ address: owner, abi: cafecaBorgOwnerAbi, functionName: "allowed", args: [target, value, data] });
   if (!ok) throw new HttpError(403, action.kind === "fund" || action.kind === "reclaim" ? "只能撥款給、或收回自己是主人的區塊鏈智能代理" : "主人合約不允許這個操作");
   if (value > 0n) {
     const bal = await pub.getBalance({ address: owner });
-    if (bal < value) throw new HttpError(409, `主人合約餘額不足（目前 ${formatEther(bal)} nanite）`);
+    if (bal < value) throw new HttpError(409, `主人合約餘額不足（目前 ${formatEther(bal)} BOLT）`);
   }
   const nonce = await pub.readContract({ address: owner, abi: cafecaBorgOwnerAbi, functionName: "nonce" });
   const deadline = BigInt(Math.floor(Date.now() / 1000) + 600);
   const digest = executeDigest(cfg.chainId, owner, target, value, data, nonce, deadline);
   const id = randomBytes(12).toString("base64url");
-  pending().set(id, { account: lower(account), owner, target, value, data, nonce, deadline, digest, action, exp: Date.now() + 10 * 60_000 });
+  pending().set(id, { ...scope, sid: actor.sid, origin, version: accessVersion(state, account), account: lower(account), target, value, data, nonce, deadline, digest, action, exp: Date.now() + 10 * 60_000 });
   for (const [k, p] of pending()) if (p.exp < Date.now()) pending().delete(k);
-  return { id, digest, summary, rootKeyId: rec.keyId };
+  return { ...scope, id, digest, keyId: actor.keyId, nonce: nonce.toString(), deadline: deadline.toString() };
 }
 
 export type WebAuthnSigInput = { authenticatorData: Hex; clientDataJSON: string; challengeIndex: string | number; typeIndex: string | number; r: Hex; s: Hex };
@@ -208,10 +162,15 @@ export function encodePasskeySig(keyId: Hex, sig: WebAuthnSigInput): Hex {
   return encodeAbiParameters([{ type: "uint8" }, { type: "bytes" }], [1, inner]);
 }
 
-export async function submitExecute(account: string, id: string, keyId: Hex, sig: WebAuthnSigInput) {
+export async function submitExecute(actor: Actor, origin: string, id: string, keyId: Hex, sig: WebAuthnSigInput) {
+  const account = actor.address;
   const p = pending().get(id);
-  if (!p || p.account !== lower(account) || p.exp < Date.now()) throw new HttpError(410, "這筆操作已過期，請重新開始");
+  if (!p || p.sid !== actor.sid || p.origin !== origin || actor.keyId !== lower(keyId) || p.account !== lower(account) || p.exp <= Date.now()) throw new HttpError(410, "這筆操作已過期，請重新開始");
   pending().delete(id);
+  const signer = usableKey(await read(), account, keyId);
+  if (!signer || signer.keyClass !== 1 || !verifyDeviceDigest(p.digest, origin, actor.keyId, signer, {
+    ...sig, typeIndex: String(sig.typeIndex), challengeIndex: String(sig.challengeIndex),
+  })) throw new HttpError(403, "請重新以本次登入的 Passkey 核准");
   await checkQuota(account);
   const signature = encodePasskeySig(keyId, sig);
   const pub = await borgPublic();
@@ -223,61 +182,75 @@ export async function submitExecute(account: string, id: string, keyId: Hex, sig
     const msg = (e as Error).message;
     throw new HttpError(400, /BadSignature/.test(msg) ? "簽章不被主人合約接受：請使用啟用區塊鏈智能代理主人時的裝置，或先把這台裝置加入主人合約" : `主人合約拒絕這筆操作：${msg.slice(0, 160)}`);
   }
-  const hash = await w.writeContract({ address: p.owner, abi: cafecaBorgOwnerAbi, functionName: "execute", args }).catch((e) => {
-    throw chainError(e, "送出操作");
+  const cfg = await requireBorg();
+  if (p.chainId !== cfg.chainId || lower(p.protocol) !== lower(cfg.protocol) || pub.chain.id !== p.chainId ||
+    w.chain.id !== p.chainId || await pub.getChainId() !== p.chainId)
+    throw new HttpError(409, "網路或主人合約已變更，請重新核對");
+  const target = p.action.kind === "add-passkey" ? rootKeyIdOf(p.action.qx as Hex, p.action.qy as Hex) : null;
+  const request = await w.prepareTransactionRequest({ to: p.owner,
+    data: encodeFunctionData({ abi: cafecaBorgOwnerAbi, functionName: "execute", args }) });
+  const raw = await w.signTransaction(request);
+  const tx = keccak256(raw);
+  const op: RelayOperation = { tx, owner: p.owner, target: p.target, value: p.value.toString(), nonce: p.nonce.toString(),
+    selector: p.data.slice(0, 10) as Hex, relayer: w.account.address, relayerNonce: request.nonce, chainId: p.chainId,
+    deadline: Number(p.deadline) * 1000, status: "pending", summary: executionCall(p, p.action).summary };
+  await update(current => {
+    if (p.version !== accessVersion(current, account) || (target && !usableKey(current, account, target)))
+      throw new HttpError(409, "裝置權限已變更，請重新確認");
+    reserveRelay(current, actor, op, cfg.relayPerDay);
   });
-  await recordRelay(account, "execute", hash);
-  const receipt = await pub.waitForTransactionReceipt({ hash, timeout: 60_000 });
-  if (receipt.status !== "success") throw new HttpError(502, "鏈上執行失敗");
-  await writeAudit({ who: lower(account), action: `borg.execute.${p.action.kind}`, owner: p.owner, tx: hash, value: p.value.toString() });
-  return { tx: hash };
+  // Info: (20261224 - Luphia) 節點未回覆時不能假定交易沒送出。只查原雜湊，不重送、不保存已簽交易內容。
+  const sent = await pub.sendRawTransaction({ serializedTransaction: raw }).catch(() => null);
+  if (sent !== tx) return lastExecution(await read(), account)!;
+  return reconcileExecution(actor, tx, true);
 }
 
-/** Info: (20261210 - Luphia) 主人合約的 nanite 餘額 */
+export async function reconcileExecution(actor: Actor, tx: Hex, wait = false) {
+  const snapshot = await read();
+  checkSession(snapshot, actor);
+  const account = actor.address;
+  const op = unresolved(snapshot, account);
+  const last = lastExecution(snapshot, account);
+  if (!op || op.tx !== tx) {
+    if (last && last.tx === tx) return last;
+    throw new HttpError(404, "找不到這筆待確認交易");
+  }
+  const pub = await borgPublic();
+  if (pub.chain.id !== op.chainId || await pub.getChainId().catch(() => null) !== op.chainId) return last!;
+  const receipt = await (wait ? pub.waitForTransactionReceipt({ hash: tx, timeout: 12_000 }) :
+    pub.getTransactionReceipt({ hash: tx })).catch(() => null);
+  let outcome: Pick<RelayOperation, "status" | "block" | "fee"> | null = receipt ? checkReceipt(op, receipt) : null;
+  if (!receipt && Date.now() > op.deadline) {
+    const block = await pub.getBlock({ blockTag: "latest" }).catch(() => null);
+    if (block && block.timestamp * 1000n > BigInt(op.deadline)) {
+      const nonce = await pub.readContract({ address: op.owner, abi: cafecaBorgOwnerAbi, functionName: "nonce",
+        blockNumber: block.number }).catch(() => null);
+      if (nonce?.toString() === op.nonce) outcome = { status: "expired", block: block.number.toString() };
+    }
+  }
+  if (outcome && await update(s => finishRelay(s, account, tx, outcome))) {
+    await writeAudit({ who: lower(account), action: "borg.execute." + outcome.status, owner: op.owner, tx,
+      value: op.value, block: outcome.block, fee: outcome.fee });
+  }
+  return lastExecution(await read(), account)!;
+}
+
+/** Info: (20261210 - Luphia) 主人合約的 BOLT 餘額 */
 export async function ownerBalance(owner: string) {
   return formatEther(await (await borgPublic()).getBalance({ address: owner as Address }));
 }
 
-async function provenRootKey(account: string, proof?: EnableProof): Promise<RootKey> {
-  if (!proof?.passkey || !proof.sig || !proof.challenge) throw new HttpError(400, "請以這台裝置的 Passkey 確認後再建立主人合約");
-  const ch = ownerChallenges().get(lower(account));
-  ownerChallenges().delete(lower(account));
-  if (!ch || ch.exp < Date.now() || ch.challenge.toLowerCase() !== proof.challenge.toLowerCase()) throw new HttpError(409, "確認已逾時，請再按一次建立主人合約");
-  return verifyAccountPasskey(account, proof.challenge, proof.passkey, proof.sig);
-}
-
-/**
- * Info: (20261211 - Luphia)
- * 驗證會員以 Passkey 簽了 digest：簽章以 WebAuthn 驗證（rpIdHash 取自 authenticatorData），
- * 這把金鑰屬於這個身分（資料庫、鏈下目錄或鏈上 Keyring 任一處有效；只在鏈上或目錄的補進資料庫）。
- * 回傳這把金鑰（可作為主人合約的根 Passkey）。
- */
-export async function verifyAccountPasskey(account: string, digest: Hex, passkey: { keyId: Hex; qx: Hex; qy: Hex } | undefined, sig: WebAuthnSig | undefined): Promise<RootKey> {
-  if (!passkey || !sig) throw new HttpError(400, "請以這台裝置的 Passkey 確認");
-  const proof = { challenge: digest, passkey, sig };
-  const { keyId, qx, qy } = proof.passkey;
-  if (rootKeyIdOf(qx, qy).toLowerCase() !== keyId.toLowerCase()) throw new HttpError(400, "Passkey 公鑰與 keyId 不符");
-  const ad = proof.sig.authenticatorData;
-  if (!/^0x[0-9a-fA-F]{74,}$/.test(ad)) throw new HttpError(400, "Passkey 簽章格式錯誤");
-  const rpIdHash = ad.slice(0, 66).toLowerCase() as Hex;
-  if (!verifyWebAuthn(hexToBytes(proof.challenge), proof.sig, rpIdHash, qx, qy)) throw new HttpError(401, "Passkey 簽章驗證失敗，請再試一次");
-
-  // Info: (20261210 - Luphia) 這把金鑰是否屬於這個身分（與登入相同的三個來源）
+// Info: (20261224 - Luphia) 保留配對規格的簽名格式，另核對實際登入、網站來源和本站已登記的公鑰。
+export async function verifyAccountPasskey(actor: Actor, origin: string, digest: Hex,
+  passkey: { keyId: Hex; qx: Hex; qy: Hex } | undefined, sig: WebAuthnSig | undefined): Promise<RootKey> {
   const s = await read();
-  const id = lower(account);
-  const dbKey = s.identityKeys?.[id]?.[keyId.toLowerCase()];
-  let known = !!dbKey && !dbKey.revokedAt && dbKey.qx.toLowerCase() === qx.toLowerCase() && dbKey.qy.toLowerCase() === qy.toLowerCase();
-  if (!known && !dbKey?.revokedAt) {
-    const dir = directoryOf(s)[id]?.[keyId.toLowerCase()];
-    const inDir = !!dir && dir.qx.toLowerCase() === qx.toLowerCase() && dir.qy.toLowerCase() === qy.toLowerCase();
-    const onChain = inDir || (await accountsOfKey(keyId).catch(() => [] as Address[])).some((a) => lower(a) === id);
-    if (onChain && !(await isKeyRevoked(getAddress(account), keyId))) {
-      await upsertKeyFromChain(getAddress(account), keyId, { qx, qy, rpIdHash, keyClass: dir?.keyClass ?? 1, addedAt: Math.floor(Date.now() / 1000) });
-      known = true;
-    }
-  }
-  if (!known) throw new HttpError(403, "這把 Passkey 不屬於目前登入的帳號，或已從帳號移除");
-  return { keyId, qx, qy, rpIdHash };
+  checkSession(s, actor);
+  const key = usableKey(s, actor.address, actor.keyId);
+  if (!key || key.keyClass !== 1 || !passkey || !sig || lower(passkey.keyId ?? "") !== actor.keyId ||
+    lower(key.qx) !== lower(passkey.qx ?? "") || lower(key.qy) !== lower(passkey.qy ?? "") ||
+    !verifyDeviceDigest(digest, origin, actor.keyId, key, { ...sig, typeIndex: String(sig.typeIndex), challengeIndex: String(sig.challengeIndex) }))
+    throw new HttpError(403, "請重新以本次登入的 Passkey 確認配對");
+  return { keyId: actor.keyId, qx: key.qx as Hex, qy: key.qy as Hex, rpIdHash: key.rpIdHash as Hex };
 }
 
 /**
@@ -289,13 +262,13 @@ export async function ownerDevices(account: string) {
   const rec = await ownerOf(account);
   if (!rec?.deployedAt) return [];
   const s = await read();
-  const keys = Object.entries(s.identityKeys?.[lower(account)] ?? {}).filter(([, k]) => !k.revokedAt && k.keyClass !== 2);
+  const keys = Object.entries(s.identityKeys?.[lower(account)] ?? {}).filter(([, k]) => k.keyClass === 1);
   const pub = await borgPublic();
   const out = [];
   for (const [keyId, k] of keys) {
     const p = await pub.readContract({ address: rec.owner as Address, abi: cafecaBorgOwnerAbi, functionName: "passkeys", args: [keyId as Hex] }).catch(() => null);
     const onContract = !!p && (BigInt(p[0]) !== 0n || BigInt(p[1]) !== 0n);
-    out.push({ keyId, label: k.label ?? null, addedAt: k.addedAt, qx: k.qx, qy: k.qy, rpIdHash: k.rpIdHash, onContract, root: keyId === lower(rec.keyId) });
+    out.push({ keyId, revoked: !!k.revokedAt, unknown: !p, label: k.label ?? null, addedAt: k.addedAt, qx: k.qx, qy: k.qy, rpIdHash: k.rpIdHash, onContract, root: keyId === lower(rec.keyId) });
   }
   return out.sort((a, b) => Number(b.onContract) - Number(a.onContract) || a.addedAt - b.addedAt);
 }

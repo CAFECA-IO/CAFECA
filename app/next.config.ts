@@ -30,7 +30,10 @@ function loadLocalDeployment(network: { key: string }) {
 const NETWORK = loadNetwork();
 loadLocalDeployment(NETWORK);
 
+// Info: (20261224 - Luphia) 掛載的身分資料、代表權佐證、文件和通訊紀錄只屬於執行中的環境。
+const runtimeOnly = ["./data/**/*", "./data-next/**/*", "./migration-control/**/*", "./.migration-*/**/*"];
 const nextConfig: NextConfig = {
+  outputFileTracingExcludes: { "/*": runtimeOnly, "next-server": runtimeOnly },
   // Info: (20261221 - Luphia) 只有容器會搬移 standalone 輸出。自管主機用 next start，工作目錄須保留原有資料卷與設定。
   ...(process.env.CAFECA_STANDALONE === "1" ? { output: "standalone" as const } : {}),
   env: {

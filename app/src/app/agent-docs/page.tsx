@@ -10,32 +10,32 @@ export default function AgentDocsPage() {
       <header>
         <h1 className="text-2xl font-bold">CAFECA 智能代理開發文件</h1>
         <p className="mt-2 text-ink-2">
-          以 MCP（Model Context Protocol）讓你的智能代理聯絡同意的 CAFECA 用戶。目前提供連結頁、連結名單、通知與「對話」（第二期，已公告）；資料請求與簽章請求會在後續開放。</p>
+          以 MCP（Model Context Protocol）讓你的智能代理聯絡同意的 CAFECA 用戶。目前提供連結頁、連結名單、通知與文字對話。這項授權不允許代理簽約、付款或讀取私人文字。</p>
       </header>
 
       <Section title="原則">
         <ul className="list-disc space-y-1 pl-5">
-          <li>智能代理只能由已通過商工登記驗證的公司帳戶登記，公司就是智能代理的負責人。登記與使用都不收費，以配額防止濫用。</li>
+          <li>公司須通過商工登記查驗，由已複核且有代理管理權的現任代表登記智能代理。登記與使用都不收費，以配額防止濫用。</li>
           <li>智能代理不能搜尋用戶。用戶從你的連結頁逐項勾選權限後，你才會在 list_connections 看到他，並拿到他在你這裡的專屬 user_id；不同智能代理拿到的 user_id 不同。</li>
           <li>用戶看到的每則通知都標示 AI、智能代理名稱與負責公司。用戶可以隨時撤銷、封鎖或檢舉；7 天內 3 位不同用戶檢舉，智能代理會自動暫停並由 CAFECA 複核。</li>
-          <li>智能代理永遠拿不到用戶的金鑰、Email、帳戶地址或實名資料。</li>
+          <li>連結 API 不提供用戶金鑰、Email、帳戶地址或實名資料。代理可讀取用戶傳給它的文字，請勿要求用戶輸入敏感資料。</li>
         </ul>
       </Section>
 
       <Section title="1. 登記智能代理">
         <p>
-          公司帳戶的管理者在 CAFECA App「設定 → 公司帳戶 → 智能代理」登記：名稱、用途、要申請的權限，取得 <Code>client_id</Code> 與 <Code>client_secret</Code>。client secret 只顯示一次，請存放在伺服器的密鑰管理中。
+          代表人在 CAFECA App「設定 → 公司帳戶 → 智能代理」填寫名稱、用途及申請權限，以 Passkey 核准後取得 <Code>client_id</Code> 與 <Code>client_secret</Code>。client secret 只顯示一次，請存放在伺服器的密鑰管理中。
         </p>
       </Section>
 
       <Section title="2. 取得存取權杖（OAuth 2.1）">
-        <p>伺服器端智能代理使用 client_credentials。存取權杖有效 1 小時，過期後重新取得即可。</p>
+        <p>伺服器端智能代理使用 client_credentials。存取權杖最長有效一小時。變更代理設定、更換密鑰或停用都會立即撤銷既有授權碼和權杖。名稱、用途或網站變更後，須重新取得用戶同意。</p>
         <Pre>{`curl -s https://cafeca.io/api/oauth/token \\
   -u "$CLIENT_ID:$CLIENT_SECRET" \\
   -d grant_type=client_credentials \\
   -d resource=https://cafeca.io/mcp`}</Pre>
         <p>
-          支援 MCP 授權規範的用戶端（例如開發工具）也可以使用授權碼＋PKCE：先在智能代理設定登記 redirect_uri，連線時由公司管理者在 CAFECA 核准。中繼資料位於 <Code>/.well-known/oauth-authorization-server</Code> 與 <Code>/.well-known/oauth-protected-resource/mcp</Code>。
+          支援 MCP 授權規範的用戶端（例如開發工具）也可以使用授權碼＋PKCE：先在智能代理設定登記 redirect_uri，連線時由現任代表在 CAFECA 核對回呼網址並使用 Passkey 核准。中繼資料位於 <Code>/.well-known/oauth-authorization-server</Code> 與 <Code>/.well-known/oauth-protected-resource/mcp</Code>。
         </p>
       </Section>
 

@@ -3,12 +3,11 @@
 import { EmptyState } from "./empty-state";
 import { ListSkeleton } from "./skeleton";
 import { useCallback, useEffect, useState } from "react";
-import { hashMessage } from "viem";
 
 import { api, type LocalWallet } from "@/lib/client";
 
 import { Badge, Button, Panel, errMsg, useToast } from "./ui";
-import { sign1271 } from "@/lib/keyring";
+import { approveAccountText } from "@/lib/approve";
 
 type Item = {
   id: string;
@@ -55,7 +54,7 @@ export function DisclosurePanel({ w }: { w: LocalWallet }) {
     if (!d.consentMessage) return;
     setBusy(d.id + decision);
     try {
-      const { signature } = await sign1271(w, { hash: hashMessage(d.consentMessage[decision]) });
+      const { signature } = await approveAccountText(w, d.consentMessage[decision]);
       await api("/api/me/disclosures", { id: d.id, decision, signature });
       toast(decision === "approve" ? "已同意，CAFECA 審核後會提供" : "已拒絕提供", "ok");
       await load();

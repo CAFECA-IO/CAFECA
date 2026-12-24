@@ -4,6 +4,9 @@ import Link from "next/link";
 import { useState } from "react";
 import type { Address } from "viem";
 import { api } from "@/lib/client";
+import { approve } from "@/lib/approve";
+import { inviteFields, type ConsentTarget } from "@/lib/agent-consent";
+import { useWallet } from "@/components/wallet-provider";
 import { AgentAvatar, AiBadge } from "@/components/agent-ui";
 import { useConfirm } from "@/components/admin-ui";
 import { PhoneIcon } from "@/components/call-view";
@@ -12,7 +15,7 @@ import { Button, Panel, cx, errMsg, short, useToast } from "@/components/ui";
 
 /** Info: (20261211 - Luphia) 聊天邀請與聯絡人（服務條款 2027-01 第五條第 4 項；開發計劃 C2） */
 export type Person = { address: Address; handle: string | null; linked: boolean };
-export type AgentRef = { id: string; name: string; company: string };
+export type AgentRef = { id: string; name: string; company: string; target?: ConsentTarget };
 export type Overview = {
   incoming: ({ id: string; kind: "user" | "agent"; note: string | null; createdAt: number; expiresAt: number } & ({ user: Person } | { agent: AgentRef }))[];
   outgoing: { id: string; user: Person; note: string | null; createdAt: number; expiresAt: number }[];
@@ -39,6 +42,7 @@ function Initial({ p, className }: { p: { address: string; handle: string | null
 
 /** Info: (20261211 - Luphia) 「邀請」：待回應（用戶與智能代理）與我送出的邀請；沒有任何邀請時不顯示 */
 export function InvitesPanel({ data, reload }: { data: Overview; reload: () => void }) {
+  const { wallet } = useWallet();
   const toast = useToast();
   const confirm = useConfirm();
   const { refreshNotices } = useInbox();
@@ -49,7 +53,17 @@ export function InvitesPanel({ data, reload }: { data: Overview; reload: () => v
   const act = async (id: string, action: "accept" | "decline" | "block" | "cancel", done: string) => {
     setBusy(`${id}:${action}`);
     try {
-      await api("/api/chat/invites", { action, id });
+      const row = data.incoming.find(x => x.id === id);
+      let proof;
+      if (action === "accept" && row && "agent" in row) {
+        const t = row.agent.target;
+        if (!t || !wallet) throw new Error("請重新登入並確認代理資料");
+        const until = t.expiresAt ? "至 " + new Date(t.expiresAt).toLocaleString("zh-TW") : "不設期限";
+        if (await confirm({ title: "新增 AI 對話權限？", body: t.company + " 的 " + t.name + " 可讀取你傳給它的文字，" + until +
+          "。用途為「" + t.purpose + "」。不包含私人對話、簽署或支出權限。", confirmLabel: "以 Passkey 同意" }) === false) return;
+        proof = await approve(wallet, "agent.chat", inviteFields(t, id));
+      }
+      await api("/api/chat/invites", { action, id, proof });
       toast(done, "ok");
       reload();
       refreshNotices();

@@ -10,7 +10,7 @@ export const dynamic = "force-dynamic";
 
 export const metadata: Metadata = {
   title: "CAFECA 數位身分證",
-  description: "以 FIDO2 金鑰為根的數位身分證，整合加密聊天、票券與網站登入",
+  description: "用 Passkey 登入，管理個人或企業簽署、私人文字與 AI 代理授權。",
 };
 
 export const viewport: Viewport = {

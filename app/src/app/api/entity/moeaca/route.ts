@@ -6,7 +6,7 @@ import { handle, HttpError, requireSession } from "@/server/session";
  * Info: (20260929 - Luphia)
  * 工商憑證綁定（P1.5）
  * POST { entity }                         → { id, tbs, exp }：要以工商憑證簽署的內容
- * POST { id, signature, certb64? }        → 驗證 PKCS#7 簽章與憑證，通過即簽發法人證明
+ * POST { id, signature, certb64? }        → 驗證 PKCS#7 簽章與憑證，通過後送代表權複核
  */
 export const POST = handle(async (req: Request) => {
   const me = await requireSession();

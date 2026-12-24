@@ -27,9 +27,9 @@ export type IdentityState = {
 
 export const hasV2 = () => !!DEPLOYMENT.identityRegistry;
 
-export async function identityState(account: Address): Promise<IdentityState | null> {
+export async function identityState(account: Address, blockNumber?: bigint): Promise<IdentityState | null> {
   if (!DEPLOYMENT.identityRegistry) return null;
-  const r = await publicClient.readContract({ address: DEPLOYMENT.identityRegistry, abi: identityRegistryAbi, functionName: "statusOf", args: [account] });
+  const r = await publicClient.readContract({ address: DEPLOYMENT.identityRegistry, abi: identityRegistryAbi, functionName: "statusOf", args: [account], blockNumber });
   return { subjectType: r[0], level: r[1], effectiveLevel: r[2], status: r[3], expiry: Number(r[4]), issuedAt: Number(r[5]), nonce: r[7], signer: r[8], signerClass: r[9] };
 }
 

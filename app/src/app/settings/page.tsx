@@ -48,13 +48,18 @@ function SettingsBody() {
         <UpgradeItem />
         <Item href="/security" title="登入方式與裝置" desc="Passkey、新增或移除裝置、登入紀錄、資料揭露" />
         <Item href="/card" title="CAFECA 實體卡" desc="硬體金鑰：高風險操作確認、遺失手機時恢復" right={chain.masterMode ? <Badge tone="brand">已綁定</Badge> : <Badge>未持有</Badge>} />
-        <Item href="/company" title="公司帳戶" desc="以商工登記驗證公司，和同事以公司身分登入" />
+        <Item href="/company" title="公司帳戶" desc="複核代表權、委任成員及管理範圍" />
+      </Group>
+
+      <Group title="簽署與通訊">
+        <Item href="/documents" title="文件簽署" desc="閱讀定稿、代表公司覆核及下載證據" />
+        <Item href="/private" title="私人文字" desc="邀請聯絡人，核對雙方裝置後加密傳送" />
       </Group>
 
       <Group title="智能代理">
         <Item href="/settings/agents" title="智能代理" desc="已連結的智能代理、權限與最近動作，可撤銷或封鎖" />
         <Item href="/notices" title="通知" desc="CAFECA 的系統通知：帳號、代稱、實名驗證等" />
-        <Item href="/settings/borg" title="區塊鏈智能代理" desc="成為區塊鏈智能代理主人、撥 nanite、與自己的區塊鏈智能代理對話" />
+        <Item href="/settings/borg" title="區塊鏈智能代理" desc="管理自己的 BORG 代理、撥入 BOLT 與查看狀態" />
       </Group>
 
       <Group title="其他">

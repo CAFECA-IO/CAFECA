@@ -1,4 +1,5 @@
 import "server-only";
+import { checkSession, type Actor } from "./access";
 import { createHash, randomBytes, timingSafeEqual } from "crypto";
 import { promises as fs } from "fs";
 import path from "path";
@@ -283,7 +284,8 @@ export function consentMessage(d: Disclosure, rpName: string, decision: "approve
   ].join("\n");
 }
 
-export async function decideConsent(me: Address, id: string, decision: "approve" | "deny", signature: Hex) {
+export async function decideConsent(actor: Actor, origin: string, id: string, decision: "approve" | "deny", signature: Hex) {
+  const me = actor.address;
   const s = await read();
   const d = s.disclosures?.[id];
   if (!d || d.account.toLowerCase() !== me.toLowerCase()) throw new HttpError(404, "找不到這個調閱請求");
@@ -295,10 +297,16 @@ export async function decideConsent(me: Address, id: string, decision: "approve"
   const rp = s.relyingParties![d.rp];
   const msg = consentMessage(d, rp.name, decision);
   // Info: (20261207 - Luphia) 鏈下驗證（計畫 I-1）：區塊鏈異常時仍可簽署同意
-  const sigCheck = await verifyAccountSignature(me, hashMessage(msg), signature);
+  const sigCheck = await verifyAccountSignature(me, hashMessage(msg), signature, origin);
   if (!sigCheck.ok) throw new HttpError(sigCheck.reason === "key-unavailable" ? 503 : 400, sigCheck.reason === "key-unavailable" ? SIGNATURE_ERROR[sigCheck.reason].message : "Passkey 簽章驗證失敗");
   await update((st) => {
-    const x = st.disclosures![id];
+    checkSession(st, actor);
+    if (sigCheck.keyId !== actor.keyId) throw new HttpError(403, "請使用本次登入的 Passkey");
+    const x = st.disclosures?.[id];
+    const current = x && st.relyingParties?.[x.rp];
+    if (!x || !current || x.account.toLowerCase() !== me.toLowerCase() || x.status !== "consent" ||
+      x.consent?.status !== "pending" || (x.consent.expiresAt && x.consent.expiresAt <= Date.now()) ||
+      x.rp !== d.rp || consentMessage(x, current.name, decision) !== msg) throw new HttpError(409, "請求已變更、已回覆或逾期");
     x.consent = { ...x.consent, status: decision === "approve" ? "granted" : "denied", at: Date.now(), signature };
     if (decision === "approve") x.dueAt = addBusinessDays(Date.now(), policy().disclosure.amlBusinessDays);
     x.status = decision === "approve" ? "review" : "rejected";

@@ -3,6 +3,10 @@ import { projectNodeEnabled } from "@/server/borg-node";
 import { NETWORK } from "@/lib/config";
 import { concat, encodeFunctionData, getAddress, isAddress, keccak256, numberToHex, stringToHex, type Address, type Hex } from "viem";
 import { writeAudit } from "../audit";
+import { checkSession, type Actor } from "../access";
+import { insist, takeAction } from "../authorization";
+import { credentialFields } from "@/lib/borg-execution";
+import type { Proof } from "@/lib/authorization";
 import { issuerSigner } from "./keys";
 import { pairwiseId } from "../kyc-credential";
 import { HttpError } from "../session";
@@ -40,12 +44,14 @@ export function credentialDigest(chainId: number, drone: Address, owner: Address
 /** Info: (20261211 - Luphia) 第 2 版憑證的有效期：24 小時（BorgChain 每 6 秒一個區塊） */
 export const V2_VALID_BLOCKS = 14_400n;
 
-/** Info: (20261211 - Luphia) 協定的 credentialVersion()（selector 0x0a800c40）；呼叫失敗（舊版協定）時為 1 */
-export async function credentialVersion(): Promise<1 | 2> {
+// Info: (20261224 - Luphia) 新簽發只接受有期限的第二版。節點無回覆時不得退回無到期高度的憑證。
+export async function credentialVersion(): Promise<2> {
   const cfg = await requireBorg();
-  const r = await (await borgPublic()).call({ to: cfg.protocol, data: "0x0a800c40" }).catch(() => null);
-  const v = r?.data && r.data !== "0x" ? Number(BigInt(r.data)) : 1;
-  return v >= 2 ? 2 : 1;
+  const pub = await borgPublic();
+  const r = await pub.call({ to: cfg.protocol, data: "0x0a800c40" }).catch(() => null);
+  insist(r?.data && r.data === numberToHex(2, { size: 32 }) && await pub.getChainId() === cfg.chainId,
+    "無法核對限時代理憑證協定或網路，已停止簽發", 503);
+  return 2;
 }
 
 export async function issuerAddress(): Promise<Address | null> {
@@ -63,7 +69,10 @@ async function nullifierOf(account: string): Promise<Hex> {
 
 const DAY = 24 * 3600 * 1000;
 
-export async function issueOwnerCredential(account: string, droneInput: string) {
+type CredentialRequest = { kind: "manual"; proof: Proof; origin: string } | { kind: "pair"; id: string; owner: Address };
+
+export async function issueOwnerCredential(actor: Actor, droneInput: string, approval: CredentialRequest) {
+  const account = actor.address;
   const cfg = await requireBorg();
   if (!isAddress(droneInput)) throw new HttpError(400, "區塊鏈智能代理地址格式錯誤（droned key 印出的 0x 地址）");
   const drone = getAddress(droneInput);
@@ -71,7 +80,19 @@ export async function issueOwnerCredential(account: string, droneInput: string) 
   if (!signer) throw new HttpError(503, "缺少發行者金鑰（BORG_ISSUER_KEY）");
   // Info: (20261210 - Luphia) 主人合約要先由會員以這台裝置的 Passkey 建立；不在這裡自動建立（避免綁到不在手邊的金鑰）
   const owner = await ownerOf(account);
-  if (!owner) throw new HttpError(409, "請先建立主人合約，再為區塊鏈智能代理申請主人身分憑證");
+  if (!owner?.deployedAt || owner.chainId !== cfg.chainId) throw new HttpError(409, "請先在目前網路完成主人合約部署");
+  const person = await update(st => {
+    checkSession(st, actor);
+    const kyc = kycOf(st, account);
+    insist(kyc.l2 && kyc.idHash, "請先完成有效實名驗證", 403);
+    if (approval.kind === "manual") {
+      const fields = credentialFields({ chainId: cfg.chainId, protocol: cfg.protocol, owner: owner.owner }, drone);
+      takeAction(st, actor, approval.origin, "borg.credential", fields, approval.proof);
+    } else {
+      insist(lower(approval.owner) === lower(owner.owner), "主人合約已變更", 409);
+    }
+    return kyc.idHash;
+  });
   const nullifier = await nullifierOf(account);
 
   const s = await read();
@@ -82,13 +103,28 @@ export async function issueOwnerCredential(account: string, droneInput: string) 
 
   // Info: (20261211 - Luphia) 協定支援第 2 版時一律簽第 2 版（有效 24 小時）；第 2 版的 credential＝簽章 ‖ uint64(expiresBlock)
   const version = await credentialVersion();
-  const expiresBlock = version === 2 ? (await (await borgPublic()).getBlockNumber()) + V2_VALID_BLOCKS : undefined;
+  const expiresBlock = (await (await borgPublic()).getBlockNumber()) + V2_VALID_BLOCKS;
   const digest = credentialDigest(cfg.chainId, drone, owner.owner as Address, nullifier, expiresBlock);
   const signature = await signer.signDigest(digest);
-  const credential = (expiresBlock === undefined ? signature : concat([signature, numberToHex(expiresBlock, { size: 8 })])) as Hex;
+  const credential = concat([signature, numberToHex(expiresBlock, { size: 8 })]);
   await update((st) => {
+    checkSession(st, actor);
+    const kyc = kycOf(st, account);
+    insist(kyc.l2 && kyc.idHash === person && st.borgOwners?.[lower(account)]?.owner === owner.owner,
+      "主人或實名資料已變更", 409);
+    if (approval.kind === "pair") {
+      const p = st.borgPairs?.[approval.id];
+      insist(p && p.status === "pending" && !p.silent && p.expiresAt > Date.now() && p.account === lower(account) &&
+        lower(p.drone) === lower(drone) && p.chainId === cfg.chainId, "配對已變更或失效", 409);
+      p.status = "approved";
+      p.endedAt = Date.now();
+      p.result = { owner: lower(owner.owner), nullifier, credential, chainId: cfg.chainId, expiresBlock: Number(expiresBlock) };
+    }
     st.borgDrones ??= {};
     const cur = st.borgDrones[lower(drone)];
+    insist(!cur || cur.account === lower(account), "代理已綁定其他主人", 409);
+    insist(Object.values(st.borgDrones).filter(d => d.account === lower(account) && d.issuedAt > Date.now() - DAY &&
+      d.drone !== lower(drone)).length < cfg.credentialsPerDay, "已達每日簽發上限", 429);
     st.borgDrones[lower(drone)] = {
       drone: lower(drone),
       account: lower(account),
@@ -110,7 +146,7 @@ export async function issueOwnerCredential(account: string, droneInput: string) 
     nullifier,
     credential,
     /** Info: (20261211 - Luphia) 第 2 版：區塊高度超過後無效 */
-    expiresBlock: expiresBlock === undefined ? null : Number(expiresBlock),
+    expiresBlock: Number(expiresBlock),
     version,
     chainId: cfg.chainId,
     issuer: await signer.address(),

@@ -159,7 +159,7 @@ function Body() {
       <Button className="w-full" variant="secondary" busy={busy === "decline"} disabled={!!busy} onClick={decline} testId="pair-decline">
         拒絕
       </Button>
-      <p className="text-center text-xs text-ink-3">同意後，CAFECA 會為這隻區塊鏈智能代理簽發主人身分憑證；之後你可以在聊天與它對話、撥 nanite 給它。</p>
+      <p className="text-center text-xs text-ink-3">同意後，CAFECA 會為這隻區塊鏈智能代理簽發主人身分憑證；之後你可以在聊天與它對話、撥 BOLT 給它。</p>
     </div>
   );
 }

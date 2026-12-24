@@ -1,5 +1,6 @@
 import { prepareExecute, type ExecAction } from "@/server/borg/relay";
-import { handle, HttpError, requireSession } from "@/server/session";
+import { actionBody, actionOrigin } from "@/server/authorization";
+import { handle, HttpError, requireActor } from "@/server/session";
 
 /**
  * Info: (20261211 - Luphia)
@@ -7,9 +8,9 @@ import { handle, HttpError, requireSession } from "@/server/session";
  * kind：fund { drone, amount }、reclaim { drone, amount }、add-passkey { qx, qy, rpIdHash }、remove-passkey { keyId }
  */
 export const POST = handle(async (req: Request) => {
-  const me = await requireSession();
-  const b = (await req.json().catch(() => ({}))) as Record<string, string>;
+  const me = await requireActor();
+  const b = (await actionBody(req)) as Record<string, string>;
   const kinds = ["fund", "reclaim", "add-passkey", "remove-passkey"];
   if (!kinds.includes(b.kind)) throw new HttpError(400, "kind 錯誤");
-  return Response.json(await prepareExecute(me, b as unknown as ExecAction));
+  return Response.json(await prepareExecute(me, actionOrigin(req), b as unknown as ExecAction));
 });

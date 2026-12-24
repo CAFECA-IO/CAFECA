@@ -5,6 +5,9 @@ import { CardSkeleton } from "@/components/skeleton";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { Suspense, useCallback, useEffect, useState } from "react";
+import { useWallet } from "@/components/wallet-provider";
+import { managementFields } from "@/lib/agent-consent";
+import { approve } from "@/lib/approve";
 import { api } from "@/lib/client";
 import { AgentTitle, SCOPE_TEXT, type PublicAgent } from "@/components/agent-ui";
 import { AppShell } from "@/components/app-shell";
@@ -12,6 +15,7 @@ import { Badge, Button, Field, Notice, Panel, cx, errMsg, inputCls, useToast } f
 
 type Agent = PublicAgent & {
   clientId: string;
+  version: string;
   redirectUris: string[];
   statusReason: string | null;
   createdAt: number;
@@ -20,9 +24,6 @@ type Agent = PublicAgent & {
   noticesToday: number;
   notifyPerDay: number;
 };
-
-const SCOPES = ["notify", "chat", "info", "sign"] as const;
-const OPEN = ["notify"];
 
 /** Info: (20261209 - Luphia) 公司帳戶 → AI Agent：登記 Agent、取得 MCP 憑證、停用或刪除 */
 export default function CompanyAgentsPage() {
@@ -37,9 +38,10 @@ export default function CompanyAgentsPage() {
 
 function Body() {
   const entity = useSearchParams().get("entity") ?? "";
+  const { wallet } = useWallet();
   const toast = useToast();
   const confirm = useConfirm();
-  const [data, setData] = useState<{ usable: boolean; agents: Agent[] } | null>(null);
+  const [data, setData] = useState<{ usable: boolean; agents: Agent[]; available: string[]; version: string } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [secret, setSecret] = useState<{ agent: string; secret: string } | null>(null);
   const [editing, setEditing] = useState<Agent | "new" | null>(null);
@@ -63,16 +65,21 @@ function Body() {
 
   const act = async (a: Agent, what: "rotate" | "toggle" | "delete") => {
     try {
+      if (!wallet) throw new Error("請先以自己的 Passkey 登入");
       if (what === "rotate") {
-        if ((await confirm({ title: `重新產生「${a.name}」的 client secret？`, body: "舊的立即失效，使用中的智能代理需要更新設定。新的只會顯示一次。", confirmLabel: "重新產生", tone: "danger" })) === false) return;
-        const r = await api<{ clientSecret: string }>(`/api/company/agents/${a.id}`, { action: "rotate-secret" });
+        if ((await confirm({ title: `重新產生「${a.name}」的 client secret？`, body: "舊密鑰、授權碼與權杖都會立即失效。新密鑰只會顯示一次。", confirmLabel: "重新產生", tone: "danger" })) === false) return;
+        const proof = await approve(wallet, "agent.manage", managementFields(entity, a.id, "rotate-secret", a.version));
+        const r = await api<{ clientSecret: string }>(`/api/company/agents/${a.id}`, { action: "rotate-secret", proof });
         setSecret({ agent: a.name, secret: r.clientSecret });
       } else if (what === "toggle") {
-        await api(`/api/company/agents/${a.id}`, { status: a.status === "active" ? "disabled" : "active" }, "PATCH");
+        const status = a.status === "active" ? "disabled" : "active";
+        const proof = await approve(wallet, "agent.manage", managementFields(entity, a.id, "update", a.version, { status }));
+        await api(`/api/company/agents/${a.id}`, { status, proof }, "PATCH");
         toast(a.status === "active" ? "已停用" : "已啟用", "ok");
       } else {
         if ((await confirm({ title: `刪除「${a.name}」？`, body: "所有用戶的授權會失效，通知與對話紀錄不再顯示，無法復原。", confirmLabel: "刪除智能代理", tone: "danger", requireText: a.name })) === false) return;
-        await api(`/api/company/agents/${a.id}`, undefined, "DELETE");
+        const proof = await approve(wallet, "agent.manage", managementFields(entity, a.id, "delete", a.version));
+        await api(`/api/company/agents/${a.id}`, { proof }, "DELETE");
         toast("已刪除", "ok");
       }
       await load();
@@ -84,7 +91,7 @@ function Body() {
   return (
     <>
       <Link href="/company" className="text-sm text-ink-3 hover:text-ink-2">‹ 公司帳戶</Link>
-      {!data.usable && <Notice tone="warn">公司帳戶需先通過商工登記驗證（且未暫停），才能登記或使用智能代理。</Notice>}
+      {!data.usable && <Notice tone="warn">只有經複核且具代理管理權的現任代表可以登記或變更代理。其他公司管理者仍可緊急停用。</Notice>}
 
       {secret && (
         <Panel title="請立即保存 client secret">
@@ -97,6 +104,8 @@ function Body() {
       {editing ? (
         <AgentForm
           entity={entity}
+          available={data.available}
+          version={editing === "new" ? data.version : editing.version}
           agent={editing === "new" ? null : editing}
           onCancel={() => setEditing(null)}
           onSaved={async (s) => {
@@ -115,15 +124,16 @@ function Body() {
         <Panel key={a.id}>
           <AgentTitle
             agent={a}
-            right={a.status === "active" ? <Badge tone="ok">使用中</Badge> : a.status === "suspended" ? <Badge tone="danger">平臺暫停</Badge> : <Badge>已停用</Badge>}
+            right={a.active ? <Badge tone="ok">使用中</Badge> : a.status === "suspended" ? <Badge tone="danger">平臺暫停</Badge> : <Badge>已停用</Badge>}
           />
+          {a.status !== "suspended" && a.statusReason && <Notice tone="warn">{a.statusReason}</Notice>}
           {a.status === "suspended" && <Notice tone="danger">{a.statusReason ?? "平臺暫停"}。請聯絡 contact@cafeca.io 申請複核。</Notice>}
           <p className="mt-2 text-sm text-ink-2">{a.purpose}</p>
           <div className="mt-2 flex flex-wrap gap-1.5">
             {a.scopes.map((s) => (
-              <Badge key={s} tone={OPEN.includes(s) ? "brand" : "neutral"}>
+              <Badge key={s} tone={data.available.includes(s) ? "brand" : "neutral"}>
                 {SCOPE_TEXT[s]?.name ?? s}
-                {!OPEN.includes(s) && "（尚未開放）"}
+                {!data.available.includes(s) && "（尚未開放）"}
               </Badge>
             ))}
           </div>
@@ -139,12 +149,12 @@ function Body() {
           </div>
 
           <div className="mt-3 grid grid-cols-4 gap-2">
-            <Button size="sm" variant="secondary" onClick={() => setEditing(a)}>編輯</Button>
-            <Button size="sm" variant="secondary" onClick={() => act(a, "rotate")}>換 secret</Button>
-            <Button size="sm" variant="secondary" disabled={a.status === "suspended"} onClick={() => act(a, "toggle")}>
+            <Button size="sm" variant="secondary" disabled={!data.usable} onClick={() => setEditing(a)}>編輯</Button>
+            <Button size="sm" variant="secondary" disabled={!data.usable} onClick={() => act(a, "rotate")}>換 secret</Button>
+            <Button size="sm" variant="secondary" disabled={a.status === "suspended" || (!data.usable && a.status !== "active")} onClick={() => act(a, "toggle")}>
               {a.status === "active" ? "停用" : "啟用"}
             </Button>
-            <Button size="sm" variant="danger" onClick={() => act(a, "delete")}>刪除</Button>
+            <Button size="sm" variant="danger" disabled={!data.usable} onClick={() => act(a, "delete")}>刪除</Button>
           </div>
         </Panel>
       ))}
@@ -180,25 +190,28 @@ function Copyable({ value, small, testId }: { value: string; small?: boolean; te
   );
 }
 
-function AgentForm({ entity, agent, onCancel, onSaved }: { entity: string; agent: Agent | null; onCancel: () => void; onSaved: (s: { agent: string; secret: string } | null) => void }) {
+function AgentForm({ entity, agent, onCancel, onSaved, version, available }: { entity: string; version: string; available: string[]; agent: Agent | null; onCancel: () => void; onSaved: (s: { agent: string; secret: string } | null) => void }) {
+  const { wallet } = useWallet();
   const toast = useToast();
   const [name, setName] = useState(agent?.name ?? "");
   const [purpose, setPurpose] = useState(agent?.purpose ?? "");
   const [homepage, setHomepage] = useState(agent?.homepage ?? "");
   const [redirects, setRedirects] = useState((agent?.redirectUris ?? []).join("\n"));
-  const [scopes, setScopes] = useState<string[]>(agent?.scopes ?? ["notify"]);
+  const [scopes, setScopes] = useState<string[]>(agent?.scopes.filter(s => available.includes(s)) ?? ["notify"]);
   const [busy, setBusy] = useState(false);
 
   const save = async () => {
     setBusy(true);
     const body = { name, purpose, homepage, redirectUris: redirects.split(/\s+/).filter(Boolean), scopes };
     try {
+      if (!wallet) throw new Error("請先以自己的 Passkey 登入");
+      const proof = await approve(wallet, "agent.manage", managementFields(entity, agent?.id ?? "", agent ? "update" : "register", version, body));
       if (agent) {
-        await api(`/api/company/agents/${agent.id}`, body, "PATCH");
+        await api(`/api/company/agents/${agent.id}`, { ...body, proof }, "PATCH");
         toast("已更新", "ok");
         onSaved(null);
       } else {
-        const r = await api<{ agent: Agent; clientSecret: string }>("/api/company/agents", { entity, ...body });
+        const r = await api<{ agent: Agent; clientSecret: string }>("/api/company/agents", { entity, ...body, proof });
         onSaved({ agent: r.agent.name, secret: r.clientSecret });
       }
     } catch (e) {
@@ -223,7 +236,7 @@ function AgentForm({ entity, agent, onCancel, onSaved }: { entity: string; agent
         <div>
           <div className="mb-1.5 text-xs text-ink-3">申請的權限（用戶可逐項勾選）</div>
           <div className="grid grid-cols-2 gap-1.5">
-            {SCOPES.map((s) => {
+            {available.map((s) => {
               const on = scopes.includes(s);
               return (
                 <button
@@ -232,12 +245,12 @@ function AgentForm({ entity, agent, onCancel, onSaved }: { entity: string; agent
                   className={cx("rounded-xl border px-3 py-2 text-left text-sm", on ? "border-brand text-brand" : "border-line text-ink-2")}
                 >
                   {SCOPE_TEXT[s].name}
-                  {!OPEN.includes(s) && <span className="block text-[11px] text-ink-3">尚未開放</span>}
                 </button>
               );
             })}
           </div>
         </div>
+        {agent && <Notice tone="warn">儲存後舊權杖會失效。更改名稱、用途或網站，所有用戶都必須重新同意連結。</Notice>}
         <Field label="OAuth redirect_uri（選填；授權碼流程用，一行一個）">
           <textarea className={cx(inputCls, "h-20 py-2 font-mono text-xs")} value={redirects} onChange={(e) => setRedirects(e.target.value)} placeholder="https://example.com/oauth/callback" />
         </Field>

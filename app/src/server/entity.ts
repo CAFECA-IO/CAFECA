@@ -1,7 +1,7 @@
 import "server-only";
 import { dataRoot } from "./migration/control";
-import { randomBytes } from "crypto";
-import { promises as fs } from "fs";
+import { randomBytes, createHash } from "crypto";
+import { constants, promises as fs } from "fs";
 import path from "path";
 import { getAddress, keccak256, toHex, type Address } from "viem";
 import { DEPLOYMENT, IdentityStatus, NETWORK } from "@/lib/config";
@@ -9,17 +9,18 @@ import { memberValidatorAbi } from "@/lib/contracts/abis";
 import { publicClient } from "./chain";
 import { attestIdentity, changeIdentityStatus, identityState } from "./identity";
 import { legalNameOf } from "./kyc-credential";
+import { suspendCorporateAgents } from "./access";
 import { MoeacaError, verifyMoeacaSignature, type MoeacaCert } from "./moeaca";
 import { HttpError } from "./session";
-import { read, update, type EntityRecord, type GcisCompany } from "./store";
+import { read, update, type EntityRecord, type GcisCompany, type Store } from "./store";
 
 /**
- * Info: (20260929 - Luphia)
+ * Info: (20261224 - Luphia)
  * 法人帳戶驗證（規格 §16.4、issue #1）
  *
  * 1. 經濟部商工登記公示資料（data.gcis.nat.gov.tw）依統編查詢，只接受「核准設立」。
- * 2. 申請人必須是這個法人帳戶的 ADMIN，而且是有效 L2；證件姓名與登記的代表人姓名相同 → 自動通過。
- * 3. 不是代表人本人 → 代理人路徑：上傳代表人簽章的授權書，由人工複核（/admin/entity）。
+ * 2. 申請人必須是這個法人帳戶的 ADMIN，而且是有效 L2。姓名相符僅供查核。
+ * 3. 工商憑證或代表權文件都由獨立人員核對授權來源、期限與範圍。
  * 4. 通過後以 IdentityRegistry v2 簽發 subjectType = 1 的 L2 證明；一個統編只綁一個法人帳戶。
  * 5. 每日重新查詢：公司狀況改變 → 撤銷（原因碼 3）；代表人或變更日期改變 → 暫停（原因碼 4），需重新驗證。
  *
@@ -86,6 +87,14 @@ export async function roleOf(member: Address, entity: Address): Promise<Role> {
   return Number(await publicClient.readContract({ address: DEPLOYMENT.memberValidator, abi: memberValidatorAbi, functionName: "roleOf", args: [member, entity] })) as Role;
 }
 
+export async function membershipOf(member: Address, entity: Address, blockNumber?: bigint) {
+  if (!DEPLOYMENT.memberValidator) throw new HttpError(503, "尚未設定企業成員合約");
+  const [role, version] = await publicClient.readContract({
+    address: DEPLOYMENT.memberValidator, abi: memberValidatorAbi, functionName: "membership", args: [member, entity], blockNumber,
+  }).catch(() => { throw new HttpError(503, "無法核對企業成員版本，請確認新版合約與節點"); });
+  return { role: Number(role) as Role, version: version.toString() };
+}
+
 export async function membersOf(entity: Address) {
   const [list, roles] = await publicClient.readContract({ address: DEPLOYMENT.memberValidator!, abi: memberValidatorAbi, functionName: "membersOf", args: [entity] });
   return list.map((m, i) => ({ member: m, role: Number(roles[i]) as Role }));
@@ -131,6 +140,7 @@ export function publicEntity(r: EntityRecord) {
   return {
     entity: r.entity,
     displayName: r.displayName ?? r.verified?.name ?? null,
+    renewal: mayRenew(r),
     verified: r.verified ? { ubn: r.verified.ubn, name: r.verified.name, approvedAt: r.verified.approvedAt } : null,
     monitor: r.monitor ?? null,
     application: a
@@ -154,13 +164,18 @@ export function entityClaimsRootOf(c: GcisCompany): `0x${string}` {
 }
 
 /** Info: (20260929 - Luphia) 申請前的共同檢查：管理者、已登記、沒有審核中的申請、統編沒有綁定其他法人帳戶 */
+function mayRenew(rec: EntityRecord) {
+  return !!rec.verified && rec.monitor?.status !== "revoked" &&
+    (rec.monitor?.status === "suspended" || !!rec.application?.authority?.revocation || (rec.application?.authority?.expiresAt ?? 0) <= Date.now());
+}
+
 async function precheck(me: Address, entity: Address, ubn?: string) {
   if ((await roleOf(me, entity)) !== Role.ADMIN) throw new HttpError(403, "只有法人帳戶的管理者可以申請驗證");
   const s0 = await read();
   const rec0 = s0.entities?.[keyOf(entity)];
   if (!rec0) throw new HttpError(404, "請先登記這個法人帳戶");
   if (rec0.application && ["pending", "review"].includes(rec0.application.status)) throw new HttpError(409, "已經送出申請，審核中");
-  if (rec0.verified && rec0.monitor?.status !== "suspended") throw new HttpError(409, "這個法人帳戶已經通過驗證");
+  if (rec0.verified && !mayRenew(rec0)) throw new HttpError(409, "這個法人帳戶已經通過驗證");
   if (ubn === undefined) return;
   if (rec0.verified && rec0.verified.ubn !== ubn) throw new HttpError(409, `這個法人帳戶已綁定統一編號 ${rec0.verified.ubn}，不能改綁`);
   const bound = Object.values(s0.entities ?? {}).find((r) => r.verified?.ubn === ubn && keyOf(r.entity) !== keyOf(entity));
@@ -173,7 +188,7 @@ async function precheck(me: Address, entity: Address, ubn?: string) {
  * 1. 伺服器產生一次性挑戰：法人帳戶地址、鏈、隨機碼、到期時間
  * 2. 使用者以 HiPKI 跨平台網頁元件，用工商憑證 IC 卡簽署（PKCS#7）
  * 3. 驗證簽章、憑證鏈（MOEACA → GRCA）、效期、CRL，取出憑證上的統一編號
- * 4. 商工登記仍須為「核准設立」；統編沒有綁定其他法人帳戶 → 直接通過（不需比對代表人姓名，公司憑證本身就是公司的授權）
+ * 4. 商工登記仍須為「核准設立」；統編沒有綁定其他法人帳戶後送人工核對個人代表權
  */
 export async function moeacaChallenge(me: Address, entity: Address) {
   if (!hasEntity()) throw new HttpError(503, "法人帳戶合約尚未部署");
@@ -226,8 +241,9 @@ export async function applyEntityByCert(me: Address, p: { id: string; signature:
   const ok = Object.values(checks).every((c) => c.ok);
   const id = randomBytes(8).toString("hex");
   const dir = entityDir(entity, id);
-  await fs.mkdir(dir, { recursive: true });
-  await fs.writeFile(path.join(dir, "moeaca.json"), JSON.stringify({ challenge: ch.tbs, signature: p.signature, certb64: p.certb64 ?? null, cert }, null, 2));
+  await fs.mkdir(dir, { recursive: true, mode: 0o700 });
+  const proof = JSON.stringify({ challenge: ch.tbs, signature: p.signature, certb64: p.certb64 ?? null, cert }, null, 2);
+  await fs.writeFile(path.join(dir, "moeaca.json"), proof, { mode: 0o600, flag: "wx" });
   const application: NonNullable<EntityRecord["application"]> = {
     id,
     ubn: cert.ubn,
@@ -235,15 +251,16 @@ export async function applyEntityByCert(me: Address, p: { id: string; signature:
     applicantName: await legalNameOf(me),
     at: Date.now(),
     path: "moeaca",
-    status: ok ? "approved" : "rejected",
+    status: ok ? "review" : "rejected",
+    evidenceHash: createHash("sha256").update(proof).digest("hex"),
     gcis,
     checks,
     moeaca: { ubn: cert.ubn, companyName: cert.companyName, cardRank: cert.cardRank, serial: cert.serial, notAfter: cert.notAfter, fingerprint256: cert.fingerprint256, testPki: cert.testPki },
   };
   await update((s) => {
-    s.entities![keyOf(entity)].application = application;
+    saveApplication(s, entity, application);
   });
-  if (ok) await finalizeEntity(entity);
+
   return publicEntity((await read()).entities![keyOf(entity)]);
 }
 
@@ -271,18 +288,22 @@ export async function applyEntity(me: Address, entity: Address, ubn: string, let
   const hardFail = !checks.registry.ok || checks.status?.ok === false;
   const id = randomBytes(8).toString("hex");
   let letterFile: string | undefined;
-  if (!hardFail && !isRep) {
-    if (!letter || !letter.size) throw new HttpError(400, "你不是登記的代表人：請上傳代表人簽署的授權書（圖片或 PDF）");
+  let evidenceHash: string | undefined;
+  if (!hardFail) {
+    if (!letter || !letter.size) throw new HttpError(400, "請上傳可獨立查證的代表權文件或授權書（圖片或 PDF）");
     if (letter.size > 10_000_000) throw new HttpError(413, "授權書不能超過 10 MB");
     const ext = letter.type === "application/pdf" ? "pdf" : letter.type === "image/png" ? "png" : "jpg";
     if (!["application/pdf", "image/png", "image/jpeg"].includes(letter.type)) throw new HttpError(400, "授權書只接受 PDF、PNG、JPEG");
     const dir = entityDir(entity, id);
-    await fs.mkdir(dir, { recursive: true });
+    await fs.mkdir(dir, { recursive: true, mode: 0o700 });
     letterFile = `letter.${ext}`;
-    await fs.writeFile(path.join(dir, letterFile), Buffer.from(await letter.arrayBuffer()));
+    const bytes = Buffer.from(await letter.arrayBuffer());
+    if (!letterFormat(letterFile, bytes)) throw new HttpError(400, "授權書的檔案格式不符");
+    evidenceHash = createHash("sha256").update(bytes).digest("hex");
+    await fs.writeFile(path.join(dir, letterFile), bytes, { mode: 0o600, flag: "wx" });
     checks.letter = { ok: true, detail: "已上傳授權書，待人工複核" };
   }
-  const status = hardFail ? "rejected" : isRep ? "approved" : "review";
+  const status = hardFail ? "rejected" : "review";
   const application: NonNullable<EntityRecord["application"]> = {
     id,
     ubn,
@@ -293,24 +314,76 @@ export async function applyEntity(me: Address, entity: Address, ubn: string, let
     status,
     gcis,
     checks,
-    ...(letterFile ? { letter: letterFile } : {}),
+    ...(letterFile ? { letter: letterFile, evidenceHash } : {}),
   };
   await update((s) => {
-    s.entities![keyOf(entity)].application = application;
+    saveApplication(s, entity, application);
   });
-  if (status === "approved") await finalizeEntity(entity);
+
   return publicEntity((await read()).entities![keyOf(entity)]);
 }
 
-export function entityDir(entity: string, id: string) {
-  return path.join(dataRoot(), "entity", entity.toLowerCase(), id);
+export function saveApplication(s: Store, entity: Address, application: NonNullable<EntityRecord["application"]>) {
+  const rec = s.entities?.[keyOf(entity)];
+  if (!rec || (rec.verified && (!mayRenew(rec) || rec.verified.ubn !== application.ubn)) ||
+    (rec.application && ["pending", "review", "approved"].includes(rec.application.status) &&
+       !(rec.application.status === "approved" && mayRenew(rec) && rec.application.result?.txHash))) {
+    throw new HttpError(409, "案件已送出或狀態已改變");
+  }
+  if (rec.application) {
+    (rec.previousApplications ??= []).push(rec.application);
+    if (rec.application.authority) suspendCorporateAgents(s, entity);
+  }
+  rec.application = application;
 }
 
-/** Info: (20260929 - Luphia) 核准後簽發法人證明（自動通過與人工核准共用） */
-export async function finalizeEntity(entity: Address, reviewer?: string) {
+export function entityDir(entity: string, id: string) {
+  if (!/^0x[a-f0-9]{40}$/i.test(entity) || !/^[a-f0-9]{16,64}$/.test(id)) throw new HttpError(400, "案件格式錯誤");
+  return path.join(/*turbopackIgnore: true*/ dataRoot(), "entity", entity.toLowerCase(), id);
+}
+
+function letterFormat(name: string, buf: Buffer) {
+  if (name === "letter.pdf") return buf.subarray(0, 5).equals(Buffer.from("%PDF-"));
+  if (name === "letter.png") return buf.subarray(0, 8).toString("hex") === "89504e470d0a1a0a";
+  return name === "letter.jpg" && buf.subarray(0, 3).toString("hex") === "ffd8ff";
+}
+
+// Info: (20261224 - Luphia) 檢視與核准必須核對同一案件的原始證據。證據只在執行期讀取，不能隨建置追蹤進入映像。
+export async function entityEvidence(entity: string, a: NonNullable<EntityRecord["application"]>) {
+  const cert = a.path === "moeaca";
+  if (!a.evidenceHash || (cert ? !!a.letter : !/^letter\.(png|jpg|pdf)$/.test(a.letter ?? "")))
+    throw new HttpError(409, "代表權證據不完整，請重新送件");
+  const file = path.join(/*turbopackIgnore: true*/ entityDir(entity, a.id), a.letter ?? "moeaca.json");
+  try {
+    const handle = await fs.open(/*turbopackIgnore: true*/ file, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+    try {
+      const st = await handle.stat();
+      if (st.isFile() && st.size > 0 && st.size <= 10_000_000 && st.nlink === 1) {
+        const bytes = await handle.readFile();
+        if (bytes.length === st.size && createHash("sha256").update(bytes).digest("hex") === a.evidenceHash) {
+          if (!cert && letterFormat(a.letter!, bytes)) return bytes;
+          if (cert && a.moeaca && !a.moeaca.testPki) {
+            const { challenge, signature, certb64 } = JSON.parse(bytes.toString("utf8"));
+            const verified = await verifyMoeacaSignature({ signature, certb64: certb64 ?? undefined, expected: new TextEncoder().encode(challenge) });
+            if (!verified.testPki && verified.ubn === a.ubn && verified.fingerprint256 === a.moeaca.fingerprint256) return bytes;
+          }
+        }
+      }
+    } finally {
+      await handle.close();
+    }
+  } catch {
+    throw new HttpError(409, "無法查驗代表權證據，請確認資料或憑證狀態");
+  }
+  throw new HttpError(409, "代表權證據已改變或無效，請重新送件");
+}
+
+/** Info: (20260929 - Luphia) 代表權複核後簽發法人證明 */
+export async function finalizeEntity(entity: Address, reviewer: string, applicationId: string) {
   const rec = (await read()).entities?.[keyOf(entity)];
   const a = rec?.application;
-  if (!rec || !a || a.status !== "approved" || !a.gcis || a.result?.txHash) return;
+  if (!rec || !a || a.id !== applicationId || !a.authority || a.review?.by !== reviewer || a.status !== "approved" || !a.gcis
+    || a.result?.txHash || a.authority.revocation || a.authority.expiresAt <= Date.now() || !DEPLOYMENT.identityRegistry) throw new HttpError(409, "案件或核准狀態已改變");
   // Info: (20260929 - Luphia) 核准時再確認一次：統編沒有被搶先綁到別的帳戶
   const bound = Object.values((await read()).entities ?? {}).find((r) => r.verified?.ubn === a.ubn && keyOf(r.entity) !== keyOf(entity));
   if (bound) {
@@ -329,16 +402,19 @@ export async function finalizeEntity(entity: Address, reviewer?: string) {
       expiry: Math.floor(Date.now() / 1000) + 365 * 86400,
       jurisdiction: "TW",
     });
+    if (!r.v2Tx) throw new HttpError(503, "缺少法人簽發收據");
     await update((s) => {
       const x = s.entities![keyOf(entity)];
+      if (x.application?.id !== applicationId) throw new HttpError(409, "案件已改變");
       x.application!.result = { txHash: r.v2Tx };
       x.verified = { ubn: a.ubn, name: a.gcis!.name, responsible: a.gcis!.responsible, changeDate: a.gcis!.changeDate, approvedAt: Date.now(), txHash: r.v2Tx };
       x.displayName ??= a.gcis!.name;
-      x.monitor = { lastCheck: Date.now(), status: "ok", detail: reviewer ? `人工核准（${reviewer}）` : a.path === "moeaca" ? "工商憑證綁定，自動通過" : "代表人本人申請，自動通過" };
+      x.monitor = { lastCheck: Date.now(), status: "ok", detail: "已完成代表權複核" };
     });
   } catch (e) {
     await update((s) => {
-      s.entities![keyOf(entity)].application!.result = { error: (e as Error).message.slice(0, 300) };
+      const pending = s.entities?.[keyOf(entity)]?.application;
+      if (pending?.id === applicationId) pending.result = { error: "簽發結果待查，請先核對鏈上收據" };
     });
     throw e;
   }

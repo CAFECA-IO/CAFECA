@@ -3,7 +3,10 @@
 import { encodeFunctionData, keccak256, toHex, type Address, type Hex } from "viem";
 
 import { keyringValidatorAbi } from "./contracts/abis";
-import { approveKeyChange, identityMe, publicClient, smartSigner, submitOp, type CardConfirm, type LocalWallet } from "./client";
+import { approve } from "./approve";
+import { authorizeEnrollment } from "./device-enrollment";
+import type { PairSession } from "./key-change";
+import { api, identityMe, publicClient, smartSigner, submitOp, type CardConfirm, type LocalWallet } from "./client";
 import { execCall } from "./userop";
 import { keyringOf } from "./keyring";
 
@@ -23,17 +26,17 @@ export async function runOp(wallet: LocalWallet, callData: Hex, confirmOnCard: C
  */
 export async function addDeviceKey(
   wallet: LocalWallet,
-  key: { keyId: Hex; qx: Hex; qy: Hex; rpIdHash: Hex; label?: string; credentialId?: string },
+  key: { keyId: Hex; qx: Hex; qy: Hex; rpIdHash: Hex; label: string },
+  pair: PairSession,
   confirmOnCard: CardConfirm,
 ): Promise<{ db: boolean; txHash?: Hex; chainError?: string }> {
-  const me = await identityMe().catch(() => null);
-  let db = false;
-  if (me?.registered && !me.keys.some((k) => k.keyClass === 2)) {
-    await approveKeyChange(wallet, "add", key.keyId, { qx: key.qx, qy: key.qy, rpIdHash: key.rpIdHash, label: key.label, credentialId: key.credentialId });
-    db = true;
-  }
+  const me = await identityMe();
+  const db = me.registered && !me.keys.some(k => k.keyClass === 2);
+  await authorizeEnrollment(wallet, pair, key, db);
   try {
-    return { db, txHash: await syncAddKey(wallet, key, confirmOnCard) };
+    const txHash = await syncAddKey(wallet, key, confirmOnCard);
+    if (!db) await api("/api/link/complete", { id: pair.id });
+    return { db, txHash };
   } catch (e) {
     if (!db) throw e;
     return { db, chainError: e instanceof Error ? e.message : String(e) };
@@ -46,12 +49,15 @@ export async function removeDeviceKey(
   key: { keyId: Hex; onChain: boolean },
   confirmOnCard: CardConfirm,
 ): Promise<{ db: boolean; txHash?: Hex; chainError?: string }> {
-  const me = await identityMe().catch(() => null);
+  const me = await identityMe();
   let db = false;
   if (me?.registered && !me.keys.some((k) => k.keyClass === 2)) {
-    await approveKeyChange(wallet, "remove", key.keyId);
+    const keyId = key.keyId.toLowerCase();
+    const proof = await approve(wallet, "security.remove", { keyId });
+    await api("/api/identity/keys", { action: "remove", keyId, proof });
     db = true;
   }
+  if (!key.onChain && !db) throw new Error("請先確認鏈上權限及卡片核准方式");
   if (!key.onChain) return { db };
   try {
     return { db, txHash: await syncRemoveKey(wallet, key.keyId, confirmOnCard) };

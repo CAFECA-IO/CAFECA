@@ -1,10 +1,10 @@
 "use client";
 
-import { createContext, useCallback, useContext, useEffect, useMemo, useState, useSyncExternalStore, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { zeroAddress, type Address } from "viem";
 import { DEPLOYMENT } from "@/lib/config";
 import { attestationRegistryAbi, identityRegistryAbi, keyringValidatorAbi, recoveryValidatorAbi } from "@/lib/contracts/abis";
-import { api, clearWallet, loadWallet, publicClient, type LocalWallet } from "@/lib/client";
+import { api, checkLogin, clearWallet, loadWallet, publicClient, type LocalWallet } from "@/lib/client";
 
 import { keyringOf, recoveryFor, sign1271 } from "@/lib/keyring";
 
@@ -74,11 +74,33 @@ export function WalletProvider({ children }: { children: ReactNode }) {
   const [chain, setChain] = useState<ChainState>(EMPTY);
   const [showBalance, setShowBalance] = useState(false);
 
+  const latest = useRef(0);
   const refreshSession = useCallback(async () => {
-    const me = await api<{ address: Address | null; handle: string | null }>("/api/auth/me").catch(() => ({ address: null, handle: null }));
-    setSession(me.address);
-    setHandle(me.handle);
+    const seq = ++latest.current;
+    const me = await api<{ address: Address | null; keyId: string; handle: string | null }>("/api/auth/me").catch(() => null);
+    if (seq !== latest.current) return;
+    const local = loadWallet();
+    const matches = me?.address && typeof local?.address === "string" && local.address.toLowerCase() === me.address.toLowerCase() &&
+      Array.isArray(local.passkeys) && local.passkeys.some(k => typeof k?.keyId === "string" && k.keyId.toLowerCase() === me.keyId);
+    setSession(matches ? me.address : null);
+    setHandle(matches ? me.handle : null);
+    if (!matches) setShowBalance(false);
   }, []);
+
+  // Info: (20261224 - Luphia) 遠端登出後，返回分頁或收到拒絕時重新核對本站登入，鎖住已開啟的受保護畫面。
+  useEffect(() => {
+    if (!session) return;
+    const verify = () => { if (!document.hidden) void refreshSession(); };
+    const restored = (event: PageTransitionEvent) => { if (event.persisted) verify(); };
+    document.addEventListener("visibilitychange", verify);
+    window.addEventListener(checkLogin, verify);
+    window.addEventListener("pageshow", restored);
+    return () => {
+      document.removeEventListener("visibilitychange", verify);
+      window.removeEventListener(checkLogin, verify);
+      window.removeEventListener("pageshow", restored);
+    };
+  }, [session, refreshSession]);
 
   const refresh = useCallback(async () => {
     if (!wallet || !DEPLOYMENT.deployed) return;
@@ -126,6 +148,7 @@ export function WalletProvider({ children }: { children: ReactNode }) {
 
   const logout = useCallback(async () => {
     await api("/api/auth/logout", {}).catch(() => undefined);
+    latest.current++;
     setSession(null);
     setHandle(null);
     setChain(EMPTY);

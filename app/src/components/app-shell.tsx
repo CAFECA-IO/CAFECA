@@ -18,11 +18,11 @@ import { Badge, Button, cx, Notice, errMsg, useToast } from "./ui";
 type Tab = { href: string; label: string; icon: string; match: string[] };
 const LEFT: Tab[] = [
   { href: "/id", label: "我", icon: "M3 5h18v14H3zM7 10a2 2 0 104 0 2 2 0 10-4 0M5.5 16c.6-1.6 1.9-2.5 3.5-2.5s2.9.9 3.5 2.5M14 9h5M14 12h5", match: ["/id"] },
-  { href: "/chat", label: "聊天", icon: "M4 5h16v11H8l-4 4z", match: ["/chat"] },
+  { href: "/chat", label: "聊天", icon: "M4 5h16v11H8l-4 4z", match: ["/chat", "/private"] },
 ];
 const RIGHT: Tab[] = [
   { href: "/tickets", label: "票券", icon: "M3 7h18v3a2 2 0 000 4v3H3v-3a2 2 0 000-4zM14 7v10", match: ["/tickets"] },
-  { href: "/settings", label: "設定", icon: "M12 15a3 3 0 100-6 3 3 0 000 6zM19.4 13a7.5 7.5 0 000-2l2-1.5-2-3.4-2.3.9a7.5 7.5 0 00-1.7-1L15 3.5h-4l-.4 2.5a7.5 7.5 0 00-1.7 1l-2.3-.9-2 3.4 2 1.5a7.5 7.5 0 000 2l-2 1.5 2 3.4 2.3-.9a7.5 7.5 0 001.7 1l.4 2.5h4l.4-2.5a7.5 7.5 0 001.7-1l2.3.9 2-3.4z", match: ["/settings", "/security", "/card", "/kyc", "/company"] },
+  { href: "/settings", label: "設定", icon: "M12 15a3 3 0 100-6 3 3 0 000 6zM19.4 13a7.5 7.5 0 000-2l2-1.5-2-3.4-2.3.9a7.5 7.5 0 00-1.7-1L15 3.5h-4l-.4 2.5a7.5 7.5 0 00-1.7 1l-2.3-.9-2 3.4 2 1.5a7.5 7.5 0 000 2l-2 1.5 2 3.4 2.3-.9a7.5 7.5 0 001.7 1l.4 2.5h4l.4-2.5a7.5 7.5 0 001.7-1l2.3.9 2-3.4z", match: ["/settings", "/security", "/card", "/kyc", "/company", "/documents"] },
 ];
 const isActive = (t: Tab, path: string | null) => !!path && t.match.some((m) => path === m || path.startsWith(m + "/"));
 
@@ -61,7 +61,7 @@ export function AppShell({
 
   useEffect(() => {
     // Info: (20261211 - Luphia) 智能代理連結頁、授權頁與區塊鏈智能代理配對頁：登入後回到原畫面（配對頁的 code 另存在 sessionStorage）
-    if (hydrated && !wallet) router.replace(path && /^\/(agent|oauth|borg\/pair)(\/|$)/.test(path) ? `/start?next=${encodeURIComponent(window.location.pathname + window.location.search)}` : "/start");
+    if (hydrated && !wallet) router.replace(path && /^\/(agent|oauth|borg\/pair|documents|private|company|security|settings\/(agents|borg))(\/|$)/.test(path) ? `/start?next=${encodeURIComponent(window.location.pathname + window.location.search)}` : "/start");
   }, [hydrated, wallet, router, path]);
 
   if (!hydrated || !wallet) {

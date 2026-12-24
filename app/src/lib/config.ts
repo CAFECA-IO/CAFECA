@@ -65,7 +65,7 @@ const BORGCHAIN: Network = {
   name: "BorgChain",
   rpc: "https://borg-rpc.caloud.tw",
   explorer: "https://borg-explorer.caloud.tw",
-  native: { name: "nanite", symbol: "nanite", decimals: 18 },
+  native: { name: "BOLT", symbol: "BOLT", decimals: 18 },
 };
 
 export const NETWORK: Network = { ...BORGCHAIN, ...(JSON.parse(process.env.NEXT_PUBLIC_CAFECA_NETWORK ?? "{}") as Partial<Network>) };

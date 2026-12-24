@@ -129,6 +129,23 @@ contract EntityTest is Base {
         assertEq(list[0], rep);
     }
 
+    function test_RejoiningRequiresNewMandate() public {
+        _verifyEntity();
+        (, uint64 firstAdmin) = mv.membership(rep, entity);
+        assertEq(firstAdmin, 1);
+        _handle(_setMemberOp(clerk, MemberValidator.Role.OPERATOR, rep, REP));
+        _handle(_setMemberOp(clerk, MemberValidator.Role.OPERATOR, rep, REP));
+        (, uint64 initial) = mv.membership(clerk, entity);
+        assertEq(initial, 1);
+        _handle(_setMemberOp(clerk, MemberValidator.Role.NONE, rep, REP));
+        _handle(_setMemberOp(clerk, MemberValidator.Role.OPERATOR, rep, REP));
+        (MemberValidator.Role role, uint64 version) = mv.membership(clerk, entity);
+        assertEq(uint8(role), uint8(MemberValidator.Role.OPERATOR));
+        assertEq(version, 3);
+        (, uint64 unchanged) = mv.membership(rep, entity);
+        assertEq(unchanged, firstAdmin);
+    }
+
     function test_MemberWhoseKycLapsesRejected() public {
         _verifyEntity();
         _handle(_setMemberOp(clerk, MemberValidator.Role.OPERATOR, rep, REP));

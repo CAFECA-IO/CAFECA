@@ -1,9 +1,12 @@
 import { issueOwnerCredential } from "@/server/borg/issuer";
-import { handle, requireSession } from "@/server/session";
+import { handle, requireActor } from "@/server/session";
+import { actionBody, actionOrigin } from "@/server/authorization";
+import type { Proof } from "@/lib/authorization";
 
-/** Info: (20261210 - Luphia) POST { drone }：為這個 drone 簽發主人身分憑證（主人＝我的主人合約；需實名 L2） */
 export const POST = handle(async (req: Request) => {
-  const me = await requireSession();
-  const b = (await req.json().catch(() => ({}))) as { drone?: string };
-  return Response.json(await issueOwnerCredential(me, String(b.drone ?? "")), { headers: { "cache-control": "no-store" } });
+  const actor = await requireActor();
+  const b = await actionBody(req);
+  return Response.json(await issueOwnerCredential(actor, String(b.drone ?? ""), {
+    kind: "manual", origin: actionOrigin(req), proof: b.proof as Proof,
+  }), { headers: { "cache-control": "no-store" } });
 });

@@ -1,15 +1,16 @@
 "use client";
 
 import { logsInRange } from "./logs";
-import { createPublicClient, getAddress, http, parseAbiItem, sha256 as viemSha256, type Address, type Hex } from "viem";
+import { createPublicClient, http, parseAbiItem, sha256 as viemSha256, type Address, type Hex } from "viem";
 import { cafecaChain, DEPLOYMENT, Req } from "./config";
 import { keyringValidatorAbi } from "./contracts/abis";
 import { encodeKeyringSignature, encodeSummaries, type TxSummary, type UserOp, type WebAuthnSig } from "./userop";
-import { keyChangeHash } from "./key-change";
 import { signWithPasskey, type PasskeyInfo } from "./webauthn";
-import { keyringOf, sign1271 } from "./keyring";
+import { keyringOf } from "./keyring";
 
 export const publicClient = createPublicClient({ chain: cafecaChain, transport: http("/api/rpc") });
+
+export const checkLogin = "cafeca:check-login";
 
 export async function api<T>(path: string, body?: unknown, method?: string): Promise<T> {
   const res = await fetch(path, {
@@ -17,6 +18,9 @@ export async function api<T>(path: string, body?: unknown, method?: string): Pro
     headers: body === undefined ? undefined : { "content-type": "application/json" },
     body: body === undefined ? undefined : JSON.stringify(body),
   });
+  if (res.status === 401 && path.startsWith("/api/") && !path.startsWith("/api/auth/") && !path.startsWith("/api/admin/") && typeof window !== "undefined") {
+    window.dispatchEvent(new Event(checkLogin));
+  }
   const json = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error((json as { error?: string }).error ?? `HTTP ${res.status}`);
   return json as T;
@@ -323,22 +327,3 @@ export type IdentityMe = {
 };
 
 export const identityMe = () => api<IdentityMe>("/api/identity/me");
-
-/**
- * Info: (20261207 - Luphia)
- * 以此裝置的 Passkey 同意新增或移除裝置（docs/identity-continuity-plan.md 第 3 階段）。
- * 伺服器鏈下驗證後立即更新資料庫：新裝置立刻能登入、被移除的裝置立刻失效；錢包合約之後再同步。
- */
-export async function approveKeyChange(
-  w: LocalWallet,
-  action: "add" | "remove",
-  keyId: Hex,
-  key?: { qx: Hex; qy: Hex; rpIdHash: Hex; label?: string; credentialId?: string },
-) {
-  const signers = action === "remove" ? w.passkeys.filter((p) => p.keyId.toLowerCase() !== keyId.toLowerCase()) : w.passkeys;
-  if (!signers.length) throw new Error("請用另一個裝置移除這個裝置");
-  const expires = Math.floor(Date.now() / 1000) + 300;
-  const hash = keyChangeHash({ identity: getAddress(w.address), action, keyId, expires });
-  const { signature } = await sign1271({ address: w.address, passkeys: signers }, { hash });
-  await api("/api/identity/keys", { action, keyId, expires, signature, key });
-}

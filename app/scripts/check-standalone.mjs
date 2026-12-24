@@ -1,0 +1,11 @@
+import { readdirSync, statSync } from "node:fs";
+import { join } from "node:path";
+
+// Info: (20261224 - Luphia) 打包後再核對實際交付目錄。只檢查名稱，不將任何敏感路徑或內容寫入建置日誌。
+if (process.env.CAFECA_STANDALONE === "1") {
+  const root = ".next/standalone";
+  const privateFile = /^(?:data|data-next|migration-control|\.migration-.*|\.env(?:\..*)?|document\.env|rp-key\.json|borg-bootstrap|borg-history-init)$/i;
+  if (!statSync(join(root, "server.js")).isFile() || readdirSync(root).some(name => privateFile.test(name))) {
+    throw new Error("STANDALONE_UNSAFE_OUTPUT 建置輸出不完整或包含執行期私有資料，請勿發布");
+  }
+}

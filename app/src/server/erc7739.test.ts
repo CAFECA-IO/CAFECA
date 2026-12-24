@@ -13,7 +13,8 @@ sandbox({
 });
 
 let e!: typeof import("../lib/erc7739");
-let verify!: typeof import("./passkey-auth/account-signature").verifyAccountSignature;
+let verifySite!: typeof import("./passkey-auth/account-signature").verifyAccountSignature;
+const verify = (account: Address, hash: Hex, signature: Hex) => verifySite(account, hash, signature, "https://cafeca.io");
 let update!: typeof import("./store").update;
 
 // Info: (20261211 - Luphia) 由 contracts/src/lib/Erc7739Lib.sol（Erc7739Hasher，chainId 31337）算出的值，確保鏈下與合約一致
@@ -89,7 +90,7 @@ const HASH = keccak256(stringToHex("server challenge"));
 
 before(async () => {
   e = await import("../lib/erc7739");
-  ({ verifyAccountSignature: verify } = await import("./passkey-auth/account-signature"));
+  ({ verifyAccountSignature: verifySite } = await import("./passkey-auth/account-signature"));
   ({ update } = await import("./store"));
   await update((s) => {
     const key = { qx, qy, rpIdHash, keyClass: 1, addedAt: 1, source: "register" as const };
@@ -114,6 +115,7 @@ for (const [name, account] of [["v3 身分", V3], ["已遷移的第一代身分"
   test(`${name}：ERC-7739 簽章通過，第一代格式與未重雜湊的簽章拒絕`, async () => {
     const ok = e.encode7739(K2, keyId, webauthn(e.personalSignHash(account, 28222, HASH)));
     assert.deepEqual(await verify(account, HASH, ok), { ok: true, keyId, source: "directory" });
+    assert.deepEqual(await verifySite(account, HASH, ok, "https://cafeca.io:8443"), { ok: false, reason: "invalid" });
     // Info: (20261211 - Luphia) 綁定帳戶：同一把金鑰給另一個帳戶簽的不能用
     const other = account === V3 ? MIGRATED : V3;
     assert.equal((await verify(other, HASH, ok)).ok, false);

@@ -1,5 +1,6 @@
 import { decideConsent, myDisclosures } from "@/server/disclosure";
-import { handle, HttpError, requireSession } from "@/server/session";
+import { actionBody, actionOrigin } from "@/server/authorization";
+import { handle, HttpError, requireActor, requireSession } from "@/server/session";
 
 /**
  * Info: (20260929 - Luphia)
@@ -13,10 +14,10 @@ export const GET = handle(async () => {
 });
 
 export const POST = handle(async (req: Request) => {
-  const me = await requireSession();
-  const b = (await req.json().catch(() => ({}))) as { id?: string; decision?: string; signature?: string };
-  if (!b.id || (b.decision !== "approve" && b.decision !== "deny")) throw new HttpError(400, "參數錯誤");
-  if (!b.signature || !/^0x[0-9a-fA-F]+$/.test(b.signature)) throw new HttpError(400, "缺少簽章");
-  await decideConsent(me, b.id, b.decision, b.signature as `0x${string}`);
+  const actor = await requireActor();
+  const b = await actionBody(req) as { id?: string; decision?: string; signature?: string };
+  if (typeof b.id !== "string" || !b.id || (b.decision !== "approve" && b.decision !== "deny")) throw new HttpError(400, "參數錯誤");
+  if (typeof b.signature !== "string" || !/^0x[0-9a-fA-F]+$/.test(b.signature)) throw new HttpError(400, "缺少簽章");
+  await decideConsent(actor, actionOrigin(req), b.id, b.decision, b.signature as `0x${string}`);
   return Response.json({ ok: true });
 });

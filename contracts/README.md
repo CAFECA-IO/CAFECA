@@ -10,8 +10,24 @@ forge install foundry-rs/forge-std \
   OpenZeppelin/openzeppelin-contracts@v5.4.0 \
   eth-infinitism/account-abstraction@v0.8.0
 forge build
-forge test        # 54 個測試
+forge test --offline
 ```
+
+## BOLT 服務預算
+
+[AgentServiceBudget](src/borg/AgentServiceBudget.sol) 與 [SpendWindow](src/borg/SpendWindow.sol) 實作獨立預算、用途和收款人限制、保留與計量、連續 24 小時額度、停用、爭議及原路退款。未部署，與既有主人合約及代理撥款分開。請先閱讀[操作條件與信任範圍](../docs/identity-implementation.md)及[支出政策](../docs/agent-spending-policy.md)。
+
+[AgentBudgetRoles](src/borg/AgentBudgetRoles.sol) 一次建立受管預算與五個角色帳戶。多簽核准後可限時換鑰或即時停用受影響的操作人。原出資者與收款地址不變。基礎版若用個人地址作為固定服務角色，該地址無法替換。角色順序、權限和接任步驟見[服務金鑰與預算分離](../docs/identity-implementation.md#服務金鑰與預算分離)。
+
+```sh
+forge test --offline --match-contract 'Agent(BudgetRoles|ServiceBudget)Test'
+```
+
+## 企業成員任期
+
+[MemberValidator](src/modules/MemberValidator.sol) 的 `membership(member, entity)` 同時回傳角色與任期版本。角色有變動才會遞增版本，離職後復職仍須重新委任。企業簽署另外核對實名、委任與金額，通用 ERC-1271 成員簽章無法單獨證明代表權。
+
+新環境須使用這版合約。舊部署無此介面時停止核准。可於 `app/` 執行 `npm run test:identity-chain`，以本機 Anvil 驗證委任、簽署、代理撤權和 BOLT 預算。
 
 ## 結構
 

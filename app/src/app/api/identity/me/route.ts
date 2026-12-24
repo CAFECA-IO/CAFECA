@@ -22,9 +22,9 @@ export const GET = handle(async () => {
       factory: factory ?? null,
       root: root ? { qx: root.qx, qy: root.qy, rpIdHash: root.rpIdHash } : null,
       keys: Object.entries(keys).map(([keyId, k]) => ({ keyId, qx: k.qx, qy: k.qy, rpIdHash: k.rpIdHash, label: k.label ?? null, keyClass: k.keyClass, addedAt: k.addedAt, source: k.source, onChain: keyId in onChain })),
-      // Info: (20261207 - Luphia) 使用者已在資料庫移除、但錢包合約上還在的金鑰（等待同步移除）
+      // Info: (20261224 - Luphia) 保留所有本機已撤權憑證，畫面另查合約，查詢失敗仍能追蹤
       pendingRemoval: Object.entries(all)
-        .filter(([keyId, k]) => k.revokedBy === "user" && keyId in onChain)
+        .filter(([, k]) => k.revokedBy === "user")
         .map(([keyId, k]) => ({ keyId, label: k.label ?? null, keyClass: k.keyClass })),
     },
     { headers: { "cache-control": "no-store" } },

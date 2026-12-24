@@ -2,7 +2,6 @@ import "server-only";
 import { createHash, randomBytes } from "crypto";
 import { p256 } from "@noble/curves/p256";
 import { getAddress, keccak256, encodeAbiParameters, type Address, type Hex } from "viem";
-import { productionMode } from "../mode";
 import { read } from "../store";
 import { accountsOfKey } from "../indexer";
 import { directoryOf } from "./key-directory";
@@ -35,19 +34,13 @@ export function newChallenge(): string {
   return randomBytes(32).toString("base64url");
 }
 
-export function expectedOrigin(req: Request): string | null {
-  const pub = process.env.PUBLIC_ORIGIN?.replace(/\/+$/, "");
-  if (productionMode()) return pub ?? null;
-  return req.headers.get("origin") ?? pub ?? null;
-}
-
 /** Info: (20261207 - Luphia) 驗證斷言格式、挑戰、來源、使用者驗證，並還原候選公鑰（每個候選都能驗過這個簽章） */
 export function recoverFromAssertion(a: DeviceAssertion, challenge: string, origin: string) {
   const auth = b64(a.authenticatorData);
   const cdRaw = b64(a.clientDataJSON);
-  const cd = JSON.parse(cdRaw.toString("utf8")) as { type?: string; challenge?: string; origin?: string };
+  const cd = JSON.parse(cdRaw.toString("utf8")) as { type?: string; challenge?: string; origin?: string; crossOrigin?: boolean; topOrigin?: string };
   if (cd.type !== "webauthn.get" || cd.challenge !== challenge) throw new Error("challenge 不符");
-  if (cd.origin !== origin) throw new Error("來源網址不符");
+  if (cd.origin !== origin || cd.crossOrigin || cd.topOrigin) throw new Error("來源網址不符");
   if (auth.length < 37 || !auth.subarray(0, 32).equals(createHash("sha256").update(new URL(origin).hostname).digest())) throw new Error("rpId 不符");
   if ((auth[32] & 0x05) !== 0x05) throw new Error("需要使用者驗證（指紋、臉部或 PIN）");
   const digest = createHash("sha256").update(Buffer.concat([auth, createHash("sha256").update(cdRaw).digest()])).digest();

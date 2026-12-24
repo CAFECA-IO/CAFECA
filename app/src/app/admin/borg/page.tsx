@@ -67,7 +67,7 @@ export default function AdminBorgPage() {
         body: (
           <>
             <p>舊金鑰會立即停用，新金鑰在伺服器或 HSM 內產生，不會顯示在畫面上。</p>
-            <p>{s.key === "issuer" ? "新的發行者地址需要 Borg 平臺重新認可，期間無法簽發主人憑證。" : "請先把舊錢包剩下的 nanite 轉回營運金庫。"}</p>
+            <p>{s.key === "issuer" ? "新的發行者地址需要 Borg 平臺重新認可，期間無法簽發主人憑證。" : "請先把舊錢包剩下的 BOLT 轉回營運金庫。"}</p>
           </>
         ),
         confirmLabel: "更換",
@@ -103,7 +103,7 @@ export default function AdminBorgPage() {
       const again = s.ok === true;
       const ok = await confirm(
         again
-          ? { title: "重新部署主人合約工廠？", body: "目前的工廠在鏈上正常運作，通常不需要重新部署。重新部署會改用新的工廠地址並花費代送錢包的 nanite；有會員啟用主人合約後就不能再更換。", confirmLabel: "重新部署", tone: "danger" }
+          ? { title: "重新部署主人合約工廠？", body: "目前的工廠在鏈上正常運作，通常不需要重新部署。重新部署會改用新的工廠地址並花費代送錢包的 BOLT；有會員啟用主人合約後就不能再更換。", confirmLabel: "重新部署", tone: "danger" }
           : { title: "部署主人合約工廠？", body: "由代送錢包送出部署交易，地址會自動記錄。有會員啟用主人合約後就不能更換工廠。", confirmLabel: "部署" },
       );
       if (ok === false) return;
@@ -284,4 +284,3 @@ function SettingsCard({ settings, busy, onSave }: { settings: Res["settings"]; b
     </Panel>
   );
 }
-

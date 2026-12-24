@@ -1,9 +1,9 @@
-import { approveAuthorize, checkAuthorize, publicAgent, type AuthorizeParams } from "@/server/agents";
-import { Role, roleOf } from "@/server/entity";
+import { actionOrigin, actionBody, insist } from "@/server/authorization";
+import type { Proof } from "@/lib/authorization";
+import { managementVersion, approveAuthorize, checkAuthorize, publicAgent, type AuthorizeParams } from "@/server/agents";
 import { publicOrigin } from "@/server/origin";
-import { getSession, handle, requireSession } from "@/server/session";
+import { getSession, handle, requireActor } from "@/server/session";
 import { read } from "@/server/store";
-import { getAddress } from "viem";
 
 /**
  * Info: (20261209 - Luphia)
@@ -24,16 +24,23 @@ const paramsOf = (q: URLSearchParams): AuthorizeParams => ({
 });
 
 export const GET = handle(async (req: Request) => {
-  const p = paramsOf(new URL(req.url).searchParams);
+  const q = new URL(req.url).searchParams;
+  insist(new Set(q.keys()).size === q.size, "授權參數不能重複");
+  const p = paramsOf(q);
   const { agent, error } = await checkAuthorize(p, `${publicOrigin(req)}/mcp`);
   const me = await getSession();
-  const canApprove = !!me && (await roleOf(me, getAddress(agent.entity)).catch(() => Role.NONE)) === Role.ADMIN;
-  return Response.json({ agent: publicAgent(await read(), agent), error, canApprove, signedIn: !!me });
+  const s = await read();
+  const canApprove = !!me && !error && s.entities?.[agent.entity]?.application?.applicant.toLowerCase() === me.toLowerCase();
+  return Response.json({ agent: publicAgent(s, agent), version: managementVersion(s, agent.entity, agent), error, canApprove, signedIn: !!me },
+    { headers: { "cache-control": "no-store" } });
 });
 
 export const POST = handle(async (req: Request) => {
-  const me = await requireSession();
-  const b = (await req.json().catch(() => ({}))) as { params?: Record<string, string>; approve?: boolean };
-  const p = paramsOf(new URLSearchParams(b.params ?? {}));
-  return Response.json(await approveAuthorize(me, p, `${publicOrigin(req)}/mcp`, !!b.approve));
+  const actor = await requireActor();
+  const b = await actionBody(req) as { params?: Record<string, string>; approve?: boolean; proof: Proof };
+  insist(b.params && typeof b.params === "object" && Object.values(b.params).every(v => typeof v === "string") &&
+    typeof b.approve === "boolean", "授權格式錯誤");
+  const p = paramsOf(new URLSearchParams(b.params));
+  const auth = { actor, origin: actionOrigin(req), proof: b.proof };
+  return Response.json(await approveAuthorize(auth, p, `${publicOrigin(req)}/mcp`, b.approve), { headers: { "cache-control": "no-store" } });
 });

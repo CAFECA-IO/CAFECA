@@ -129,6 +129,10 @@ function Body() {
         )}
       </div>
 
+      <p className="mb-3 rounded-xl border border-line px-3 py-2 text-xs leading-5 text-ink-2">
+        這是 AI 對話。平台及 {agent.company || "代理服務方"} 可讀取傳送內容。請勿提供憑證或機密。對話不允許簽章或扣款。
+        <Link className="text-brand" href="/settings/agents">管理授權</Link>
+      </p>
       <div className="flex-1 space-y-2 pb-32" data-testid="agent-chat">
         {!items.length && <EmptyState art="agent" title="還沒有訊息" description="這個智能代理傳來的通知與對話會依時間顯示在這裡。" />}
         {items.map((x, i) => (

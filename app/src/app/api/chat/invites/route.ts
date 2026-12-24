@@ -1,5 +1,7 @@
 import { cancelInvite, chatOverview, pendingInviteCount, respondInvite, sendInvite, unblock } from "@/server/chat-invites";
-import { handle, HttpError, requireSession } from "@/server/session";
+import { actionBody, actionOrigin } from "@/server/authorization";
+import type { Proof } from "@/lib/authorization";
+import { handle, HttpError, requireActor, requireSession } from "@/server/session";
 
 /**
  * Info: (20261211 - Luphia)
@@ -15,15 +17,15 @@ export const GET = handle(async (req: Request) => {
 });
 
 export const POST = handle(async (req: Request) => {
-  const me = await requireSession();
-  const b = (await req.json().catch(() => ({}))) as { action?: string; peer?: string; note?: string; id?: string };
+  const actor = await requireActor(), me = actor.address;
+  const b = (await actionBody(req)) as { action?: string; peer?: string; note?: string; id?: string; proof?: Proof };
   switch (b.action) {
     case "send":
       return Response.json(await sendInvite(me, String(b.peer ?? ""), b.note));
     case "accept":
     case "decline":
     case "block":
-      return Response.json(await respondInvite(me, String(b.id ?? ""), b.action));
+      return Response.json(await respondInvite(me, String(b.id ?? ""), b.action, { actor, origin: actionOrigin(req), proof: b.proof }));
     case "cancel":
       return Response.json(await cancelInvite(me, String(b.id ?? "")));
     case "unblock":

@@ -1,0 +1,12 @@
+{
+  "name": "cafeca-identity-browser",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test:workflows": "cd ../../app && node --conditions react-server --import tsx ../experiments/identity-browser/workflows.mjs",
+    "test:company": "cd ../../app && node --conditions react-server --import tsx ../experiments/identity-browser/company.mjs"
+  },
+  "devDependencies": {
+    "playwright-core": "1.66.1"
+  }
+}

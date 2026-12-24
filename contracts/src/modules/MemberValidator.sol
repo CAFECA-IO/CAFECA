@@ -87,6 +87,7 @@ contract MemberValidator is IValidator {
     mapping(address entity => EntityState) public entityState;
     mapping(address entity => address[]) internal _members;
     mapping(address member => mapping(address entity => bool)) internal _listed;
+    mapping(address member => mapping(address entity => uint64)) private _roleVersion;
 
     event MemberSet(address indexed entity, address indexed member, Role role);
     /// @notice 每一筆法人 UserOp 由哪位成員授權（稽核用）
@@ -174,7 +175,13 @@ contract MemberValidator is IValidator {
             st.memberCount--;
         }
         roleOf[member][entity] = role;
+        _roleVersion[member][entity]++;
         emit MemberSet(entity, member, role);
+    }
+
+    // Info: (20261224 - Luphia) 初任、異動、離職及回任各自增加版本，同一角色重設不增加。舊委任不能因回任而恢復。
+    function membership(address member, address entity) external view returns (Role role, uint64 version) {
+        return (roleOf[member][entity], _roleVersion[member][entity]);
     }
 
     // Info: (20260929 - Luphia) ───────────────────────── 額度（只有管理者能調整） ─────────────────────────

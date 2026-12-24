@@ -115,17 +115,17 @@ export async function borgSetup() {
       source: SRC[issuerSrc.source],
       detail: issuerSrc.label ? `HSM 標籤 ${issuerSrc.label}` : undefined,
       actions: keyGen(issuerSrc) ? [...keyGen(issuerSrc)!] : undefined,
-      how: ["簽主人身分憑證用，不需要 nanite。", genHow, "更換後要請 Borg 平臺認可新地址；舊地址簽過的憑證不受影響。"],
+      how: ["簽主人身分憑證用，不需要 BOLT。", genHow, "更換後要請 Borg 平臺認可新地址；舊地址簽過的憑證不受影響。"],
     },
     {
       key: "relayer",
       title: "代送錢包",
       ok: !!relayer && relayerBal !== null && Number(relayerBal) > 0,
-      value: relayer ? `${relayer.address}${relayerBal !== null ? `　${relayerBal} nanite` : ""}` : undefined,
+      value: relayer ? `${relayer.address}${relayerBal !== null ? `　${relayerBal} BOLT` : ""}` : undefined,
       source: SRC[relayerSrc.source],
-      detail: relayer && relayerBal !== null && Number(relayerBal) === 0 ? "餘額為 0：請從營運金庫轉入 nanite（約 90 天用量）" : relayerSrc.label ? `HSM 標籤 ${relayerSrc.label}` : undefined,
+      detail: relayer && relayerBal !== null && Number(relayerBal) === 0 ? "餘額為 0：請從營運金庫轉入 BOLT（約 90 天用量）" : relayerSrc.label ? `HSM 標籤 ${relayerSrc.label}` : undefined,
       actions: keyGen(relayerSrc) ? [...keyGen(relayerSrc)!] : undefined,
-      how: ["代付主人合約的部署與操作手續費，與存證用的上鏈錢包分開。", genHow, "產生後從營運金庫轉入 nanite；更換前請先把舊錢包的 nanite 轉回營運金庫。"],
+      how: ["代付主人合約的部署與操作手續費，與存證用的上鏈錢包分開。", genHow, "產生後從營運金庫轉入 BOLT；更換前請先把舊錢包的 BOLT 轉回營運金庫。"],
     },
   ];
   const chain: Step[] = [
@@ -135,10 +135,10 @@ export async function borgSetup() {
       ok: factoryOk,
       value: cfg.ownerFactory,
       source: SRC[d.ownerFactory.source],
-      detail: cfg.ownerFactory && factoryOk === false ? "這個地址在鏈上沒有合約" : !cfg.ownerFactory && !relayerReady ? "部署需要代送錢包先有 nanite" : undefined,
+      detail: cfg.ownerFactory && factoryOk === false ? "這個地址在鏈上沒有合約" : !cfg.ownerFactory && !relayerReady ? "部署需要代送錢包先有 BOLT" : undefined,
       actions: d.ownerFactory.source === "env" || ownersExist ? undefined : relayerReady ? ["import", "deploy"] : ["import"],
       locked: ownersExist ? "已有會員的主人合約由它建立，不能更換" : d.ownerFactory.source === "env" ? "工廠地址由 BORG_OWNER_FACTORY 固定" : undefined,
-      how: ["已有工廠時選「匯入地址」，驗證協定和地址推導後儲存，不需要代送錢包。", "新建工廠才需要有 nanite 的代送錢包，按「部署」會送出交易並自動記錄地址。"],
+      how: ["已有工廠時選「匯入地址」，驗證協定和地址推導後儲存，不需要代送錢包。", "新建工廠才需要有 BOLT 的代送錢包，按「部署」會送出交易並自動記錄地址。"],
     },
     {
       key: "issuer-listed",
@@ -284,11 +284,11 @@ export async function adminDeployFactory(by: string) {
   const w = await borgRelayer();
   const pub = await borgPublic();
   const data = (art.bytecode + encodeAbiParameters([{ type: "address" }], [cfg.protocol]).slice(2)) as Hex;
-  // Info: (20261210 - Luphia) 先確認代送錢包有 nanite，避免把節點的原始錯誤丟給管理者
+  // Info: (20261210 - Luphia) 先確認代送錢包有 BOLT，避免把節點的原始錯誤丟給管理者
   const bal = await pub.getBalance({ address: w.account.address }).catch((e) => {
     throw chainError(e, "部署工廠", "admin");
   });
-  if (bal === 0n) throw new HttpError(409, `代送錢包 ${w.account.address} 沒有 nanite：請先從營運金庫轉入 nanite，再部署工廠。`);
+  if (bal === 0n) throw new HttpError(409, `代送錢包 ${w.account.address} 沒有 BOLT：請先從營運金庫轉入 BOLT，再部署工廠。`);
   let hash: Hex;
   try {
     hash = await w.sendTransaction({ data });

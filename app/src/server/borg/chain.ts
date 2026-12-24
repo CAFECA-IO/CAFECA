@@ -13,7 +13,7 @@ import { relayerAccount } from "./keys";
 let cache: { key: string; pub: ReturnType<typeof makePublic> } | null = null;
 
 function chainOf(rpcUrl: string, chainId: number) {
-  return defineChain({ id: chainId, name: "BorgChain", nativeCurrency: { name: "nanite", symbol: "NANITE", decimals: 18 }, rpcUrls: { default: { http: [rpcUrl] } } });
+  return defineChain({ id: chainId, name: "BorgChain", nativeCurrency: { name: "BOLT", symbol: "BOLT", decimals: 18 }, rpcUrls: { default: { http: [rpcUrl] } } });
 }
 
 function makePublic(rpcUrl: string, chainId: number) {
@@ -44,15 +44,15 @@ export function chainError(e: unknown, what: string, audience: "admin" | "member
   const b = e instanceof BaseError ? e : null;
   const text = b ? [b.shortMessage, b.details, ...(b.metaMessages ?? [])].join(" ") : String((e as Error)?.message ?? e);
   console.error(`[borg] ${what}失敗`, b?.shortMessage ?? text.slice(0, 500));
-  const nanite = (wei: string) => `${Number(formatEther(BigInt(wei))).toPrecision(3)} nanite`;
+  const displayBolt = (wei: string) => `${Number(formatEther(BigInt(wei))).toPrecision(3)} BOLT`;
   const lack = /LackOfFundForMaxFee \{ fee: (\d+), balance: (\d+)/.exec(text);
   if (lack || /insufficient funds/i.test(text)) {
     if (audience === "member") return new HttpError(503, `${what}暫時無法完成：服務代付手續費的額度不足，已通知管理者，請稍後再試`);
     return new HttpError(
       409,
       lack
-        ? `${what}失敗：代送錢包 nanite 不足，需要約 ${nanite(lack[1])}，目前 ${nanite(lack[2])}。請先從營運金庫轉入 nanite。`
-        : `${what}失敗：代送錢包 nanite 不足，請先從營運金庫轉入 nanite。`,
+        ? `${what}失敗：代送錢包 BOLT 不足，需要約 ${displayBolt(lack[1])}，目前 ${displayBolt(lack[2])}。請先從營運金庫轉入 BOLT。`
+        : `${what}失敗：代送錢包 BOLT 不足，請先從營運金庫轉入 BOLT。`,
     );
   }
   if (/timed? ?out|HttpRequestError|fetch failed|ECONNREFUSED|ENOTFOUND/i.test(text)) return new HttpError(502, `${what}失敗：無法連線到區塊鏈節點，請稍後再試`);

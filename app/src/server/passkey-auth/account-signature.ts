@@ -3,7 +3,8 @@ import { getAddress, type Address, type Hex } from "viem";
 import { CHAIN_ID, DEPLOYMENT } from "@/lib/config";
 import { decode7739, signedHashFor } from "@/lib/erc7739";
 import { keyringFor } from "../keyring-gen";
-import { decode1271, verifyWebAuthn } from "./webauthn-verify";
+import { verifyDeviceDigest } from "../authorization";
+import { decode1271, type WebAuthnSig } from "./webauthn-verify";
 import { getDirectoryKey } from "./key-directory";
 import { activeKeysOf, isKeyRevoked } from "./identities";
 import { learnKey, syncKeyDirectory } from "./key-sync";
@@ -23,13 +24,13 @@ export type SignatureResult =
   | { ok: true; keyId: Hex; source: "directory" | "chain" }
   | { ok: false; reason: "malformed" | "unsupported-validator" | "unknown-key" | "invalid" | "key-unavailable" };
 
-export async function verifyAccountSignature(account: Address, hash: Hex, signature: Hex): Promise<SignatureResult> {
+export async function verifyAccountSignature(account: Address, hash: Hex, signature: Hex, origin: string): Promise<SignatureResult> {
   void syncKeyDirectory();
   if (!/^0x[0-9a-fA-F]{40,}$/.test(signature)) return { ok: false, reason: "malformed" };
   const expected = await keyringFor(account);
   if (getAddress(`0x${signature.slice(2, 42)}`) !== getAddress(expected)) return { ok: false, reason: "unsupported-validator" };
   let challengeHash: Hex = hash;
-  let d: { keyId: Hex; sig: Parameters<typeof verifyWebAuthn>[1] } | null;
+  let d: { keyId: Hex; sig: WebAuthnSig } | null;
   if (DEPLOYMENT.keyring2 && getAddress(expected) === getAddress(DEPLOYMENT.keyring2)) {
     const x = decode7739(signature);
     if (!x) return { ok: false, reason: "malformed" };
@@ -59,8 +60,8 @@ export async function verifyAccountSignature(account: Address, hash: Hex, signat
     source = "chain";
     if (!key) return { ok: false, reason: "unknown-key" };
   }
-  const challenge = Buffer.from(challengeHash.slice(2), "hex");
-  if (!verifyWebAuthn(challenge, d.sig, key.rpIdHash as Hex, key.qx as Hex, key.qy as Hex)) return { ok: false, reason: "invalid" };
+  const sig = { ...d.sig, challengeIndex: String(d.sig.challengeIndex), typeIndex: String(d.sig.typeIndex) };
+  if (!verifyDeviceDigest(challengeHash, origin, d.keyId, key, sig)) return { ok: false, reason: "invalid" };
   return { ok: true, keyId: d.keyId, source };
 }
 

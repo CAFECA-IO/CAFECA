@@ -321,12 +321,12 @@ function ChatBody({ room, setRoom }: { room: RoomItem | null; setRoom: (r: RoomI
 
   if (!linked) {
     return (
-      <Panel title="啟用聊天">
+      <><PrivateEntry /><Panel title="啟用一般聊天">
         <p className="mb-3 text-sm text-ink-2">
           聊天、視訊通話與檔案分享透過 DropHere 的 CAFECA Room 傳送。第一次使用時，請以 Passkey 授權 drophere.io 以你的 CAFECA 身分登入；之後不需要再授權。
         </p>
         <Button className="w-full" onClick={enable} busy={busy} testId="chat-enable">以 Passkey 啟用</Button>
-      </Panel>
+      </Panel></>
     );
   }
 
@@ -358,6 +358,7 @@ function ChatBody({ room, setRoom }: { room: RoomItem | null; setRoom: (r: RoomI
 
   return (
     <>
+      <PrivateEntry />
       <div className="flex gap-2">
         <AddressInput value={newPeer} onChange={setNewPeer} placeholder="輸入 @代稱 或地址邀請聊天" />
         <Button variant="secondary" onClick={start} disabled={!newPeer} busy={busy} testId="invite-send">送出邀請</Button>
@@ -1468,4 +1469,11 @@ function LocationBubble({ loc, note, mine }: { loc: { lat: number; lng: number; 
       </div>
     </div>
   );
+}
+
+function PrivateEntry() {
+  return <div className="rounded-2xl border border-line bg-surface p-4 text-sm">
+    <Link className="font-medium text-brand" href="/private">私人文字 · 核對裝置後加密傳送 →</Link>
+    <p className="mt-1 text-xs leading-5 text-ink-2">一般聊天與檔案由 DropHere 服務處理，AI 對話會傳給所選代理。私人文字的保護範圍不含以上功能或通話。</p>
+  </div>;
 }

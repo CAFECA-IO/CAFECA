@@ -1,11 +1,30 @@
-# CAFECA 數位身分錢包
+# CAFECA 個人數位身分證
 
-以 FIDO2 金鑰為根的數位身分證：在裝置上建立的 FIDO2 金鑰就是身分根（不需要任何第三方帳號），以 Passkey 與 CAFECA 卡（指紋＋螢幕）操作，整合聊天與通話、票券、實名驗證、智能代理與區塊鏈智能代理，並讓任何網站免註冊使用「Sign in with CAFECA」。身分登記在 CAFECA 資料庫，區塊鏈（目前為 BorgChain 測試網）只承載證明與鏈上帳戶；換鏈不會改變任何人的身分。
+使用者以 Passkey 登入 CAFECA，選擇以本人或企業身分簽署文件，與個人或企業 AI 代理對話。建立身分、查驗實名、取得代表權和動用資產各有獨立的核准條件。首頁提供三種身分情境示例和 BOLT 預算試算。
+
+**目前為開發原型。** 文件服務須另設保管與簽發金鑰。企業委任須有正式實名和可查詢任期的新版成員合約。獨立服務預算合約只有本機測試，首頁試算不會連接錢包、送出交易或開啟自動扣款。
+
+| 我要做什麼 | 入口 | 核准與限制 |
+| --- | --- | --- |
+| 登入、新增裝置、掛失 | `/start`、`/link`、`/security` | 新裝置先驗證新 Passkey，已登入裝置核對六位碼並核准。可個別結束登入。從另一把有效 Passkey 掛失時，本站也會拒絕該憑證的同步副本。鏈上撤權須另查交易結果 |
+| 取得代表權、委任同事 | `/company`、`/admin/entity` | 商工登記與代表權分開查核。按人、文件類別、金額與期限委任。任一方可撤回。離職再任須取得新委任 |
+| 以本人或公司名義簽約 | `/documents` | UTF-8 純文字及最多三份文字附件。企業件由受任人簽署、代表人覆核，最後由相對人確認。完成後可離線驗章及另查現有代表權。簽約不會付款 |
+| 私人文字 | `/private` | 先接受聯絡邀請，再核對雙方裝置的安全碼。每人限一個瀏覽器。平台保存密文及傳送資訊 |
+| 一般聊天、企業 AI | `/chat`、`/settings/agents` | DropHere 處理一般聊天與檔案。平台及代理服務方可讀取傳給 AI 的文字。撤權後無法透過本站重新讀取先前授權的用戶訊息 |
+| 登記或停用企業 AI | `/company/agents`、`/oauth/authorize` | 代表人以 Passkey 核准設定與 MCP 連線。改用途須重新取得用戶同意，換密鑰後舊權杖失效 |
+| 管理自己的 BORG 代理 | `/settings/borg` | 主人合約可向自己的代理撥入 BOLT 或依協定收回。逐筆核准。待確認時查詢原交易。既有撥款未限制服務用途 |
+| 了解 AI 自動支出 | `/#budget` | 固定服務與收款人，限制總額、單筆、連續 24 小時金額及次數。已在本機驗證[多簽換鑰與退款](docs/identity-implementation.md#服務金鑰與預算分離)，尚未串接真實服務 |
+
+[實作、驗章與驗收方式](docs/identity-implementation.md) · [平台策略](docs/digital-identity-strategy.md) · [代理預算規則](docs/agent-spending-policy.md) · [風險與上線條件](docs/digital-identity-review.md)
+
+> 升級此版本後，原本不含裝置與工作階段識別的登入需以 Passkey 重新登入。既有站台移交仍暫停。
+
+## 專案目錄
 
 | 目錄 | 內容 |
 | --- | --- |
-| [`contracts/`](contracts) | Solidity 合約（Foundry）：帳戶、工廠、Keyring／Recovery／Channel 模組、Paymaster、登記合約 |
-| [`app/`](app) | Next.js 16 原型：身分證、票券、聊天、實體卡、安全與恢復，部署於 BorgChain 測試網 |
+| [`contracts/`](contracts) | Solidity 合約（Foundry）：帳戶、工廠、Keyring／Recovery／Channel 模組、Paymaster、登記合約與 [BOLT 代理服務預算](contracts/src/borg/AgentServiceBudget.sol) |
+| [`app/`](app) | Next.js 16 原型：個人身分、代表權、文件、通訊、票券、安全與恢復 |
 | [`docs/`](docs) | 文件：[第三方串接指南](docs/integration.md)（授權、用戶資訊、KYC 資料）、[API 說明](docs/README.md) |
 
 快速開始請見各目錄的 README。從 GitHub 匯入 [Caloud 部署](docs/caloud.md) 時，使用儲存庫根目錄，對外服務選 `app`，連接埠填 `10002`。
@@ -14,38 +33,38 @@
 
 開發與送審請參考[註解與 PR 規範](CONTRIBUTING.md)。
 
-## 功能
+## 其他能力與相關文件
 
 | 功能 | 說明 | 文件 |
 | --- | --- | --- |
-| 數位身分 | 以裝置 Passkey 建立身分，CAFECA 卡、平臺備援金鑰恢復；身分地址跨鏈不變 | [身分延續計畫](docs/identity-continuity-plan.md) |
+| 數位身分 | 裝置 Passkey 登入，依帳戶已啟用的方式恢復 | [身分延續計畫](docs/identity-continuity-plan.md) |
 | 實名驗證 | 身分證＋臉部影像，後台 OCR 與人工複核，IdentityRegistry v2 寫入 L2 | 本文第 9 節 |
 | Sign in with CAFECA | 第三方網站免註冊登入、簽章通道、可驗證的實名資料 | 本文第 1–10 節、[串接指南](docs/integration.md) |
 | 聊天與通話 | 經 DropHere 的文字、位置、檔案與視訊通話；先邀請、對方同意後才能聊天；任一方可刪除聊天室（2027-01-01 起含對方的內容） | 服務條款第五條 |
-| 智能代理 | 已驗證公司登記的 AI Agent，以 MCP（OAuth 2.1）在用戶同意後傳送通知；通知顯示在聊天的「智能代理」區 | `/agent-docs`、服務條款第六條之一 |
-| 區塊鏈智能代理 | CAFECA 擔任 Borg drone 的主人身分發行者：主人合約（ERC-1271）、配對（輸入主人地址或掃 QR）、對話與撥 nanite | [drone 收件匣與配對](docs/borg-drone-inbox.md)、ADR-15 |
+| 智能代理 | 有代理管理權的公司代表所登記的 AI Agent，以 MCP（OAuth 2.1）在用戶同意後傳送通知；通知顯示在聊天的「智能代理」區 | `/agent-docs`、服務條款第六條之一 |
+| 區塊鏈智能代理 | CAFECA 擔任 Borg drone 的主人身分發行者：主人合約（ERC-1271）、配對（輸入主人地址或掃 QR）、對話與撥 BOLT | [drone 收件匣與配對](docs/borg-drone-inbox.md)、ADR-15 |
 | 系統通知 | 小鈴鐺只放 CAFECA 的系統通知（帳號、代稱、實名驗證、區塊鏈智能代理的加入請求） | — |
 | 管理後台 | `/admin`：KYC、法人、資料調閱、帳號、代稱、智能代理、區塊鏈智能代理、網站設定、BorgChain 合約地址、稽核 | [後台設計規範](docs/admin-design.md)、[合約地址設定與復原](docs/caloud.md#管理後台設定合約地址) |
 
 ## 開發狀態與待開發功能
 
-> 2026-12-11 更新。2027-01 版服務條款與隱私權告知（`app/content/terms/2027-01/`）已審閱通過，將於 2027-01-01 生效；生效前的公告已在 App 顯示。
+> 2026-12-24 更新。2027-01 版服務條款與隱私權告知（`app/content/terms/2027-01/`）已審閱通過，將於 2027-01-01 生效；生效前的公告已在 App 顯示。
 
 ### 等待外部或需要決定
 
 | 項目 | 狀態 | 需要 |
 | --- | --- | --- |
 | 區塊鏈智能代理的實機測試 | CAFECA 端（收件匣、配對、第 1／2 版憑證、主人合約多裝置）以本機鏈與 Borg 測試向量驗證過 | 以真的 `droned pair` 與 BorgChain 跑兩種配對方式；Borg 的協定升級（`claimOwner`、第 2 版憑證） |
-| 區塊鏈智能代理的金鑰 | 發行者與代送錢包金鑰加密保存在資料庫（非正式模式） | nanite 有實際價值前改用 HSM、開啟正式模式，發行者地址請 Borg 平臺重新認可 |
+| 區塊鏈智能代理的金鑰 | 發行者與代送錢包金鑰加密保存在資料庫（非正式模式） | BOLT 有實際價值前改用 HSM、開啟正式模式，發行者地址請 Borg 平臺重新認可 |
 | 正式的實名簽章者 | 已排入。目前 L2 皆為原型簽章（`PROTOTYPE`） | 門檻校準、kycSigner 放進 HSM 後換成 `PRODUCTION` |
 
-已開放：區塊鏈智能代理對會員開放；智能代理第二期（「對話」權限）已公告並預設開啟，`AGENT_CHAT=0` 可關閉。
+BORG 代理功能由站台設定開關。企業代理對話可用 `AGENT_CHAT=0` 關閉，使用者仍須授予對話權限。
 
 ### CAFECA 待開發
 
 - **區塊鏈智能代理**：配對頁在 App 內開啟的深連結（需要原生 App 的 universal link）。
 - **合約**：ERC-7739 防重放封裝已完成（合約、錢包、伺服器、升級流程、測試），**尚未部署**；部署方法見 `docs/erc7739-deploy.md`，建議先稽核 `KeyringValidator2.sol`。
-- **測試**：`npm test`（在 `app/`）已涵蓋聊天邀請、智能代理對話與訊息保留、2027-01 條款公告、配對規格測試向量、ERC-7739（鏈下計算與合約一致、伺服器驗證）；合約以 `forge test`（在 `contracts/`）測試；每個測試檔在暫存資料夾使用獨立的 `data/store.json`（`src/test/sandbox.ts`），不會動到開發資料。仍缺：畫面的瀏覽器實測、刪除聊天室（需模擬 DropHere）與主人合約裝置（需本機鏈）的自動化測試。
+- 在 `app/` 執行 `npm run typecheck`、`npm run lint`、`npm test`，在 `contracts/` 執行 `forge test --offline`。測試使用合成資料或隔離的暫存目錄。正式放行還須實機、故障復原、權限與合約驗收。
 
 ### 近期完成（2026-12）
 
@@ -68,31 +87,23 @@ Caloud 部署會各自啟動 [BorgChain 跟隨節點](docs/caloud.md#borgchain-�
 | chain ID | **28222** | 8018 |
 | 專案 JSON-RPC | `http://borg-node:8555`（內網） | `https://boltchain.cafeca.io` |
 | 區塊鏈瀏覽器 | `https://borg-explorer.caloud.tw` | `https://boltchain.cafeca.io` |
-| 原生幣 | nanite（18 位小數） | BOLT |
+| 原生幣 | BOLT（18 位小數） | BOLT |
 | 第三方驗證用的唯讀 RPC | `https://cafeca.io/api/rpc` | — |
 
 目前的鏈、RPC 與合約位址一律以 `https://cafeca.io/.well-known/cafeca-configuration` 公布的內容為準。
 
-### `account` 是跨鏈不變的身分
+### 帳戶地址與機構識別碼
 
-使用者的 **`account`（身分地址）不會因為換鏈而改變**：
+公開鏈交易、具名簽署、聯絡邀請及簽署證據可能另外揭露帳戶或公鑰，應分別取得同意。
 
-- 新身分的地址由使用者的根金鑰與確定性部署（CREATE3）的工廠決定，每條鏈都相同。
-- Boltchain 時期建立的身分沿用原本的地址，遷移後仍是同一個 `account`。
-- 換裝置、換 Passkey、以實體卡或平台備援恢復，也都不會改變 `account`。
+公開地址版的 `account` 取決於根金鑰和實際部署。請驗證鏈、工廠、帳戶實作與權限。換鏈後能否沿用地址須逐一核對，禁止因地址看似相同就自動合併身分。
 
-**第三方服務驗證身分時不需要關注 chain ID**：
-
-- 以 `account` 作為使用者在你網站上的主鍵，**不要**把 chain ID 一起存進主鍵，也不要寫死 chain ID。
-- 官方 SDK（`createCafecaVerifier`）會從 `/.well-known/cafeca-configuration` 取得目前的 chain ID 與 RPC；CAFECA 換鏈後，SDK 偵測到登入回應的 chain ID 與快取的設定不同時會自動重新讀取設定，你的程式不需要修改。
-- 登入簽章（EIP-712）的 domain 內含 chain ID，這只是簽章格式的一部分；驗證時使用設定檔公布的值即可，與使用者是誰無關。
-- 自行實作驗證（第 4 節）時，請在驗證前讀取設定檔（或至少每小時更新一次），用其中的 `chain.id` 與 `chain.rpc`，不要寫死。
 
 ## 系統原理
 
 ![CAFECA 系統原理：使用者以裝置 Passkey、CAFECA 卡與平台備援金鑰控制鏈上身分帳戶；CAFECA 錢包代送交易並簽發實名證明；第三方網站以公開 RPC 自行驗證](docs/images/architecture.svg)
 
-- **金鑰在使用者手上**：身分帳戶由裝置 Passkey（日常額度）、CAFECA 卡（大額、放寬權限）與平台備援金鑰（只能發起有時間鎖的恢復）共同控制，CAFECA 伺服器無法動用使用者資產。
+- **裝置與復原**　Passkey 由使用者的驗證器管理，部分裝置支援同步。鏈上權限與恢復依已啟用的合約及金鑰設定而定。
 - **CAFECA 錢包代送交易、簽發實名證明**：Bundler 把使用者簽好的操作送上鏈、Paymaster 依實名等級贊助 gas；KYC 後台在自己的伺服器驗證證件與臉部影像，通過後在 IdentityRegistry 寫入實名證明。
 - **第三方網站不必信任 CAFECA**：登入簽章綁定網站網域，網站後端用公開 RPC 呼叫 `isValidSignature` 與 `statusOf` 就能驗證身分與實名等級。
 
@@ -115,7 +126,7 @@ Caloud 部署會各自啟動 [BorgChain 跟隨節點](docs/caloud.md#borgchain-�
 3. 錢包只把結果送回同一個網域：popup 用 `postMessage` 並指定 targetOrigin，另外兩種方式則要求 `redirectUri`／`responseUri` 必須與網域同源。
 4. 你的後端用公開 RPC 呼叫使用者身分合約的 `isValidSignature`（ERC-1271）。回傳 `0x1626ba7e` 就代表這個人確實控制該 CAFECA 身分。
 
-使用者的**身分地址（`account`）就是他在你網站上的唯一 ID**，換裝置、換 Passkey、以實體卡或備援金鑰恢復，以及 CAFECA 換鏈之後都不會變（見「區塊鏈與網路」）。
+公開地址版會揭露 `account`。這個欄位與機構專屬的 `sub` 不可互換，不能用來合併其他站點的帳號。
 
 仿冒網站拿到的簽章綁定的是仿冒網站自己的網域，拿到你的網站用會驗證失敗。
 
@@ -170,7 +181,7 @@ app.post("/api/cafeca/login", async (req, res) => {
   if (!saved || saved.exp < Date.now()) return res.status(400).json({ error: "nonce 已過期" });
   try {
     const user = await cafeca.verify(req.body, { domain: DOMAIN, nonce: saved.nonce });
-    // user.account：身分地址（唯一 ID，跨鏈不變；主鍵不要包含 chain ID）
+    // Info: (20261224 - Luphia) user.account 是本次驗證的公開地址，須搭配該網路的部署設定
     // user.claims.kyc_level：鏈上有效實名等級（0 未實名、2 已通過證件＋臉部驗證；撤銷、暫停、過期都是 0）
     // user.claims.kyc：IdentityRegistry v2 的完整狀態（主體類型、狀態、簽章者等級…，見第 9 節）
     // user.claims.handle：CAFECA 代稱（由錢包查詢確認；handleVerified=false 時只能拿來顯示）
@@ -186,7 +197,7 @@ app.post("/api/cafeca/login", async (req, res) => {
 
 `createCafecaVerifier` 第一次呼叫時會讀取 `https://<錢包網域>/.well-known/cafeca-configuration`，取得 chainId、RPC 與合約位址；之後每小時更新一次，登入回應的 chainId 與快取不同時也會立即重新讀取，所以 CAFECA 換鏈時不需要修改或重新啟動你的服務。
 
-- 如果不想依賴這個設定檔，可以用 `config` 參數把設定寫死在程式裡；但這樣 CAFECA 換鏈後你必須自行更新設定，否則登入驗證會失敗（使用者的 `account` 不受影響）。
+- 如果不想依賴這個設定檔，可以用 `config` 參數把設定寫死在程式裡；但這樣 CAFECA 換鏈後你必須自行更新設定，否則登入驗證會失敗。
 - `rpcUrl` 可以改用你自己的節點。
 - 設定 `resolveHandle: false`，就不會向錢包查詢代稱。
 
@@ -227,7 +238,7 @@ app.post("/api/cafeca/login", async (req, res) => {
 ```json
 {
   "v": 1, "type": "cafeca:auth",
-  "account": "0x…身分地址（跨鏈不變）",
+  "account": "0x…公開地址",
   "chainId": 28222,
   "message": { "domain": "…", "uri": "…", "nonce": "…", "issuedAt": 0, "expiresAt": 0, "statement": "…", "claims": "handle,kyc_level", "channel": "" },
   "signature": "0x…",
@@ -414,7 +425,7 @@ Sig7739   = (bytes32 keyId, WebAuthnSig sig, bytes32 appDomainSeparator, bytes32
 
 - **一定要在後端驗證**：SDK 不驗證簽章，前端拿到的回應可以被竄改。
 - **nonce 必須綁定瀏覽器 session、只能使用一次，並在驗證前就作廢**，以防重送攻擊。
-- **以 `account` 作為使用者 ID**，不要用代稱：代稱可以更換，也可能被其他人使用。
+- 保存本地隨機使用者 ID，另存通過查驗的帳戶綁定與網路資訊。代稱可變更，不能證明身分。
 - **網域比對必須完全相同**（含 scheme 與 port），不要用 `endsWith` 或只比對主機名稱。
 - **跨裝置 QR 有被轉送的風險**：攻擊者可能把你網站的登入 QR 放到自己的頁面上，誘騙使用者掃描（QRLjacking）。
   - 錢包會提醒使用者確認「是自己剛打開的頁面」。
@@ -477,7 +488,7 @@ EIP-712 的數值請使用 `number` 或十進位字串，不要傳 `bigint`（�
 - 中繼（`/api/channel`）只看得到密文、通道 id 與時間。
 - 使用者可以在 CAFECA「安全 → 以 CAFECA 登入的網站」關閉通道，之後的請求會收到 `channel_closed`。
 
-需要**不經使用者逐筆確認**的定期扣款或 AI 代付，請改用支出通道（規格 §6）：在鏈上預先設定額度，由代理人自行簽署。
+需要**不經使用者逐筆確認**的 AI 服務支出時，請先閱讀[代理預算規則](docs/agent-spending-policy.md)。通用支出通道無法單獨限制服務與計量。新的獨立服務預算合約僅完成本機測試，尚未開放實際扣款。
 
 ### 9. 實名等級、撤銷與事件（IdentityRegistry v2）
 
@@ -575,7 +586,7 @@ credential 不上鏈，驗證也不經過 CAFECA 伺服器。它只證明「登�
 
 使用者可以在錢包建立公司帳戶，以統一編號通過商工登記驗證後，選擇「以公司身分」登入你的網站。對網站來說：
 
-- `user.account` 是**公司帳戶的地址**（與代表人或經辦的個人帳戶不同），交易所帳本請以它為主鍵。
+- `user.account` 是**公司帳戶的地址**（與代表人或經辦的個人帳戶不同），這項資訊不能代替個別文件的代表權。
 - `user.claims.kyc.subjectType === "entity"`，`effectiveLevel === 2` 表示公司已通過驗證而且狀態有效。
 - 要求 `entity_ubn`、`entity_name` 時，資料在 KYC Credential 裡（驗證方式同上）。
 - 登入簽章仍是 ERC-1271：公司帳戶的 validator 是 `MemberValidator`，由一位成員以自己的 Passkey 代簽；`cafeca.verify` 不需要任何修改。
@@ -583,12 +594,14 @@ credential 不上鏈，驗證也不經過 CAFECA 伺服器。它只證明「登�
 **驗證與監控**
 
 - 經濟部商工登記公示資料依統編查詢，公司狀況必須是「核准設立」。
-- 申請人的證件姓名與登記代表人相同時自動通過；不同時需上傳代表人授權書，由 CAFECA 人工複核。
-- 也可以用公司的**工商憑證**綁定（桌機＋讀卡機＋ HiPKI 跨平台網頁元件）：以憑證簽署 CAFECA 產生的一次性綁定請求，統一編號取自憑證（`Subject serialNumber` 與 Subject Directory Attributes `2.16.886.1.100.2.101`），CAFECA 驗證憑證鏈（MOEACA → GRCA）、效期與 CRL 後直接通過，不需比對代表人姓名。
+- 即使同名也須提出代表權證據。一般流程附授權文件，另一途徑可使用正式工商憑證。
+- 兩種途徑均進入人工複核。審核人查驗登記、證據與獨立回查編號，以管理員 Passkey 核准期限、每份文件上限及是否能管理 AI 代理。簽發結果未確認時不能啟用委任。
 - 一個統編只能綁一個公司帳戶。
 - 每天重新查詢：公司狀況改變 → `Revoked`（原因碼 3）；代表人或登記事項變更 → `Suspended`（原因碼 4），重新驗證後恢復。
 
 **成員與稽核**
+
+文件委任與以下鏈上角色各自驗權。企業管理者、成員、受任人和財務核准者的權限不互通。
 
 - 成員是其他 CAFECA 身分，每位都必須是有效 L2。管理者可以新增、移除成員；經辦只能轉帳與授權代幣。
 - 每一筆公司交易都發出 `MemberValidator.MemberAuthorized(entity, member, userOpHash)`，查得到是哪一位成員簽的。

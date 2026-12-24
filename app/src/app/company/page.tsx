@@ -1,5 +1,6 @@
 "use client";
 
+import { MandatePanel } from "@/components/mandates";
 import { CardSkeleton } from "@/components/skeleton";
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
@@ -19,6 +20,7 @@ type Entity = {
   entity: Address;
   role: number;
   displayName: string | null;
+  renewal?: boolean;
   verified: { ubn: string; name: string; approvedAt: number } | null;
   monitor: { status: string; detail?: string } | null;
   application: Application | null;
@@ -79,7 +81,7 @@ function CompanyBody() {
     <>
       <Panel title="公司帳戶">
         <p className="text-sm text-ink-2">
-          公司帳戶是一個獨立的 CAFECA 身分，沒有自己的金鑰，由你與同事以各自的 Passkey 代為簽署，稽核時看得到是誰簽的。通過商工登記驗證後，成員可以用公司身分登入網站與簽署文件。
+          公司帳戶是一個獨立的 CAFECA 身分，沒有自己的金鑰，由你與同事以各自的 Passkey 代為簽署，稽核時看得到是誰簽的。以公司名義簽署文件須先取得限定用途的委任，簽後再由代表人覆核。
         </p>
       </Panel>
 
@@ -98,7 +100,7 @@ function CompanyBody() {
               <input className={inputCls} value={name} onChange={(e) => setName(e.target.value)} placeholder="顯示名稱，例如 咖啡豆小舖" data-testid="entity-name" />
               <Button onClick={create} busy={busy} disabled={!name.trim()} testId="entity-create">建立</Button>
             </div>
-            <p className="mt-2 text-xs text-ink-3">你會成為第一位管理者。建立後以統一編號申請驗證：你是登記的代表人就會自動通過，否則需上傳代表人授權書，由 CAFECA 人工複核。</p>
+            <p className="mt-2 text-xs text-ink-3">你會成為第一位管理者。以統編申請時須提供代表權證據，經獨立複核後才能取得指定權限。</p>
           </>
         )}
       </Panel>
@@ -109,6 +111,8 @@ function CompanyBody() {
 function statusBadge(e: Entity) {
   if (e.verified && e.monitor?.status === "suspended") return <Badge tone="warn">暫停，需重新驗證</Badge>;
   if (e.monitor?.status === "revoked") return <Badge tone="danger">已撤銷</Badge>;
+  if (e.monitor?.status === "revoked") return <Badge tone="danger">已撤銷</Badge>;
+  if (e.renewal) return <Badge tone="warn">代表權待重新核驗</Badge>;
   if (e.verified) return <Badge tone="ok">已驗證</Badge>;
   if (e.application?.status === "review") return <Badge tone="warn">人工複核中</Badge>;
   if (e.application?.status === "rejected") return <Badge tone="danger">未通過</Badge>;
@@ -198,10 +202,10 @@ function EntityCard({ e, open, onToggle, onChanged }: { e: Entity; open: boolean
     const r = await api<{ application?: Application }>("/api/entity/moeaca", { id: ch.id, signature: sig.signature, certb64: sig.certb64 });
     setPin("");
     const st = r.application?.status;
-    toast(st === "approved" ? "工商憑證綁定完成，已簽發法人證明" : `未通過：${r.application?.reasons[0] ?? ""}`, st === "approved" ? "ok" : "danger");
+    toast(st === "review" ? "憑證已驗證，等待代表權複核" : r.application?.reasons[0] ?? "未通過", st === "review" ? "ok" : "danger");
   });
 
-  const canApply = admin && (!e.verified || e.monitor?.status === "suspended") && !["review", "pending"].includes(e.application?.status ?? "");
+  const canApply = admin && (!e.verified || e.renewal) && !["review", "pending"].includes(e.application?.status ?? "");
 
   return (
     <Panel
@@ -221,11 +225,12 @@ function EntityCard({ e, open, onToggle, onChanged }: { e: Entity; open: boolean
           <span className="ml-2 font-mono text-xs text-ink-3">統編 {e.verified.ubn}</span>
         </div>
       )}
+      {open && e.verified && <MandatePanel entity={e.entity} wallet={w} members={members ?? []} />}
       {admin && e.verified && !["suspended", "revoked"].includes(e.monitor?.status ?? "") && (
         <Link href={`/company/agents?entity=${e.entity}`} className="mt-2 flex items-center justify-between rounded-xl border border-line px-3 py-2 text-sm hover:bg-surface-2" data-testid="entity-agents">
           <span>
             <span className="block font-medium">智能代理</span>
-            <span className="block text-xs text-ink-3">以公司身分登記智能代理，透過 MCP 聯絡同意的用戶</span>
+            <span className="block text-xs text-ink-3">由具代理管理權的代表登記。公司管理者可緊急停用。</span>
           </span>
           <span className="text-ink-3" aria-hidden>›</span>
         </Link>
@@ -243,13 +248,13 @@ function EntityCard({ e, open, onToggle, onChanged }: { e: Entity; open: boolean
               <div className="text-sm font-medium">以商工登記驗證</div>
               <input className={inputCls} value={ubn} onChange={(ev) => setUbn(ev.target.value.replace(/\D/g, "").slice(0, 8))} placeholder="統一編號（8 碼）" inputMode="numeric" data-testid="entity-ubn" />
               <label className="block text-xs text-ink-3">
-                不是登記的代表人？請附代表人簽署的授權書（PDF 或圖片）：
+                請附代表權證明或代表人簽署的授權書（PDF 或圖片）
                 <input type="file" accept="application/pdf,image/png,image/jpeg" className="mt-1 block text-xs" onChange={(ev) => setLetter(ev.target.files?.[0] ?? null)} data-testid="entity-letter" />
               </label>
-              <Button className="w-full" onClick={apply} busy={busy === "apply"} disabled={ubn.length !== 8} testId="entity-apply-btn">送出驗證</Button>
+              <Button className="w-full" onClick={apply} busy={busy === "apply"} disabled={ubn.length !== 8 || !letter} testId="entity-apply-btn">送出驗證</Button>
               <div className="mt-3 rounded-xl border border-line p-3" data-testid="entity-moeaca">
                 <div className="text-sm font-medium">或以工商憑證綁定（桌機＋讀卡機）</div>
-                <p className="mt-1 text-[11px] text-ink-3">用公司的工商憑證 IC 卡簽署綁定請求：統一編號取自憑證，不需比對代表人姓名、不需授權書。需要安裝 HiPKI 跨平臺網頁元件（<a className="underline" href="https://moeaca.nat.gov.tw/download/download_4.html" target="_blank" rel="noreferrer">工商憑證管理中心下載</a>）。</p>
+                <p className="mt-1 text-[11px] text-ink-3">用公司的工商憑證 IC 卡簽署綁定請求：統一編號取自憑證，仍需獨立複核代表權。需要安裝 HiPKI 跨平臺網頁元件（<a className="underline" href="https://moeaca.nat.gov.tw/download/download_4.html" target="_blank" rel="noreferrer">工商憑證管理中心下載</a>）。</p>
                 {cards === undefined ? (
                   <Button size="sm" variant="secondary" className="mt-2" onClick={detect} testId="moeaca-detect">偵測讀卡機</Button>
                 ) : cards === null ? (
@@ -268,7 +273,7 @@ function EntityCard({ e, open, onToggle, onChanged }: { e: Entity; open: boolean
                   </div>
                 )}
               </div>
-              <p className="text-[11px] text-ink-3">以經濟部商工登記公示資料查詢：公司狀況須為「核准設立」。你的證件姓名與登記代表人相同時自動通過；CAFECA 每天重新查詢，代表人或公司狀況改變時會暫停或撤銷。</p>
+              <p className="text-[11px] text-ink-3">以經濟部商工登記公示資料查詢：公司狀況須為「核准設立」。同名只供比對，代表權由專人複核。CAFECA 每天重新查詢，代表人或公司狀況改變時會暫停或撤銷。</p>
             </section>
           )}
 

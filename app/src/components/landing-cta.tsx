@@ -13,11 +13,11 @@ export function LandingCta({ className, size = "lg" }: { className?: string; siz
       <Link
         href={signedIn ? "/id" : "/start"}
         className={cx(
-          "brand-gradient inline-flex items-center justify-center rounded-xl font-semibold text-white shadow-sm transition active:scale-[0.98]",
+          "bg-[#793687] hover:bg-[#652d72] inline-flex items-center justify-center rounded-xl font-semibold text-white shadow-sm transition active:scale-[0.98]",
           size === "lg" ? "h-12 px-6 text-base" : "h-10 px-4 text-sm",
         )}
       >
-        {signedIn ? "開啟我的身分證" : "免費建立數位身分"}
+        {signedIn ? "開啟我的身分證" : "登入或建立身分"}
       </Link>
       {size === "lg" && (
         <a

@@ -1,6 +1,7 @@
 import { approvePair, declinePair, myPairRequests, openPair, pairDigestFor } from "@/server/borg/pairing";
 import type { WebAuthnSig } from "@/server/passkey-auth/webauthn-verify";
-import { handle, HttpError, requireSession } from "@/server/session";
+import { handle, HttpError, requireActor, requireSession } from "@/server/session";
+import { actionBody, actionOrigin } from "@/server/authorization";
 import type { Hex } from "viem";
 
 /**
@@ -18,8 +19,8 @@ export const GET = handle(async () => {
 });
 
 export const POST = handle(async (req: Request) => {
-  const me = await requireSession();
-  const b = (await req.json().catch(() => ({}))) as { action?: string; pair?: string; code?: string; passkey?: { keyId: Hex; qx: Hex; qy: Hex; rpIdHash?: string }; sig?: WebAuthnSig };
+  const actor = await requireActor(), me = actor.address;
+  const b = (await actionBody(req)) as { action?: string; pair?: string; code?: string; passkey?: { keyId: Hex; qx: Hex; qy: Hex; rpIdHash?: string }; sig?: WebAuthnSig };
   const pair = typeof b.pair === "string" && /^[A-Za-z0-9_-]{1,128}$/.test(b.pair) ? b.pair : "";
   if (!pair) throw new HttpError(400, "配對編號錯誤");
   switch (b.action) {
@@ -28,7 +29,7 @@ export const POST = handle(async (req: Request) => {
     case "digest":
       return Response.json(await pairDigestFor(me, pair, b.passkey ?? {}));
     case "approve":
-      return Response.json(await approvePair(me, pair, { passkey: b.passkey, sig: b.sig }));
+      return Response.json(await approvePair(actor, actionOrigin(req), pair, { passkey: b.passkey, sig: b.sig }));
     case "decline":
       return Response.json(await declinePair(me, pair));
     default:

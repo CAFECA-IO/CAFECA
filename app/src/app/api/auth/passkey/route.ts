@@ -1,11 +1,11 @@
+import { actionBody, actionOrigin } from "@/server/authorization";
 import { cookies } from "next/headers";
 import { SignJWT, jwtVerify } from "jose";
 import type { Address } from "viem";
 import { env } from "@/server/env";
-import { createSession, handle, HttpError } from "@/server/session";
+import { createSession, secureCookies, handle, HttpError } from "@/server/session";
 import {
   accountsForKey,
-  expectedOrigin,
   newChallenge,
   recoverFromAssertion,
   type DeviceAssertion,
@@ -28,7 +28,7 @@ type State = { challenge: string; credentialId?: string; keys?: RecoveredKey[] }
 
 async function issue(state: State) {
   const token = await new SignJWT(state).setProtectedHeader({ alg: "HS256" }).setExpirationTime("5m").sign(secret());
-  (await cookies()).set(COOKIE, token, { httpOnly: true, sameSite: "lax", path: "/", maxAge: 300 });
+  (await cookies()).set(COOKIE, token, { httpOnly: true, sameSite: "lax", path: "/", maxAge: 300, secure: secureCookies() });
 }
 
 export const GET = handle(async () => {
@@ -38,18 +38,18 @@ export const GET = handle(async () => {
 });
 
 export const POST = handle(async (req: Request) => {
-  const { assertion } = (await req.json()) as { assertion: DeviceAssertion };
+  const { assertion } = await actionBody(req) as { assertion: DeviceAssertion };
+  if (!assertion || typeof assertion.credentialId !== "string" || !/^[a-zA-Z0-9_-]{1,1400}$/.test(assertion.credentialId)) throw new HttpError(400, "Passkey 格式錯誤");
   const jar = await cookies();
   const token = jar.get(COOKIE)?.value;
   if (!token) throw new HttpError(400, "登入挑戰已過期，請再試一次");
   let st: State;
   try {
-    st = (await jwtVerify(token, secret())).payload as unknown as State;
+    st = (await jwtVerify(token, secret(), { algorithms: ["HS256"] })).payload as unknown as State;
   } catch {
     throw new HttpError(400, "登入挑戰已過期，請再試一次");
   }
-  const origin = expectedOrigin(req);
-  if (!origin) throw new HttpError(500, "伺服器未設定 PUBLIC_ORIGIN");
+  const origin = actionOrigin(req);
   if (st.credentialId && st.credentialId !== assertion.credentialId) throw new HttpError(400, "請使用同一把 Passkey");
 
   let r: ReturnType<typeof recoverFromAssertion>;
@@ -78,7 +78,7 @@ export const POST = handle(async (req: Request) => {
   }
   if (matches.length === 1) {
     const { key: k, accounts } = matches[0];
-    await createSession(accounts[0]);
+    await createSession(accounts[0], k.keyId, st.challenge);
     return Response.json({ address: accounts[0], others: accounts.slice(1), passkey: passkeyOf(k) });
   }
   if (candidates.length === 1) {
@@ -86,7 +86,7 @@ export const POST = handle(async (req: Request) => {
     const k = candidates[0];
     const legacy = legacyAddressOf(k.qx, k.qy);
     // Info: (20261207 - Luphia) 已證明持有這把金鑰：10 分鐘內可直接用它登記身分（/api/identity/register），不必再簽一次
-    await markVerifiedKey({ ...passkeyOf(k) });
+    await markVerifiedKey({ ...passkeyOf(k), proof: st.challenge });
     return Response.json({ orphan: passkeyOf(k), legacy: legacy ? { address: legacy, data: await legacyEvidence(legacy) } : null });
   }
   if (st.keys) throw new HttpError(400, "無法確認這把 Passkey 的公鑰，請再試一次");

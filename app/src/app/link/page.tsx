@@ -5,16 +5,14 @@ import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 import QRCode from "qrcode";
 import { getAddress, type Address } from "viem";
-import { KeyClass } from "@/lib/config";
-import { keyringValidatorAbi } from "@/lib/contracts/abis";
-import { api, publicClient, saveWallet } from "@/lib/client";
+import { beginEnrollment } from "@/lib/device-enrollment";
+import { api, saveWallet } from "@/lib/client";
 import { buildDeeplink, pairingCode } from "@/lib/deeplink";
 import { registerPasskey, type PasskeyInfo } from "@/lib/webauthn";
 import { PasskeyIcon } from "@/components/icons";
 import { Badge, Button, Field, inputCls, Notice, Panel, Spinner, errMsg, useToast } from "@/components/ui";
-import { keyringOf } from "@/lib/keyring";
 
-const PK = "cafeca.link.pending.v2";
+const PK = "cafeca.link.pending.v3";
 type Pending = { passkey: PasskeyInfo; session: string; exp: number };
 
 /**
@@ -23,7 +21,7 @@ type Pending = { passkey: PasskeyInfo; session: string; exp: number };
  * 1. 在這台裝置註冊 passkey（此時還不知道要加入哪個身分）
  * 2. 顯示配對 QR code（pair 深連結，含新裝置公鑰）與 6 位確認碼
  * 3. 用已登入的裝置掃描 → 比對確認碼 → 以該裝置金鑰加入這把公鑰（所有裝置同級）
- * 4. 這個頁面從配對 session 取得身分地址，確認鏈上已加入後直接登入
+ * 4. 這個頁面從配對 session 取得身分地址，確認配對公鑰後進入解鎖畫面
  */
 export default function LinkDevicePage() {
   const router = useRouter();
@@ -63,7 +61,7 @@ export default function LinkDevicePage() {
   }, [link]);
 
   const openSession = useCallback(async (passkey: PasskeyInfo) => {
-    const s = await api<{ id: string; exp: number }>("/api/link", { qx: passkey.qx, qy: passkey.qy, rpIdHash: passkey.rpIdHash, name: passkey.label });
+    const s = await beginEnrollment(passkey);
     const p = { passkey, session: s.id, exp: s.exp };
     localStorage.setItem(PK, JSON.stringify(p));
     setExpired(false);
@@ -76,12 +74,11 @@ export default function LinkDevicePage() {
     let stop = false;
     let t: ReturnType<typeof setTimeout>;
     const tick = async () => {
-      const r = await api<{ status: string; address?: Address }>(`/api/link?id=${pending.session}`).catch(() => null);
+      const r = await api<{ status: string; address?: Address; keyId?: string }>(`/api/link?id=${pending.session}`).catch(() => null);
       if (stop) return;
       if (r?.status === "linked" && r.address) {
         const address = getAddress(r.address);
-        const k = await publicClient.readContract({ address: await keyringOf(address), abi: keyringValidatorAbi, functionName: "getKey", args: [address, pending.passkey.keyId] });
-        if (k.keyClass === KeyClass.DAILY) {
+        if (r.keyId === pending.passkey.keyId) {
           localStorage.removeItem(PK);
           saveWallet({ address, passkeys: [pending.passkey], createdAt: Date.now() });
           toast("這台裝置已加入你的數位身分，請用 Passkey 解鎖", "ok");
@@ -89,7 +86,7 @@ export default function LinkDevicePage() {
           return;
         }
       }
-      if (r?.status === "expired" || !r) {
+      if (r?.status === "expired" || r?.status === "linked" || pending.exp * 1000 <= Date.now()) {
         setExpired(true);
         return;
       }
@@ -105,9 +102,9 @@ export default function LinkDevicePage() {
   const createKey = async () => {
     setBusy("key");
     try {
-      // Info: (20260927 - Luphia) 還不知道要加入哪個身分：userHandle 用隨機值；之後登入時由鏈上 KeyAdded 事件反查身分
+      // Info: (20260927 - Luphia) 還不知道要加入哪個身分：userHandle 用隨機值；之後由已驗證的配對結果取得身分
       const userId = crypto.getRandomValues(new Uint8Array(32));
-      const pk = await registerPasskey(`CAFECA · ${label || "新裝置"}`, label || "新裝置", userId);
+      const pk = await registerPasskey(`CAFECA · ${label.trim() || "新裝置"}`, label.trim() || "新裝置", userId, "required");
       await openSession(pk);
     } catch (e) {
       toast(errMsg(e), "danger");
@@ -135,7 +132,11 @@ export default function LinkDevicePage() {
     setTimeout(() => setCopied(false), 1500);
   };
 
-  const abandon = () => {
+  const abandon = async () => {
+    if (pending && !expired) {
+      try { await api("/api/link", { action: "cancel", id: pending.session }); }
+      catch (e) { toast(errMsg(e), "danger"); return; }
+    }
     localStorage.removeItem(PK);
     setPending(null);
     setQr(null);
@@ -147,7 +148,7 @@ export default function LinkDevicePage() {
         <Link href="/start" className="text-sm text-brand">← 返回</Link>
         <h1 className="mt-3 text-2xl font-bold">連結既有身份</h1>
         <p className="mt-1 text-sm text-ink-2">
-          先在這台裝置建立 passkey，再用已登入的裝置掃描 QR code，把這台裝置加入你的數位身分。加入後每台裝置的金鑰等級相同。
+          先在這台裝置建立 Passkey，再用它驗證一次。請在已登入的裝置掃描 QR code，輸入下方確認碼並核准。加入後兩台裝置的權限相同。
         </p>
       </div>
 
@@ -183,7 +184,7 @@ export default function LinkDevicePage() {
               )}
               <div className="mt-3 text-center">
                 <div className="text-xs text-ink-3">確認碼</div>
-                <div className="font-mono text-3xl font-bold tracking-widest text-brand">{pairingCode(pending.passkey.qx, pending.passkey.qy)}</div>
+                <div className="font-mono text-3xl font-bold tracking-widest text-brand" data-testid="device-code">{pairingCode(pending.passkey.qx, pending.passkey.qy, pending.session)}</div>
               </div>
               <div className="mt-3 break-all rounded-xl bg-surface-2 p-2.5 font-mono text-[10px] text-ink-3" data-testid="pair-link">{link}</div>
               <Button variant="secondary" className="mt-2 w-full" onClick={copy}>{copied ? "已複製" : "複製配對連結"}</Button>

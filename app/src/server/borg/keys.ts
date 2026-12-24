@@ -14,7 +14,7 @@ import { read, update, type BorgKeyRef, type BorgOwner, type BorgSettings } from
  * Borg 的三把金鑰（ADR-15）：
  * - secret：主人合約 salt 的推導金鑰（HMAC）。決定所有會員的主人合約地址，一旦有會員使用就不可更換。
  * - issuer：主人身分憑證的發行者（secp256k1）。更換後要請 Borg 平台以 setIssuer 認可新地址。
- * - relayer：代送錢包（secp256k1）。只付手續費；更換前請先把舊錢包的 nanite 用完或轉回營運金庫。
+ * - relayer：代送錢包（secp256k1）。只付手續費；更換前請先把舊錢包的 BOLT 用完或轉回營運金庫。
  *
  * 來源依序：環境變數或其 HSM 標籤（BORG_SECRET／BORG_ISSUER_KEY／BORG_RELAYER_KEY、PKCS11_BORG_*_LABEL）
  * → 管理後台以「產生」按鈕建立的金鑰：KEY_BACKEND=pkcs11 時在 HSM 內產生（不可匯出，只存標籤）；

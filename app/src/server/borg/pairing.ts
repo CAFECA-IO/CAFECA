@@ -1,8 +1,11 @@
 import "server-only";
 import { randomBytes } from "crypto";
-import { concat, getAddress, isAddress, keccak256, numberToHex, stringToHex, type Address, type Hex } from "viem";
+import { getAddress, isAddress, keccak256, type Address, type Hex } from "viem";
 import { writeAudit } from "../audit";
 import { notify } from "../email";
+import { approveDigest } from "@/lib/borg-execution";
+import type { Actor } from "../access";
+export { approveDigest } from "@/lib/borg-execution";
 import type { WebAuthnSig } from "../passkey-auth/webauthn-verify";
 import { HttpError } from "../session";
 import { read, update, type BorgPair, type Store } from "../store";
@@ -48,10 +51,6 @@ const HOUR = 3_600_000;
 const origin = () => process.env.PUBLIC_ORIGIN?.split(",")[0]?.trim() || "https://cafeca.io";
 const short = (a: string) => `${a.slice(0, 6)}…${a.slice(-4)}`;
 
-/** Info: (20261211 - Luphia) 同意摘要（§5.2）：keccak256("cafeca-borg-pair-approve" ‖ uint256(chainId) ‖ keccak256(utf8(pair)) ‖ drone ‖ owner) */
-export function approveDigest(chainId: number, pair: string, drone: Address, owner: Address): Hex {
-  return keccak256(concat([stringToHex("cafeca-borg-pair-approve"), numberToHex(chainId, { size: 32 }), keccak256(stringToHex(pair)), drone, owner]));
-}
 
 /** Info: (20261211 - Luphia) RFC 4648 base32（小寫、不補 =）→ 位元組；26 個字元 = 16 個位元組 */
 export function base32Decode(s: string): Uint8Array | null {
@@ -320,33 +319,27 @@ export async function pairDigestFor(account: string, pairId: string, passkey: { 
  * 同意：會員以 Passkey 簽同意摘要。沒有主人合約時，簽署的 Passkey 成為根 Passkey 並建立主人合約（一次確認）。
  * 之後簽主人身分憑證、把 drone 加為會員的 drone，drone 的 pair_wait 會收到結果。
  */
-export async function approvePair(account: string, pairId: string, proof: { passkey?: { keyId: Hex; qx: Hex; qy: Hex }; sig?: WebAuthnSig }) {
+export async function approvePair(actor: Actor, origin: string, pairId: string, proof: { passkey?: { keyId: Hex; qx: Hex; qy: Hex }; sig?: WebAuthnSig }) {
   const cfg = await requireBorg();
+  const account = actor.address;
   const v = await openPair(account, pairId);
+  if (v.chainId !== cfg.chainId) throw new HttpError(409, "配對網路已改變");
   if (!v.l2) throw new HttpError(403, "成為區塊鏈智能代理主人需先完成實名驗證（L2）");
   let owner = v.owner as Address | null;
   if (owner) {
-    await verifyAccountPasskey(account, approveDigest(v.chainId, pairId, v.drone, getAddress(owner)), proof.passkey, proof.sig);
+    await verifyAccountPasskey(actor, origin, approveDigest(v.chainId, pairId, v.drone, getAddress(owner)), proof.passkey, proof.sig);
   } else {
     // Info: (20261211 - Luphia) 主人合約地址由簽署的 Passkey 決定：以簽章裡的 rpIdHash 算出地址與摘要，驗證後以這把 Passkey 建立主人合約
     const ad = proof.sig?.authenticatorData ?? "";
     if (!proof.passkey || !/^0x[0-9a-fA-F]{74,}$/.test(ad)) throw new HttpError(400, "請以這台裝置的 Passkey 確認");
     const predicted = predictOwner(cfg.ownerFactory, cfg.protocol, await ownerSalt(account), proof.passkey.qx, proof.passkey.qy, lower(ad.slice(0, 66)) as Hex);
-    const key = await verifyAccountPasskey(account, approveDigest(v.chainId, pairId, v.drone, predicted), proof.passkey, proof.sig);
-    const rec = await enableOwner(account, undefined, key);
+    const key = await verifyAccountPasskey(actor, origin, approveDigest(v.chainId, pairId, v.drone, predicted), proof.passkey, proof.sig);
+    const rec = await enableOwner(actor, key, { keyId: actor.keyId, chainId: cfg.chainId, factory: cfg.ownerFactory, protocol: cfg.protocol });
     if (lower(rec.owner) !== lower(predicted)) throw new HttpError(409, "主人合約地址與簽署的內容不符，請重新整理後再試");
     owner = getAddress(rec.owner);
   }
-  const c = await issueOwnerCredential(account, v.drone);
-  const p = await update((s) => {
-    const p = s.borgPairs?.[pairId];
-    if (!p || !isLive(p)) throw new HttpError(409, "這個配對已過期或已取消");
-    p.status = "approved";
-    p.endedAt = Date.now();
-    p.result = { owner: lower(c.owner), nullifier: c.nullifier, credential: c.credential, chainId: c.chainId, expiresBlock: c.expiresBlock };
-    return { ...p };
-  });
-  await writeAudit({ who: lower(account), action: "borg.pair.approve", pair: p.id, drone: p.drone, mode: p.mode, owner: lower(owner!), version: c.version });
+  const c = await issueOwnerCredential(actor, v.drone, { kind: "pair", id: pairId, owner });
+  await writeAudit({ who: lower(account), action: "borg.pair.approve", pair: pairId, drone: v.drone, mode: v.mode, owner: lower(owner), version: c.version });
   return { drone: v.drone, owner };
 }
 

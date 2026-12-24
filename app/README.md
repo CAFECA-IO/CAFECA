@@ -1,6 +1,12 @@
-# CAFECA 數位身分錢包（Next.js 16 原型）
+# CAFECA 個人數位身分證（Next.js 16）
 
-以 FIDO2 金鑰為身分根（不需第三方登入）、Passkey 與 CAFECA 卡操作的智能合約錢包，整合聊天、視訊通話與檔案分享（DropHere CAFECA Room）、聊天內支付、AI 子錢包與 Visa 支出通道。
+以 Passkey 登入，使用個人與企業文件簽署、私人文字、一般聊天和代理服務。網站掛失和鏈上權限分開查驗。BOLT 代理服務預算尚未開啟真實交易。
+
+[本機設定、權限、證據包與瀏覽器驗收](../docs/identity-implementation.md) · [平台策略](../docs/digital-identity-strategy.md)
+
+升級後舊的會員登入會失效。需要設定正確的 `PUBLIC_ORIGIN`。文件服務另外使用 `CAFECA_DOCUMENT_STORAGE_KEY` 及 `CAFECA_DOCUMENT_SIGNING_KEY`，不可與其他環境或用途共用。
+
+企業核准、委任及代理管理要求新版 `MemberValidator.membership`。更新 ABI 不會改變已部署的合約。查不到角色任期或正式資格時拒絕授權。先在 `contracts/` 執行 `forge test --offline`，再於此目錄執行 `npm run test:identity-chain`。測試只連接臨時 Anvil。
 
 **Caloud 每個環境各自啟動一個 [BorgChain 跟隨節點](../docs/caloud.md#borgchain-自有節點)**，連接 Borg 測試網（chain ID 28222）。
 
@@ -105,16 +111,19 @@ PUBLIC_ORIGIN=https://cafeca.io npm run deploy:server
 | 頁面 | 功能 | 規格章節 |
 | --- | --- | --- |
 | `/` | Landing page：數位身分證是什麼、為什麼需要、怎麼使用、三種金鑰與備援金鑰被盜的緩解、FAQ | — |
-| `/start` | 建立身分：在裝置建立 FIDO2 金鑰 → 地址＝CREATE2(公鑰) → 一筆 UserOp 完成部署＋登記聊天裝置；裝置已有金鑰則直接登入 | §3、§4.4 |
-| `/link` | 新裝置加入既有身分：建立金鑰 → 配對碼／QR → 在已登入的裝置確認，所有裝置金鑰同級 | §4.2 |
+| `/start` | 用已登記的 Passkey 登入，或建立新身分。錢包部署與登入分開 | §3、§4.4 |
+| `/link` | 新裝置建立並驗證 Passkey。十分鐘內在已登入裝置核對六位碼並核准。持卡身分須完成鏈上核准 | [配對與掛失](../docs/identity-implementation.md) |
 | `/kyc` | 實名驗證：身分證件照片＋引導式臉部影像（轉頭、眨眼、念隨機數字）→ 送出後顯示送出的證件與審核進度（不顯示臉部影片）（審核中不能重送，退件才能重拍）→ L2 證明 → 安裝平台備援金鑰 | §3.4、§5.3 |
-| `/wallet` | TWDC 與 BOLT 餘額、轉帳（即時預覽需要手機或卡片）、收款 QR、測試幣、額度、紀錄；BOLT 預設可轉帳：新版工廠開戶時即設定平台預設 BOLT 額度（每筆 10、每日 50 BOLT，部署時讀 `NATIVE_DEFAULT_PER_TX`／`NATIVE_DEFAULT_DAILY`）；舊工廠建立、BOLT 額度為 0 的帳戶可在錢包內啟用（v2 由管理者帳戶代為設定；v1 由帳戶自己設定，綁卡即時、否則排程 72 小時，bundler 只放行這一種自行設定） | §4.3 |
 | `/card` | 完成 KYC 後付費購買實體卡（TWDC 付款給發卡方）→ 綁定、掛失補發、Visa 通道、POS 刷卡模擬 | §4.5、§6.4、§9 |
-| `/agents` | AI 代理與支出通道、x402 商家購買、超額 intent 以卡片核准、撥款、撤銷 | §6 |
+| `/company/agents` | 現任代表逐次核准登記、變更、換密鑰與刪除。其他公司管理者可緊急停用 | [代理管理](../docs/identity-implementation.md#企業-ai-代理) |
+| `/settings/agents` | 檢視及撤回企業代理連結，封鎖或檢舉代理 | [權限範圍](../docs/identity-implementation.md) |
+| `/settings/borg` | 主人合約、裝置、配對、撥款與收回 BOLT。與服務預算分開 | [預算規則](../docs/agent-spending-policy.md) |
+| `/documents` | 個人、公司純文字合約與附件，逐版確認及下載證據 | [文件簽署](../docs/identity-implementation.md) |
+| `/private` | 同意聯絡、登記通訊裝置、核對安全碼及傳送加密文字 | [私人文字](../docs/identity-implementation.md) |
 | `/chat` | 聊天室（DropHere CAFECA Room，兩人一間）：文字、位置、視訊通話（LiveKit）、檔案分享與閱覽／下載（最大 2 GB）；第一次使用以 Passkey 授權 drophere.io；顯示對方的 @代稱；進入聊天室時隱藏下方選單 | §7 |
-| `/security` | 資料調閱紀錄（誰依什麼依據調閱了哪些實名資料，當事人同意類以 Passkey 回覆）、裝置金鑰（同級、可互相移除）、實體卡與平台備援金鑰（不可移除）、連結其他裝置、額度（唯讀）、恢復狀態與取消、登出 | §4、§5 |
-| `/company` | 公司帳戶：建立（你成為第一位管理者）、以統編申請商工登記驗證（代表人本人自動通過，否則上傳授權書）、成員（管理者／經辦）、代公司轉帳；登入網站時可選「以公司身分」 | §16.4 |
-| `/admin/entity` | 法人驗證人工複核：商工登記資料、申請人與代表人比對、授權書；核准後簽發法人證明 | §16.4 |
+| `/security` | 掛失、遠端登出、授權及資料調閱紀錄、裝置金鑰（同級、可互相移除）、實體卡與平台備援金鑰（不可移除）、連結其他裝置、額度（唯讀）、恢復狀態與取消、登出 | §4、§5 |
+| `/company` | 企業驗證、管理成員、建立或撤回文件委任 | §16.4 |
+| `/admin/entity` | 商工登記、申請人與權源複核，管理員以 Passkey 確認期限、額度及代理權限 | §16.4 |
 | `/admin` | 管理後台首頁：以人員 Passkey 登入，依角色列出功能；`/admin/staff` 人員管理（邀請、角色、Passkey、停用），`/admin/join` 受邀者加入 | §16.6 P3 |
 | `/admin/rp` | 依賴方登記：名稱、統編、網域、法遵聯絡人、加密公鑰；API 金鑰只在建立時顯示一次；可停用 | §16.6 P2 |
 | `/admin/disclosures` | 資料調閱雙人覆核：法律依據、客戶關係證明、當事人同意、資料預覽；第一位核准欄位、第二位（不同人）放行或退件 | §16.6 P2 |
@@ -130,12 +139,17 @@ PUBLIC_ORIGIN=https://cafeca.io npm run deploy:server
 瀏覽器
  ├─ Passkey（WebAuthn，裝置金鑰：每台裝置同級）
  ├─ 卡片模擬器（WebCrypto 不可匯出 P-256，實體卡金鑰，CTXD 螢幕確認）
- ├─ 聊天裝置金鑰（ECDH P-256 → AES-GCM）
+ ├─ 私人文字使用瀏覽器本機的 ECDH 和簽章金鑰，與一般聊天分開
  └─ /api/rpc（唯讀 RPC 代理）
 
 Next.js Route Handlers（伺服器）
  ├─ /api/bundler     組 UserOp、paymaster 簽章、handleOps 送出
- ├─ /api/auth        ERC-1271 登入挑戰 → session cookie
+ ├─ /api/auth        Passkey 登入、伺服器工作階段與 cookie
+ ├─ /api/identity/challenge   限動作與內容的一次性核准
+ ├─ /api/identity/protection  裝置掛失和遠端登出
+ ├─ /api/entity/mandates     企業委任
+ ├─ /api/documents   文件版本、簽署及證據包
+ ├─ /api/private     裝置登記、雙向核對及密文傳遞
  ├─ /api/signin      /.well-known/cafeca-configuration（第三方登入探索文件）
  ├─ /api/identity    恢復後的實名證明同步（IdentityRegistry v2 重新簽發或暫停）
  ├─ /api/channel     簽章通道中繼信箱（只存端對端加密的密文）
@@ -143,7 +157,7 @@ Next.js Route Handlers（伺服器）
  ├─ /api/kyc         模擬 KYC 單位（證件＋臉部影像、活體挑戰）
  ├─ /api/recovery    平台備援金鑰（模擬 HSM）：重新驗證本人後簽署恢復
  ├─ /api/card        實體卡訂單（核對鏈上付款）
- ├─ /api/visa        模擬發卡處理商（authorize／capture）
+
  ├─ /api/agent       AI 代理（規則式，金鑰代表 TEE）
  ├─ /api/merchant    x402 商家
  └─ /api/rooms       聊天室（轉送 DropHere 聊天與通話；檔案以 S3 預先簽章網址直傳）
@@ -164,7 +178,7 @@ Boltchain 測試網：EntryPoint v0.8 ＋ CAFECA 合約（../contracts）
 | 重新 KYC 恢復 | 新裝置重新即時拍證件＋6 動作活體；統一編號 HMAC 相同且人臉相似度 ≥ 0.45 才發起恢復，否則轉人工 | 同左，並加原生 App 裝置認證 |
 | KYC／Visa | 模擬 | 持照 KYC 單位、發卡處理商 |
 | AI 代理金鑰 | 伺服器 `data/store.json` | TDX enclave |
-| 聊天 | ECDH＋AES-GCM | MLS（RFC 9420） |
+| 私人文字 | 兩台已核對的瀏覽器以 JWE 加密及 JWS 簽章。一般聊天及企業 AI 另有處理方式 | 多裝置、換鑰和前向保密仍待設計與驗收 |
 | 資料儲存 | `data/store.json` | 資料庫 |
 | Bundler | 內建（不套用 ERC-7562 限制） | 獨立 bundler 或原生 AA |
 
@@ -209,7 +223,9 @@ npm run build
 
 **鏈上事件索引（規格 §16.6 P0-d）**：伺服器持續同步 TWDC 轉帳、金鑰增減、實名證明狀態、恢復、額度調整與法人帳戶事件（`src/server/indexer.ts`，存在 `data/index/`，可隨時刪除重建）。錢包紀錄、聊天中的轉帳、「以此裝置的 Passkey 登入」反查身分與管理後台都改讀索引，瀏覽器不再從部署區塊掃描整條鏈（Boltchain RPC 的 `eth_getLogs` 每次最多 10,000 個區塊）。每次同步把所有合約合併成一個查詢、每段 ≤ 10,000 區塊，並重掃最後 5 個區塊去重；部署位址改變時自動重建。API：`GET /api/index/transfers?address=&limit=&before=`、`GET /api/index/key-accounts?keyId=`、`GET /api/index/status`（`deploy:server` 會檢查同步落後）。
 
-**工商憑證綁定（P1.5 PoC）**：`/company` 的「以工商憑證綁定」透過使用者電腦上的 HiPKI 跨平台網頁元件（`http://localhost:61161`，`src/lib/hipki.ts`）以 IC 卡簽署 PKCS#7；伺服器 `src/server/moeaca.ts` 驗證簽章、憑證鏈（內建 GRCA／GRCA G3 根與 MOEACA 第二、三代中繼，`src/server/moeaca-anchors.ts`）、效期、金鑰用途、憑證政策 `2.16.886.101.0.3.3` 與分區 CRL，取出統一編號與正卡／附卡。憑證欄位已以 MOEACA 公開下載的真實憑證核對；元件的 postMessage 參數與錯誤碼依公開範例實作，**尚待以實體卡片與讀卡機確認**。可用 `npm run moeaca:inspect -- <憑證.cer>` 檢查一張實體卡的憑證，或 `--sig <PKCS#7> --tbs <內容>` 檢查元件產生的簽章。`MOEACA_TEST_ANCHORS` 只供自動化測試使用測試 PKI，正式環境不得設定。
+**工商憑證及代表權審核**
+
+工商憑證和書面文件都是待複核的證據。審核員須另行核對權源、範圍及期限，使用 Passkey 確認。`/company` 的「以工商憑證綁定」透過使用者電腦上的 HiPKI 跨平台網頁元件（`http://localhost:61161`，`src/lib/hipki.ts`）以 IC 卡簽署 PKCS#7；伺服器 `src/server/moeaca.ts` 驗證簽章、憑證鏈（內建 GRCA／GRCA G3 根與 MOEACA 第二、三代中繼，`src/server/moeaca-anchors.ts`）、效期、金鑰用途、憑證政策 `2.16.886.101.0.3.3` 與分區 CRL，取出統一編號與正卡／附卡。憑證欄位已以 MOEACA 公開下載的真實憑證核對；元件的 postMessage 參數與錯誤碼依公開範例實作，**尚待以實體卡片與讀卡機確認**。可用 `npm run moeaca:inspect -- <憑證.cer>` 檢查一張實體卡的憑證，或 `--sig <PKCS#7> --tbs <內容>` 檢查元件產生的簽章。`MOEACA_TEST_ANCHORS` 只供自動化測試使用測試 PKI，正式環境不得設定。
 
 **管理後台人員（規格 §16.6 P3-A3）**：`/admin` 每位人員一個帳號、以自己的 Passkey 登入（與錢包的 Passkey 分開），稽核紀錄的操作人是「姓名（人員 id）」。
 

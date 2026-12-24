@@ -219,11 +219,11 @@ export function parseDeeplink(input: string, expectedOrigin?: string): Deeplink 
 
 /**
  * Info: (20260927 - Luphia)
- * 配對確認碼：由新裝置公鑰推導的 6 位數字，兩台裝置同時顯示，使用者比對一致才按確認。
+ * 配對確認碼由新裝置公鑰及一次性配對識別碼產生。使用者在已登入裝置輸入新裝置上的六位數。
  * 防止 QR code 被偷換成攻擊者的公鑰（把別人的裝置加進自己的身分）。
  */
-export function pairingCode(qx: Hex, qy: Hex): string {
-  const h = keccak256(encodeAbiParameters([{ type: "string" }, { type: "bytes32" }, { type: "bytes32" }], ["CAFECA_PAIR", qx, qy]));
+export function pairingCode(qx: Hex, qy: Hex, session: string): string {
+  const h = keccak256(encodeAbiParameters([{ type: "string" }, { type: "bytes32" }, { type: "bytes32" }], ["CAFECA_PAIR_V2_" + session, qx, qy]));
   const n = Number(BigInt(h) % 1_000_000n);
   return n.toString().padStart(6, "0").replace(/(\d{3})(\d{3})/, "$1 $2");
 }

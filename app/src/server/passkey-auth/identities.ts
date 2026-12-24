@@ -1,5 +1,5 @@
 import "server-only";
-import { directoryOf } from "./key-directory";
+import { invalidateKey } from "../access";
 import { concat, encodeAbiParameters, getAddress, getContractAddress, keccak256, type Address, type Hex } from "viem";
 import { DEPLOYMENT } from "@/lib/config";
 import { read, update, type IdentityKey, type IdentityRecord } from "../store";
@@ -118,6 +118,7 @@ export async function revokeKeyFromChain(account: Address, keyId?: Hex) {
       if (!k.revokedAt) {
         k.revokedAt = Date.now();
         k.revokedBy = "chain";
+        invalidateKey(s, account, kid);
       }
     }
   });
@@ -126,44 +127,4 @@ export async function revokeKeyFromChain(account: Address, keyId?: Hex) {
 /** Info: (20261207 - Luphia) 資料庫已移除這把金鑰（不論鏈上是否還在） */
 export async function isKeyRevoked(account: Address, keyId: Hex): Promise<boolean> {
   return !!(await read()).identityKeys?.[account.toLowerCase()]?.[keyId.toLowerCase()]?.revokedAt;
-}
-
-/**
- * Info: (20261207 - Luphia)
- * 以現有裝置金鑰的同意新增或移除裝置（資料庫為準，立即生效；錢包合約之後同步）。
- * 與鏈上權限一致或更嚴格：持有實體卡（MASTER）的身分，裝置變更必須走鏈上流程（需要卡片確認）；
- * 只能移除裝置金鑰（DAILY），且至少保留一把有效金鑰。
- */
-export async function applyKeyChange(p: {
-  identity: Address;
-  action: "add" | "remove";
-  keyId: Hex;
-  approvedBy: Hex;
-  key?: { qx: Hex; qy: Hex; rpIdHash: Hex; label?: string; credentialId?: string };
-}) {
-  await update((s) => {
-    const id = p.identity.toLowerCase();
-    s.identities ??= {};
-    s.identityKeys ??= {};
-    if (!s.identities[id]) throw new Error("身分尚未登記");
-    const keys = (s.identityKeys[id] ??= {});
-    const active = Object.values(keys).filter((k) => !k.revokedAt);
-    const onChain = Object.values(directoryOf(s)[id] ?? {});
-    if (active.some((k) => k.keyClass === 2) || onChain.some((k) => k.keyClass === 2)) throw new Error("持有實體卡的身分，裝置變更需要在錢包以卡片確認");
-    const kid = p.keyId.toLowerCase();
-    if (p.action === "add") {
-      if (!p.key) throw new Error("缺少新裝置的公鑰");
-      if (rootKeyIdOf(p.key.qx, p.key.qy).toLowerCase() !== kid) throw new Error("金鑰與 keyId 不符");
-      const cur = keys[kid];
-      if (cur && !cur.revokedAt) return;
-      keys[kid] = { qx: p.key.qx, qy: p.key.qy, rpIdHash: p.key.rpIdHash, keyClass: 1, label: p.key.label, credentialId: p.key.credentialId, addedAt: Date.now(), source: "device", addedBy: p.approvedBy.toLowerCase() };
-    } else {
-      const cur = keys[kid];
-      if (!cur || cur.revokedAt) return;
-      if (cur.keyClass !== 1) throw new Error("只能移除裝置金鑰");
-      if (active.length <= 1) throw new Error("至少要保留一把裝置金鑰");
-      cur.revokedAt = Date.now();
-      cur.revokedBy = "user";
-    }
-  });
 }
