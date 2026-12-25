@@ -10,6 +10,7 @@ services:
       CRON_SECRET: ${CRON_SECRET:-${CALOUD_GEN_CRON_SECRET:-}}
       CALOUD_ENV: ${CALOUD_ENV:-production}
       CAFECA_BORG_NODE: "1"
+      CAFECA_BORG_WATCH: "1"
       BORG_BOOTNODE: ${BORG_BOOTNODE:-}
       BORG_CHECKPOINT: ${BORG_CHECKPOINT:-}
       RPC_URL: http://borg-node:8555
@@ -59,6 +60,7 @@ services:
         fi
         checkpoint=$$(cat "$$boot/checkpoint")
         if [ "$$CALOUD_ENV" = production ]; then test "$$checkpoint" = genesis; fi
+        if [ "$$CALOUD_ENV" = production ] && [ -z "$$BORG_BOOTNODE" ]; then sleep 10; fi
         set -- --genesis "$$boot/genesis.json" --datadir "$$data/chain" \
           --node-key "$$data/node.key" --bootnode "$$peer" --p2p-port 4720 --archive
         if { [ "$$checkpoint" != genesis ] || [ "$$CALOUD_ENV" = production ]; } && [ -z "$$BORG_BOOTNODE" ] && [ "$$(cat "$$boot/prefetched" 2>/dev/null || :)" != "$$checkpoint" ]; then
@@ -82,7 +84,52 @@ services:
           sleep 3
         fi
         if [ "$$checkpoint" != genesis ]; then set -- "$$@" --checkpoint "$$checkpoint"; fi
-        exec borg-chain validator "$$@" --rpc 0.0.0.0:8555 --metrics 0.0.0.0:9017
+        if [ "$$CALOUD_ENV" != production ] || [ -n "$$BORG_BOOTNODE" ] || [ -z "$$CAFECA_PEER_DEPLOYMENT" ]; then
+          exec borg-chain validator "$$@" --rpc 0.0.0.0:8555 --metrics 0.0.0.0:9017
+        fi
+        # Info: (20261225 - Luphia) 舊命令不重放。8556 與 8555 互斥，監測程序失聯時自動回到正常跟隨。
+        leased() {
+          test -s "$$boot/heartbeat" && read -r stamp sec extra < "$$boot/heartbeat" || return 1
+          case "$$sec" in ''|*[!0-9]*) return 1;; esac
+          test "$$stamp" = "$$CAFECA_PEER_DEPLOYMENT" && test -z "$$extra" || return 1
+          now=$$(date +%s)
+          test "$$sec" -le "$$now" && test "$$sec" -ge "$$((now-65))"
+        }
+        seen=$$(cat "$$boot/action" 2>/dev/null || :)
+        mode=follow
+        while true; do
+          echo "[BORG] mode=$$mode"
+          if [ "$$mode" = refill ]; then
+            borg-chain validator "$$@" --rpc 0.0.0.0:8556 --rpc-storage &
+          else
+            borg-chain validator "$$@" --rpc 0.0.0.0:8555 --metrics 0.0.0.0:9017 &
+          fi
+          pid=$$!
+          trap 'kill -TERM "$$pid" 2>/dev/null || :; wait "$$pid" || :; exit 0' TERM INT
+          next=follow
+          while kill -0 "$$pid" 2>/dev/null; do
+            sleep 2
+            if [ "$$mode" = refill ] && ! leased; then break; fi
+            request=$$(cat "$$boot/action" 2>/dev/null || :)
+            if [ "$$request" = "$$seen" ]; then continue; fi
+            seen=$$request
+            case "$$request" in
+              "$$CAFECA_PEER_DEPLOYMENT refill "*) if leased; then next=refill; break; fi;;
+              "$$CAFECA_PEER_DEPLOYMENT follow "*) break;;
+            esac
+          done
+          if ! kill -0 "$$pid" 2>/dev/null; then wait "$$pid" || :; exit 1; fi
+          kill -INT "$$pid" 2>/dev/null || :
+          for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15; do
+            kill -0 "$$pid" 2>/dev/null || break
+            sleep 1
+          done
+          kill -TERM "$$pid" 2>/dev/null || :
+          wait "$$pid" || :
+          trap - TERM INT
+          sleep 3
+          mode=$$next
+        done
 
   # Info: (20261220 - Luphia) 只讓排程取得共用密鑰。驗證環境不執行同步、清除或上鏈。
   cron:

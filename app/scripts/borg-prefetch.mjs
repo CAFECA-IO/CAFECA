@@ -99,7 +99,7 @@ export async function loadTail(first, last, blockAt, get, report = console.info)
 }
 
 // Info: (20261221 - Luphia) 8556 僅在首次預取時由節點開啟。只讀取節點資料，無需金鑰，絕不代替正常的 8555。
-export async function prefetch(cp, request = fetch, report = console.info) {
+export async function prefetch(cp, request = fetch, report = console.info, { retry = true } = {}) {
   const archive = cp === "genesis";
   const timeout = AbortSignal.timeout(archive ? 4_680_000 : 660_000);
   const bounded = (url, init) => request(url, { ...init, signal: AbortSignal.any([timeout, init.signal]) });
@@ -127,7 +127,7 @@ export async function prefetch(cp, request = fetch, report = console.info) {
     for (let attempt = 0; ; attempt++) {
       try { return await getOnce(ids); }
       catch (error) {
-        if (!archive || attempt >= 5 || timeout.aborted) throw error;
+        if (!retry || !archive || attempt >= 5 || timeout.aborted) throw error;
         await delay(2000, undefined, { signal: timeout });
       }
     }

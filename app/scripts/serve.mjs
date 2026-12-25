@@ -1,8 +1,13 @@
 import { fork } from "node:child_process";
 import { bootstrapNode } from "./borg-prefetch.mjs";
 import { startBorgPeer } from "./borg-peer.mjs";
+import { watchBorg } from "./borg-watch.mjs";
 
 const peer = startBorgPeer(process.env);
+const monitor = new AbortController();
+void watchBorg(process.env, peer, monitor.signal).catch(() => {
+  if (!monitor.signal.aborted) console.error("[BORG] WATCH_FAILED");
+});
 void bootstrapNode(process.env).catch((err) => console.error("[BORG] 初始化失敗", err.message));
 
 // Info: (20261220 - Luphia) 容器 PID 1 保持不變。等舊的 Next.js 程序結束後才啟動下一版，兩者不共寫 data。
@@ -28,6 +33,7 @@ function start() {
   child.on("exit", (code) => {
     if (reload && !stopping) start();
     else {
+      monitor.abort();
       peer?.stop();
       process.exitCode = stopping ? 0 : (code ?? 1);
     }
@@ -36,6 +42,7 @@ function start() {
 for (const signal of ["SIGTERM", "SIGINT"]) {
   process.on(signal, () => {
     stopping = true;
+    monitor.abort();
     child.kill(signal);
   });
 }
