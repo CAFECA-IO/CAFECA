@@ -2,12 +2,14 @@
 
 本頁說明新站部署。舊站配對、演練及雙卷切換已[獨立封存](archive/legacy-migration.md)。既有環境若曾啟用移交，請先確認原始掛載與停寫狀態，不可直接套用新設定。
 
+**先確認站台和實際掛載。** 在原專案保留已核准的啟動命令和 `app-data-v2`。新站從[開站操作手冊](caloud-operations.md)開始，先核對備份、卷和站台用途，再由首位與第二位管理員完成 Passkey 和備援。需要私密登入時，在有會員或業務資料之前先核准安裝目錄。禁止用空檔覆蓋原卷。
+
 ## 匯入與驗證
 
 1. 在 [Caloud](https://caloud.tw/guide#import) 選「匯入專案」，指定 `CAFECA-IO/CAFECA` 和含有本設定的分支。**根目錄留空**。平台會從 [`.caloud/compose.yml`](../.caloud/compose.yml) 讀取設定，以 `app/` 為 Docker 建置目錄。
 2. 確認對外服務為 **`app`、TCP `10002`**，由 Edge 提供 HTTPS。`cron` 和 `borg-node` 僅在內網執行。選「先停後啟」，每個環境只跑一份錢包服務，避免兩個程序同時改寫 JSON 檔。
 3. 保留 `app-data:/app/data`、`app-data-2:/app/deployments`、`app-data-3:/app/models`。首次匯入時保留組態中的卷名。現有環境以原掛載為準，避免重建或遮蔽資料。新站只使用一個業務資料目錄，請保留舊卷及備份。
-4. 按「驗證」。[驗證設定](../.caloud/verify.yml) 在 Node.js 24.22.1 下以 npm 鎖檔安裝依賴，產生 Next.js 路由型別，執行型別檢查、測試與 ESLint，再檢查首頁、開戶、後台、條款、登入探索文件、OAuth、機構管理、安全及隱私頁。PR 驗證不需要正式私鑰。`CALOUD_ENV=verify` 時暫停節點同步、背景工作與排程。
+4. 按「驗證」。[驗證設定](../.caloud/verify.yml) 在 Node.js 24.22.1 下以 npm 鎖檔安裝依賴，產生 Next.js 路由型別，執行型別檢查、測試與 ESLint，再檢查首頁、開戶、管理員登入、邀請、人員管理、開站檢查、條款、公開設定、OAuth、機構管理、安全及隱私頁。PR 驗證不需要正式私鑰。`CALOUD_ENV=verify` 時暫停節點同步、背景工作與排程。
 5. 在「發布 → 全部紀錄與回滾」選擇通過驗證的 commit，按「部署到 staging」。以 staging 網址核對下列設定及驗收項目。若開啟版本標頭，確認 HTTPS 回應的 `X-Caloud-Commit` 等於該 commit 的前七碼。Compose 變更後要重新確認解析結果，變數變更後要重新部署。
 
 **容器健康只代表網站與儲存目錄可用。** 機構登入、鏈上帳戶及 BORG 代理各有自己的啟用條件。未開啟私密登入時，探索文件會回報 `enabled: false`。
@@ -65,69 +67,53 @@ flowchart LR
 ### 驗收與故障處理
 
 1. 在 Caloud 確認 `borg-node` 已啟動。首次同步時，等到 production 從創世完成重播或 staging 完成快照，再等節點追上最新區塊。每次重新部署均保留原卷。
-2. 在「設定 → 合約地址」查看高度、最終確認、連線及可查事件範圍。讀取 `GET /api/rpc/health`，須同時看到 `source=project`、`status=ready`、`chainId=28222`、`peers>0`。相隔兩個出塊時間再讀，高度應前進。以 `eth_getBlockByNumber` 對照[區塊瀏覽器](https://borg-explorer.caloud.tw) **同一高度**的雜湊。
+2. 讀取 `GET /api/rpc/health`，須有 `source=project`、`status=ready`、`chainId=28222`、`peers>0`、`historyBase=0`。依[節點復原程序](../deploy/caloud/borg-recovery.md)確認持續跟隨。開站另要求 `stable=true`、`stableSeconds>=300`。用 `eth_getBlockByNumber` 對照[區塊瀏覽器](https://borg-explorer.caloud.tw)同高雜湊，確認高度持續前進。
 3. 對 `/api/rpc` 呼叫 `eth_getCode` 查詢協定地址 `0x000000000000000000000000000000000000b046`。瀏覽器只可讀，含寫入方法的整批請求會被拒絕。CAFECA 的錢包、存證、地址驗證及 Borg 代送使用內網 RPC。使用者自行執行的外部 `droned` 登記指令需要可送出已簽交易的鏈端點，沿用網路公布的 RPC。
-4. 斷線、創世不符、超過 60 秒沒有新區塊或未完成最終確認時，鏈上操作暫停，RPC 回 503。一般 Passkey 登入和後台仍可用。需 L2 的機構授權停止。先查 `app` 的同步連線、`borg-node` 的快照與網路狀態，再檢查 Caloud 網域和資料卷。回滾時選用對應版本的映像與 Compose，保留所有資料卷。移交後不可直接改回舊資料目錄或舊版映像。切回採用外部 RPC 的舊版前須確認該端點受信任。
+4. 斷線、創世不符、超過 60 秒沒有新區塊或未完成最終確認時，鏈上操作暫停。恢復後要重建連續五分鐘佐證。後台和既有會員的本站 Passkey 登入可用，第三方私密登入各範圍一律暫停。先查 `app` 和 `borg-node` 日誌、內網和掛載，保留原節點與金鑰。回滾須匹配映像、設定、資料版本與核准紀錄。
 
 ## 合約與環境設定
 
-在專案的[環境變數](https://caloud.tw/guide#vars) 分頁填入執行期變數。自建的 `app` 會取得專案變數，`cron` 只取得環境名稱及排程密鑰。**staging 會沿用未覆寫的 production 變數**，啟用前逐一核對網域、合約、私鑰、HSM 和外部服務。不要將秘密放在 Docker 建置參數、`NEXT_PUBLIC_*` 或 Git。 若無法確保正式密鑰與測試、建置、驗證環境隔離，請先停用相關功能。
+在專案的[環境變數](https://caloud.tw/guide#vars)分頁只放非機密設定、公開信任根及限時簽核憑據。**staging 可能沿用未覆寫的 production 變數**，手動驗證也可能收到自訂值。上線前核對實際掛載與注入邊界，尤其是 HSM、簽署及登入密鑰。切勿把秘密放在 Docker 建置參數、`NEXT_PUBLIC_*`、Git 或一般共用變數。未建立獨立安全通道前停用相應功能。
 
 | 用途 | 設定 |
 | --- | --- |
-| 網址 | 預設用 `CALOUD_ORIGIN`。自訂 `PUBLIC_ORIGIN` 時填實際 HTTPS 來源，含協定、不含路徑。請在註冊 Passkey 之前確定長期使用的網域。 |
+| 網址 | 認領時 `CALOUD_ORIGIN`、`PUBLIC_ORIGIN` 與 `CAFECA_STATION` 的 HTTPS 來源須完全一致。暫用 `*.caloud.tw` 只接受 `pilot`。RP ID 使用完整主機名。 |
 | 工作階段與排程 | `SESSION_SECRET` 和 `CRON_SECRET` 各自獨立，亦可由平台產生。設定 `CAFECA_RECORD_SECRET` 後不得以工作階段密鑰替代。換鑰時先離線驗證資料可重開。 |
-| 網路與合約 | 映像預設使用 `borgchain`，chain ID 為 `28222`。Compose 以 `CAFECA_BORG_NODE=1` 固定內網節點，優先於舊的 `RPC_URL`、`BORG_RPC_URL`、`PUBLIC_RPC_URL` 和後台設定。對外公布本站的 `/api/rpc`。在[管理後台設定合約地址](#管理後台設定合約地址)。未儲存過後台版本時仍可由 `CAFECA_DEPLOYMENT` 提供公開 JSON。 |
-| 錢包與存證 | 依該環境原有金鑰設定 `DEPLOYER_PRIVATE_KEY`、`PAYMASTER_SIGNER_KEY`、`GUARDIAN_ROOT_KEY`、`GUARDIAN_SEED`、`ANCHOR_PRIVATE_KEY`。發卡、票券與支付功能另需對應的 `CARD_ISSUER_KEY`、`MERCHANT_KEY`、`VISA_OPERATOR_KEY`。 |
+| 網路與合約 | 映像預設 `borgchain`，chain ID 為 `28222`。`CAFECA_BORG_NODE=1` 固定內網節點。託管站只載入雙人核准的合約版本，忽略 `CAFECA_DEPLOYMENT` 與本機檔案。 |
+| 錢包與存證 | 代送 `OPERATOR_PRIVATE_KEY`、存證 `ANCHOR_PRIVATE_KEY` 須分離，部署者私鑰不進網站。代付、復原分別核對 `PAYMASTER_SIGNER_KEY`、`GUARDIAN_ROOT_KEY` 與 `GUARDIAN_SEED`。 |
+| 發卡、票券與支付 | 只在啟用相應功能時配置專用的 `CARD_ISSUER_KEY`、`MERCHANT_KEY`、`VISA_OPERATOR_KEY`，同樣需要執行期機密隔離。 |
 | 實名與管理 | 原型僅用於開發。正式簽發配置 `PKCS11_KYC_SIGNER_LABEL`。管理者見[註冊首位管理員](#註冊首位管理員)。 |
-| 機構登入 | 預設關閉。先在新站安裝離線初始化的空目錄，設定 `CAFECA_FEDERATION=private`、獨立索引及目錄金鑰和 HSM 簽發者。參照[設定清單](identity-services.md#首次啟用)。不使用舊版代號 HMAC。 |
+| 機構登入 | 預設關閉。有兩位管理員後走[受限初始化](caloud-operations.md#建立私密目錄)。驗收通過前僅核准的三個測試帳戶可以試辦。機構密鑰、站台密鑰與簽章端都要分離。 |
 | 外部服務 | Email 驗證與通知需 `SMTP_URL`、`MAIL_FROM`。聊天可設定 `DROPHERE_URL`，帳號刪除通知需與 DropHere 共用 `DROPHERE_WEBHOOK_SECRET`。 |
 
 ### 註冊首位管理員
 
-1. 先讓 staging 完成第一次部署，確認「專案設定 → Staging」中顯示的 HTTPS 網址，並核對 `PUBLIC_ORIGIN`。只有啟用私密登入時，探索文件才提供 `issuer`。網域會影響後續登入。正式環境需另行設定。
-2. 在可信任的本機進入 `app/`，執行 `npm run admin:setup -- https://你的網站網域`。指令會生成一組限時 24 小時的隨機碼，原碼只存入目前使用者可讀寫的暫存檔。終端會列出檔案路徑、期限和 `CAFECA_ADMIN_SETUP` 的驗證設定。
-3. 開啟 Caloud 的「環境變數」，選定 **staging**，新增 `CAFECA_ADMIN_SETUP`，值只填指令輸出等號後的內容。請勿將原碼放進 Caloud、網址、Git、建置參數或聊天紀錄。重新部署同一 staging 版本，保留原資料卷與工作階段密鑰。
-4. 在自己的裝置開啟同一網域的 `/admin`，輸入姓名與檔案中的註冊碼。按「驗證註冊碼」，確認後再按「建立 Passkey 並完成註冊」。若瀏覽器內嵌視窗無法建立金鑰，請在支援 Passkey 的瀏覽器直接開啟該網址。
-5. 確認能以這把後台 Passkey 再次登入，再刪除本機註冊碼檔案。已有人員時會關閉首位註冊，其他人請從「人員管理」邀請。可清除該環境的 `CAFECA_ADMIN_SETUP` 並重新部署。若已開啟正式模式且移除了所有首次註冊設定，請同時設 `CAFECA_ALLOW_NO_BOOTSTRAP=1`。
-
-**常見問題**　未設定時會顯示「尚未設定首位管理員」。註冊碼過期、遺失或網址不符時，請在正確的環境重新產生、替換驗證設定並部署。既有環境仍可用 `KYC_REVIEW_TOKEN` 當註冊碼。設定了 `CAFECA_ADMIN_SETUP` 時只接受該設定，過期也不回退。Caloud 自動產生的密鑰無法讀回，請勿用於需要手動輸入的註冊碼。
+1. 依[準備站台](caloud-operations.md#準備站台)取得外部雙簽認領摘要。Caloud 不接受 `admin:setup` 的第一版驗證碼或 `KYC_REVIEW_TOKEN`。已有人員、停寫、錯卷、無法確認新站時停止。
+2. 在 `/admin` 先確認網站名稱和 HTTPS 網址。輸入一次性認領碼。用裝置建立後台專用 Passkey，再以同一把登入以完成認領。取消第二步時可在期限內繼續。首位只有 `admin`。
+3. 移除 `CAFECA_ADMIN_SETUP`，正式模式依手冊設定 `CAFECA_ALLOW_NO_BOOTSTRAP=1`。核對重啟後認領仍關閉，再於 `/admin/staff` 邀請另一位管理員。兩人各完成備援裝置和獨立登入。到 `/admin/activation` 查看指紋及待辦，交保管人分別確認名冊。
 
 ### 管理後台設定合約地址
 
-1. 以具備 `admin` 角色的人員 Passkey 登入，開啟「設定 → 合約地址」(`/admin/contracts`)。確認網域、環境、網路及使用中版本。已有設定時先匯出 JSON，另備份整個資料卷。切換前避開簽章、上鏈及維護工作。
-2. 選取該環境最後產生的 `deployments/<network>.<env>.json`，或貼上 `CAFECA_DEPLOYMENT=…` 整行。也可「編輯目前設定」逐欄修正。匯入會取代整份草稿，請核對選填合約是否被移除。**只提供公開部署資料**，金鑰、RPC 憑證及 HSM 設定留在伺服器。
-3. 按「驗證並預覽」。伺服器使用自己的 RPC，核對鏈 ID、創世區塊及起始高度，在同一高度檢查每個地址的程式碼和已知合約關聯。沒有 `genesisHash` 時會從鏈上帶入。逐欄比對新舊值，並與可信的部署紀錄、簽章者及營運權限交叉核對。這項唯讀檢查無法證明合約來源或所有權。 新站核對 `attestation` 建立的子合約、子合約治理權、兩代驗證與復原模組和代付合約。
-4. 按「確認套用」，填寫變更原因並輸入鏈 ID。若將相同的環境設定移交後台，選「轉由後台管理」。伺服器會重新驗證，五分鐘內有效。另一位管理者先儲存、程式碼改變或驗證過期時需重新預覽。
-5. 等待畫面顯示新版已生效。Caloud 使用 [容器啟動程式](../app/scripts/serve.mjs) 依序停止舊程序及啟動新程序，期間可能短暫中斷連線。直接執行 `next dev`、`next start` 或 `node server.js` 時須自行重啟。若畫面仍顯示等待，先重新整理核對版本，再檢查服務日誌與資料卷。開啟中的錢包需重新載入，第三方 SDK 也可能保留快取。
-6. 在 `/admin/contracts` 核對版本與地址，另查 `/api/rpc/health` 及錢包頁。只有整條鏈重置或重建合約時，才依[鏈重置復原](chain-reset.md)檢查 `/admin/chain`。套用地址本身不會發送交易。正常背景工作會於啟動後恢復，可能繼續處理待上鏈項目。
-
-**來源與復原**　每個環境使用獨立資料卷。啟動時優先載入目前資料目錄下的 `contracts-<network>.json`，未建立時才讀 `CAFECA_DEPLOYMENT` 或本機部署檔。檔案損壞會中止啟動，此時請由同環境的備份還原。切勿刪除資料卷來切換版本。操作可從稽核紀錄 `contracts.approve` 追查。若需回復，從最近 10 個歷史版本中載入草稿，再次驗證並套用為新版本。此操作只切換地址，不會撤銷交易或還原資料庫。鏈重置後不能直接套用舊創世區塊的部署檔。
-
-**獨立合約**　只部署通用存證、多簽或共同帳戶可匯入 `deployed: false` 的獨立部署檔。此時仍無法啟用完整錢包或正式 L2。
-
-**同步影響**　金鑰目錄與恢復事件的同步進度會比對兩代驗證合約。已使用 `keyring2` 的環境首次升級到這個版本時會從起始區塊重掃一次，請預留同步時間。只停用 `factory3` 不會改變同步進度。
-
-**智能代理**　主人合約工廠使用獨立的 Borg 設定。前往 `/admin/borg` 的「主人合約工廠 → 匯入地址」，核對協定、鏈 ID 與地址推導結果，確認後立即生效。已有會員主人合約或由 `BORG_OWNER_FACTORY` 固定時不得更換。只有按「部署」才會使用代送錢包建立新工廠。
+從 `/admin/contracts` 查看現況，使用 `/admin/activation` 匯入簽章清單。先比對版本、同鏈證明、程式、治理及權限。兩位人員各用當次 Passkey 提案及核准，等待應用重新載入、重掃事件，再從瀏覽器讀回確認。原始 JSON、任意 RPC 或單人覆寫不能套用到託管站。主人合約工廠另行核准，詳見[合約流程](caloud-operations.md#核對與套用合約)。
 
 ### 已有部署或新建合約
 
-- 重新發布應用程式無須重建合約。若是新站，依[實名治理流程](identity-services.md#新站部署與多簽)先準備治理多簽、角色和獨立環境設定。
-- [部署腳本](../app/scripts/deploy.ts)只使用指定環境的部署錢包。餘額不足時停止。不可借用其他環境的私鑰或資金。
-- 完整部署需要網路的 `create3Factory`。若尚未設定，先核對既有工廠與專用部署金鑰，只有首次建立工廠才使用 `npm run deploy -- --create3-factory`。完整部署用 `npm run deploy`，另需通用存證時才追加 `npm run deploy -- --cafeca-anchor`。這些操作會發送交易。以最後的 `app/deployments/<network>.<env>.json` 為準，確認 `deployed` 為 `true` 且位址齊全。
+優先查驗現有部署。需新建時使用[隔離工單](caloud-operations.md#確定需要新建時)，先取得預算及治理授權，另行檢查並執行交易。網站不保管部署私鑰，交易完成後仍需重新匯入。測試網 BOLT 也會實際消耗，不要因缺少設定就重送。
 
 ### 正式模式
 
-Caloud 的環境名稱與錢包的正式模式分開設定。正式服務需明確設 `CAFECA_MODE=production`，並符合[上線檢查](../app/src/server/mode.ts)。使用 `KEY_BACKEND=pkcs11` 時，映像包含 Node.js 的 `pkcs11js`，仍須在 [Dockerfile](../app/Dockerfile) 的 runtime 階段安裝相容的 HSM 廠商函式庫，確認容器可連線到裝置或服務。依 [HSM 設定](../app/README.md) 填入 `PKCS11_MODULE`、`PKCS11_TOKEN_LABEL`、`PKCS11_PIN` 與 KYC、資料調閱及 pairwise 金鑰標籤。不要把 PIN、用戶端私鑰或正式環境設定放進映像。
+Caloud 的環境名稱與錢包的正式模式分開設定。正式服務需明確設 `CAFECA_MODE=production`，並符合[上線檢查](../app/src/server/mode.ts)。使用 `KEY_BACKEND=pkcs11` 時，映像包含 Node.js 的 `pkcs11js`，仍須在 [Dockerfile](../app/Dockerfile) 的 runtime 階段安裝相容的 HSM 廠商函式庫，確認容器可連線到裝置或服務。依 [HSM 設定](../app/README.md) 配置 `PKCS11_MODULE`、`PKCS11_TOKEN_LABEL`、`PKCS11_PIN` 與 KYC、登入、資料調閱的獨立標籤。私密登入已停用舊 pairwise 金鑰及標籤。不要把 PIN、用戶端私鑰或正式環境設定放進映像或共用變數。
 
 ## 驗收與維運
+
+從儲存庫根目錄執行 `node deploy/caloud/observe.mjs "$SITE" "$COMMIT7" --stable`，以[公開檢查](caloud-activation.md#怎麼驗證這份設計)分別確認版本、節點、管理入口、錢包及私密登入。受限站台可能同時為節點已穩定和功能未啟用，須逐項解讀。驗收機構由兩個獨立後端使用[私密登入 SDK](integration.md)執行。
 
 - 查 `/.well-known/cafeca-configuration`，停用時應為 `enabled: false`。啟用後核對 `issuer`、模式 A、授權與公鑰端點，不應包含鏈、錢包合約或簽章通道。核對原 Passkey、管理角色、機構代號與撤權。合約從後台檢查。
 - `cron` 約每五分鐘同步身分恢復，臺灣時間 03:17 起查法人、03:41 起執行維護。未帶密鑰的 `POST /api/maintenance` 應回 401。檢查日誌、存證佇列和排程結果，留意 staging 休眠期間工作會暫停。
 - 建置需能下載 npm、Debian、Google Storage 和 Hugging Face 資源。檢查建置記錄有無模型下載失敗，缺少後台模型會轉人工複核。預備環境可執行 `node scripts/probe.mjs` 檢查對外連線。
 - 建置階段用完整的 Node Bookworm 映像編譯 `pkcs11js`，執行階段用 slim 映像。若 Runner 回報 `unable to make backup link`，先確認建置階段沒有在 slim 映像上安裝編譯器並觸發 `libc6` 升級。
-- 升級前備份 `app-data` 並確認能還原。回滾程式不會回滾資料或鏈上交易。
+- 升級涉及開站或業務狀態時，備份實際掛載的業務卷、控制紀錄、設定及稽核，先驗證能隔離還原。映像回滾無法撤回資料變更或鏈上交易。
 
 原有的手動 App 流程仍可用 [deploy/caloud/compose.yml](../deploy/caloud/compose.yml) 與 [GHCR 工作流程](../.github/workflows/caloud-image.yml)。該流程只引用已發布的映像，環境變數需依該份 Compose 明確傳入。
 
-手動 App 請對照[範本](../deploy/caloud/.env.example)與[身分服務設定](identity-services.md)。預設關閉機構登入。啟用前要先在停止寫入的全新環境安裝離線初始化檔。正式環境需 `CAFECA_MODE=production` 及 `KEY_BACKEND=pkcs11`，另確認 HSM 驅動、連線與專屬機密注入可用。只填物件標籤無法開通 HSM。未提供隔離機密管道時先保持停用，不得把舊 `KYC_PAIRWISE_KEY`、維護用換鑰資料或私鑰複製到共用變數、建置或測試容器。
+手動 App 請對照[範本](../deploy/caloud/.env.example)與[身分服務設定](identity-services.md)。預設關閉機構登入。啟用前須備妥相符的站台紀錄與核准目錄。正式環境需 `CAFECA_MODE=production` 及 `KEY_BACKEND=pkcs11`，另確認 HSM 驅動、連線與專屬機密注入可用。只填物件標籤無法開通 HSM。未提供隔離機密管道時先保持停用，不得把舊 `KYC_PAIRWISE_KEY`、維護用換鑰資料或私鑰複製到共用變數、建置或測試容器。

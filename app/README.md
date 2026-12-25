@@ -12,11 +12,11 @@
 
 - **網路**：`CAFECA_NETWORK`（預設 `borgchain`；`local`＝本機 Anvil；舊的 `boltchain-testnet` 只保留給既有開發資料，存證不遷移），定義在 `deployments/networks.json`。
 - **環境與合約**：`CAFECA_ENV`＝`development`（預設）、`staging`、`production`，**每個環境部署自己的合約、使用自己的金鑰**：
-  - 金鑰：development 用 `.env.local`；staging／production 用 `.env.deploy.<env>`。
-  - 完整部署結果寫在 `deployments/<network>.<env>.json`。`--cafeca-anchor` 只部署通用存證合約，首次部署錢包前請先看[合約與環境設定](../docs/caloud.md)。
-  - **部署結果不進 git**。在[管理後台設定合約地址](../docs/caloud.md#管理後台設定合約地址)（`/admin/contracts`）匯入公開部署檔，驗證並確認套用。重啟後後台版本優先，沒有後台版本時沿用 `CAFECA_DEPLOYMENT`，本機再退回 `deployments/<network>.<env>.json`。
+  - 本機開發用 `.env.local`。託管站只使用環境專屬的機密注入。保管人、部署者與治理簽署人保持在網站外。
+  - `deployments/<network>.<env>.json` 限本機工具。Caloud 由[開站檢查](../docs/caloud-operations.md)核准既有清單或規劃部署，BORG 主人合約工廠獨立覆核。
+  - **部署結果不進 git**。在 `/admin/contracts` 查現況，到 `/admin/activation` 匯入已簽署清單，雙人核准後重載，再比對瀏覽器、節點與事件重掃進度。託管站不載入 `CAFECA_DEPLOYMENT` 覆寫。
 - **身分查驗**　登入、條款與調閱同意使用鏈下 Passkey 目錄。機構需要 L2 時必須再以自有節點核對已確認區塊、實名資格及復原狀態。
-- **存證**：通用合約 `CafecaAnchor`（`npm run deploy -- --cafeca-anchor`，上鏈金鑰 `ANCHOR_PRIVATE_KEY` 為 operator）；稽核紀錄改為排入上鏈佇列（`src/server/anchor/`），鏈不可用時只顯示「上鏈延遲」。
+- **存證**　上鏈佇列見 `src/server/anchor/`。託管站分開配置 `ANCHOR_PRIVATE_KEY` 與 `OPERATOR_PRIVATE_KEY`。延遲時先檢查自有節點、角色及合約讀回。
 - **Caloud** 從儲存庫根目錄匯入，使用 [Compose](../.caloud/compose.yml) 和[驗證設定](../.caloud/verify.yml)。環境變數、資料保存與既有 App 映像流程見[部署指南](../docs/caloud.md)。
 - **測試**：`npm test`（WebAuthn 鏈下驗證、header 與合約一致）；合約 `cd ../contracts && forge test --match-contract CafecaAnchor`。
 
@@ -38,7 +38,7 @@ npm run dev
 
 - 身分恢復執行後，由 `POST /api/identity/sync` 重新簽發或暫停 v2 證明。恢復頁面會自動觸發；正式環境請再加排程（例如每 5 分鐘 `curl -X POST https://<網域>/api/identity/sync`）。
 - 開發用本機示範須同時指定 `CAFECA_MODE=development`、`CAFECA_FEDERATION=demo`、`PUBLIC_ORIGIN=http://localhost:10002`，且不得有 Caloud 環境或私密身分目錄。只有這個模式才使用 `npm run demo:signin` 與公開地址版 SDK。
-- 預設不啟用第三方登入。`CAFECA_FEDERATION=private` 須先[離線初始化](../docs/identity-services.md#首次啟用)，配合 `/admin/rp` 驗證機構。預設和私密模式都不開放公開地址流程。
+- 預設不啟用第三方登入。託管站依序[保留管理人員建立私密目錄](../docs/caloud-operations.md#建立私密目錄)、在 `/admin/rp` 驗證機構、試辦和逐項簽核。未通過時不提供公開地址登入。
 - 重新部署網站不需重建錢包。任何正式合約部署均須另行審查並授權。`--identity` 及舊工廠重播流程已[封存](../docs/archive/legacy-migration.md)。
 
 Passkey 需要安全環境：本機請用 `http://localhost:10002`，其他網域須為 https。
@@ -225,8 +225,8 @@ npm run build
 
 **管理後台人員（規格 §16.6 P3-A3）**：`/admin` 每位人員一個帳號、以自己的 Passkey 登入（與錢包的 Passkey 分開），稽核紀錄的操作人是「姓名（人員 id）」。
 
-- 首位管理員請依[註冊流程](../docs/caloud.md#註冊首位管理員)設定 `CAFECA_ADMIN_SETUP`，或沿用本機部署工具生成的 `KYC_REVIEW_TOKEN`。在 `/admin` 驗證註冊碼後建立後台專用的 Passkey。後台已有人員時會關閉首次註冊，停用人員也不會重新開放。
-- 其他人員：管理者在 `/admin/staff` 產生邀請連結（72 小時、一次性），受邀者在自己的裝置建立 Passkey。遺失裝置時由管理者發「新增 Passkey」邀請，或移除舊的 Passkey、停用帳號。
+- 託管站依[註冊流程](../docs/caloud.md#註冊首位管理員)設定雙簽的 `CAFECA_ADMIN_SETUP` 第二版。在 `/admin` 預檢、建立並試登入後台專用 Passkey，首次註冊便會關閉。固定 `KYC_REVIEW_TOKEN` 只供非託管本機開發。
+- 在 `/admin/staff` 重新驗證後產生 15 分鐘一次性邀請碼。本人可建立自己的備援裝置，不能為其他人加入新金鑰。完全失去裝置時由站外雙人核准[復原](../docs/caloud-operations.md#復原與停止)，原人員 ID 保留。
 - 角色：`admin`（人員與依賴方管理）、`kyc`（KYC 與法人複核）、`disclosure`（資料調閱核准）、`limits`（交易額度）、`audit`（稽核紀錄唯讀）。管理者不會自動擁有其他角色；資料調閱需要兩位不同的人員具備 `disclosure`。
 - 伺服器端驗證 WebAuthn：challenge（5 分鐘、一次性）、來源網址（正式模式只接受 `PUBLIC_ORIGIN`）、rpId、使用者驗證旗標與 ES256 簽章。停用與角色調整立即生效。
 

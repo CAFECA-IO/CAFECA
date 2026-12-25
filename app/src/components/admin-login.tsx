@@ -2,8 +2,8 @@
 
 import { SkeletonText } from "./skeleton";
 import Link from "next/link";
-import { useEffect, useState } from "react";
-import { b64urlDecode, b64urlEncode, registerPasskey } from "@/lib/webauthn";
+import { useEffect, useState, useSyncExternalStore } from "react";
+import { b64urlDecode, b64urlEncode } from "@/lib/webauthn";
 import type { AdminSetupStatus } from "@/server/kyc-review";
 import { Button, Field, Notice, Panel, errMsg, inputCls } from "./ui";
 import { ADMIN_SESSION_EVENT } from "./admin-nav";
@@ -20,14 +20,17 @@ export type StaffView = { id: string; name: string; who: string; roles: string[]
 /** Info: (20260929 - Luphia) 以管理後台人員的 Passkey 登入（WebAuthn assertion 交給伺服器驗證） */
 export async function staffPasskeyLogin(): Promise<StaffView> {
   const { challenge } = await adminCall<{ challenge: string }>("/api/admin/session", { action: "challenge" });
-  const { staff } = await adminCall<{ staff: StaffView }>("/api/admin/session", { action:"login", ...await passkeyAssertion(challenge) });
+  const { staff } = await adminCall<{ staff: StaffView }>("/api/admin/session", { action: "login", ...await passkeyAssertion(challenge) });
   return staff;
 }
 
 // Info: (20261221 - Luphia) 登入與移交分別使用伺服器核發的一次性挑戰。驗收只回傳 assertion，不建立登入工作階段。
-export async function passkeyAssertion(challenge: string) {
+export async function passkeyAssertion(challenge: string, allowed?: string[]) {
   const cred = (await navigator.credentials.get({
-    publicKey: { challenge: b64urlDecode(challenge) as BufferSource, rpId: location.hostname, userVerification: "required", timeout: 120_000 },
+    publicKey: {
+      challenge: b64urlDecode(challenge) as BufferSource, rpId: location.hostname, userVerification: "required", timeout: 120_000,
+      allowCredentials: allowed?.map(id => ({ id: b64urlDecode(id) as BufferSource, type: "public-key" })),
+    },
   })) as PublicKeyCredential | null;
   if (!cred) throw new Error("已取消");
   const r = cred.response as AuthenticatorAssertionResponse;
@@ -35,15 +38,36 @@ export async function passkeyAssertion(challenge: string) {
     credentialId: b64urlEncode(new Uint8Array(cred.rawId)),
     authenticatorData: b64urlEncode(new Uint8Array(r.authenticatorData)),
     clientDataJSON: b64urlEncode(new Uint8Array(r.clientDataJSON)),
+    userHandle: r.userHandle ? b64urlEncode(new Uint8Array(r.userHandle)) : undefined,
     signature: b64urlEncode(new Uint8Array(r.signature)),
   };
 }
 
-/** Info: (20260929 - Luphia) 在這台裝置建立管理後台專用的 Passkey（與錢包的 Passkey 分開） */
-export async function newStaffPasskey(name: string) {
-  // Info: (20261220 - Luphia) 後台登入不預先指定人員，必須能由裝置列出這把 Passkey。
-  const p = await registerPasskey(`CAFECA 管理後台 · ${name}`, navigator.platform || "Passkey", undefined, "required");
-  return { credentialId: p.credentialId, qx: p.qx, qy: p.qy, label: p.label };
+export async function authorizedCall<T>(url: string, scope: string, payload: unknown): Promise<T> {
+  const { challenge, credentials, nonce } = await adminCall<{ challenge: string; credentials: string[]; nonce: string }>(
+    "/api/admin/authorize", { scope, payload });
+  const proof = await passkeyAssertion(challenge, credentials);
+  return adminCall<T>(url, { scope, payload, nonce, proof });
+}
+
+type Begin = { challenge: string; name: string; handle: string; expiresAt: number };
+type Confirm = { challenge: string; credentialId: string; expiresAt: number };
+const encode = (value: ArrayBuffer) => b64urlEncode(new Uint8Array(value));
+
+async function createStaffKey({ challenge, name, handle }: Begin) {
+  const cred = await navigator.credentials.create({ publicKey: {
+    rp: { name: "CAFECA 管理後台", id: location.hostname },
+    user: { id: b64urlDecode(handle) as BufferSource, name: "CAFECA 管理後台 · " + name, displayName: name },
+    challenge: b64urlDecode(challenge) as BufferSource, pubKeyCredParams: [{ type: "public-key", alg: -7 }],
+    authenticatorSelection: { residentKey: "required", requireResidentKey: true, userVerification: "required" },
+    attestation: "none", timeout: 120_000,
+  } }) as PublicKeyCredential | null;
+  if (!cred) throw new Error("未建立 Passkey");
+  const response = cred.response as AuthenticatorAttestationResponse;
+  return {
+    id: cred.id, rawId: encode(cred.rawId), type: cred.type, clientExtensionResults: cred.getClientExtensionResults(),
+    response: { attestationObject: encode(response.attestationObject), clientDataJSON: encode(response.clientDataJSON) },
+  };
 }
 
 const sessionUrl = "/api/admin/session";
@@ -57,18 +81,95 @@ function registrationMessage(error: unknown) {
 }
 
 const setupHelp = {
-  missing: "尚未設定首位管理員。請網站部署者在此環境設定註冊碼並重新部署，再回到這裡。無須先建立錢包或配置合約。",
+  missing: "尚未開放首位管理員註冊。請維運人員核對站台及備份，再設定限時註冊碼。",
+  recovery: "此站需要復原。請聯絡兩位保管人確認備份與帳戶狀態。復原期間不接受首次註冊。",
   expired: "首位管理員註冊碼已過期。請網站部署者產生新碼並重新部署。",
   invalid: "註冊設定與本站不符。請網站部署者確認註冊碼的網站網址及設定格式，再重新部署。",
   error: "無法讀取管理員設定。請稍後重試，若持續失敗請洽網站部署者。",
 };
 
-/** Info: (20261220 - Luphia) 先驗證註冊碼，再由使用者親自按下建立 Passkey。錯誤的註冊碼不會觸發系統金鑰視窗。 */
-export function AdminLogin({ title, onDone }: { title: string; onDone: () => void }) {
-  const [status, setStatus] = useState<AdminSetupStatus | null>(null);
+function done(onDone: () => void) {
+  window.dispatchEvent(new Event(ADMIN_SESSION_EVENT));
+  onDone();
+}
+
+// Info: (20261225 - Luphia) 邀請頁會先送出靜態表單。等事件處理器就緒再讓使用者或密碼管理器填碼。
+const subscribe = () => () => {};
+export function Enrollment({ invite = false, expiresAt, onDone }: { invite?: boolean; expiresAt?: number; onDone: () => void }) {
+  const ready = useSyncExternalStore(subscribe, () => true, () => false);
   const [token, setToken] = useState("");
   const [name, setName] = useState("");
-  const [verified, setVerified] = useState(false);
+  const [begin, setBegin] = useState<Begin>();
+  const [confirm, setConfirm] = useState<Confirm>();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const label = invite ? "邀請碼" : "註冊碼";
+  const end = confirm?.expiresAt ?? begin?.expiresAt ?? expiresAt;
+  const run = async () => {
+    if (busy) return;
+    setBusy(true);
+    setError("");
+    try {
+      if (!window.isSecureContext || !window.PublicKeyCredential || !navigator.credentials)
+        throw new Error("請使用支援 Passkey 的瀏覽器直接開啟本站的 HTTPS 網址。");
+      if (!begin) {
+        setBegin(await adminCall<Begin>(sessionUrl, { action: invite ? "begin-invite" : "begin-first", token, name }));
+        setToken("");
+      } else if (!confirm) {
+        const registration = await createStaffKey(begin);
+        setConfirm(await adminCall<Confirm>(sessionUrl, { action: "register", registration }));
+      } else {
+        const proof = await passkeyAssertion(confirm.challenge, [confirm.credentialId]);
+        await adminCall(sessionUrl, { action: "confirm", ...proof });
+        done(onDone);
+      }
+    } catch (e) {
+      if (e instanceof DOMException && confirm) {
+        const refreshed = await adminCall<Confirm>(sessionUrl, { action: "retry" }).catch(() => null);
+        if (refreshed) setConfirm(refreshed);
+        else { setConfirm(undefined); setBegin(undefined); }
+      } else if ((e as { status?: number }).status) {
+        setToken("");
+        setBegin(undefined);
+        setConfirm(undefined);
+      }
+      setError(registrationMessage(e));
+    } finally { setBusy(false); }
+  };
+  return (
+    <form className="space-y-4" data-testid={invite ? "staff-join" : "staff-bootstrap"}
+      onSubmit={e => { e.preventDefault(); void run(); }}>
+      <div>
+        <p className="text-xs font-medium text-brand">{invite ? "受邀加入" : "首次設定"} · {confirm ? 3 : begin ? 2 : 1} / 3</p>
+        <h2 className="mt-1 text-lg font-semibold">{confirm ? "測試登入" : begin ? "建立管理用 Passkey" : invite ? "輸入邀請碼" : "註冊首位管理員"}</h2>
+      </div>
+      {!begin ? <>
+        {!invite && <Field label="管理員姓名" hint="將顯示於管理後台與稽核紀錄。">
+          <input className={inputCls} required maxLength={40} autoComplete="name" value={name} disabled={!ready || busy}
+            onChange={e => setName(e.target.value)} data-testid="bootstrap-name" />
+        </Field>}
+        <Field label={label} hint="請只在核准的站台輸入，勿將代碼放入網址。">
+          <input className={inputCls} required maxLength={1024} type="password" autoComplete="one-time-code"
+            autoCapitalize="none" spellCheck={false} value={token} disabled={!ready || busy}
+            onChange={e => setToken(e.target.value)} data-testid="bootstrap-token" />
+        </Field>
+      </> : <>
+        <Notice tone="ok">{begin.name}，{confirm ? "裝置已建立 Passkey。請使用同一把完成測試登入，成功後才會啟用權限。" : "請在這台裝置建立管理後台專用的 Passkey，與錢包分開使用。"}</Notice>
+        <p className="text-sm text-ink-2">這把 Passkey 僅適用於 {window.location.hostname}。{!invite && "首先授予管理角色，請再邀請另一位管理員，各自設定備援裝置。"}</p>
+      </>}
+      {end && <p className="text-xs text-ink-3">請於 {new Date(end).toLocaleString("zh-TW")} 前完成</p>}
+      <Button type="submit" className="w-full" busy={busy} disabled={!begin && ((!invite && !name.trim()) || !token.trim())}
+        testId={confirm ? "bootstrap-confirm" : begin ? "bootstrap-submit" : "bootstrap-check"}>
+        {confirm ? "繼續測試這把 Passkey" : begin ? "建立 Passkey" : "驗證" + label}
+      </Button>
+      {begin && !confirm && <Button variant="ghost" disabled={busy} onClick={() => { setBegin(undefined); setError(""); }}>返回修改</Button>}
+      {error && <p role="alert" className="break-words text-sm text-danger">{error}</p>}
+    </form>
+  );
+}
+
+export function AdminLogin({ title, onDone }: { title: string; onDone: () => void }) {
+  const [status, setStatus] = useState<AdminSetupStatus | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
 
@@ -81,38 +182,12 @@ export function AdminLogin({ title, onDone }: { title: string; onDone: () => voi
     return () => { active = false; };
   }, []);
 
-  const run = async (action: "check" | "create" | "login") => {
+  const login = async () => {
     setBusy(true);
     setError("");
-    try {
-      if (!window.isSecureContext || !window.PublicKeyCredential || !navigator.credentials)
-        throw new Error("請用支援 Passkey 的 Safari、Chrome 或 Edge 直接開啟本站的 HTTPS 網址。");
-      if (action === "check") {
-        await adminCall(sessionUrl, { action: "check-bootstrap", token });
-        setVerified(true);
-        return;
-      }
-      if (action === "create") {
-        const passkey = await newStaffPasskey(name.trim());
-        await adminCall(sessionUrl, { action: "bootstrap", token, name: name.trim(), passkey });
-        setToken("");
-      } else {
-        await staffPasskeyLogin();
-      }
-      window.dispatchEvent(new Event(ADMIN_SESSION_EVENT));
-      onDone();
-    } catch (e) {
-      const code = (e as { status?: number }).status;
-      if (action !== "login" && code && [401, 409, 410, 503].includes(code)) {
-        setVerified(false);
-        setToken("");
-        const next = await adminCall<AdminSetupStatus>(sessionUrl).catch(() => null);
-        setStatus(next);
-      }
-      setError(registrationMessage(e));
-    } finally {
-      setBusy(false);
-    }
+    try { await staffPasskeyLogin(); done(onDone); }
+    catch (e) { setError(registrationMessage(e)); }
+    finally { setBusy(false); }
   };
 
   const setup = status?.setup;
@@ -123,37 +198,13 @@ export function AdminLogin({ title, onDone }: { title: string; onDone: () => voi
         {!status && !error ? (
           <SkeletonText lines={3} />
         ) : setup === "ready" ? (
-          <div className="space-y-4" data-testid="staff-bootstrap">
-            <div>
-              <p className="text-xs font-medium text-brand">首次設定 · {verified ? "2 / 2" : "1 / 2"}</p>
-              <h2 className="mt-1 text-lg font-semibold">{verified ? "建立管理員 Passkey" : "註冊首位管理員"}</h2>
-            </div>
-            {verified ? (
-              <>
-                <Notice tone="ok">註冊碼已驗證。{name.trim()}，請在這台裝置建立「CAFECA 管理後台」專用的 Passkey。</Notice>
-                <p className="text-sm text-ink-2">完成後將取得所有管理權限。此站會關閉首次註冊，其他人員需由你邀請。</p>
-                <Button className="w-full" busy={busy} testId="bootstrap-submit" onClick={() => run("create")}>建立 Passkey 並完成註冊</Button>
-                <Button className="w-full" variant="ghost" disabled={busy} onClick={() => { setVerified(false); setToken(""); setError(""); }}>返回修改</Button>
-              </>
-            ) : (
-              <form className="space-y-4" onSubmit={(event) => { event.preventDefault(); if (!busy && name.trim() && token.trim()) void run("check"); }}>
-                <p className="text-sm text-ink-2">輸入網站部署者提供的註冊碼。下一步會在這台裝置建立專用的 Passkey。</p>
-                <Field label="管理員姓名" hint="這個姓名會顯示在稽核紀錄中。">
-                  <input className={inputCls} required maxLength={40} autoComplete="name" value={name} disabled={busy} onChange={(e) => setName(e.target.value)} data-testid="bootstrap-name" />
-                </Field>
-                <Field label="註冊碼" hint={status?.expiresAt ? "有效至 " + new Date(status.expiresAt).toLocaleString("zh-TW") : undefined}>
-                  <input className={inputCls} required maxLength={1024} type="password" autoComplete="one-time-code" autoCapitalize="none" spellCheck={false} value={token} disabled={busy} onChange={(e) => setToken(e.target.value)} data-testid="bootstrap-token" />
-                </Field>
-                <Button type="submit" className="w-full" busy={busy} disabled={!name.trim() || !token.trim()} testId="bootstrap-check">驗證註冊碼</Button>
-              </form>
-            )}
-          </div>
+          <Enrollment expiresAt={status?.expiresAt} onDone={onDone} />
         ) : setup === "complete" ? (
           <div className="space-y-3">
-            <Button className="w-full" busy={busy} testId="staff-login" onClick={() => run("login")}>
+            <Button className="w-full" busy={busy} testId="staff-login" onClick={login}>
               以 Passkey 登入
             </Button>
-            <p className="text-xs text-ink-3">請選擇「CAFECA 管理後台」的 Passkey。沒有帳號請向管理員索取邀請連結。</p>
+            <p className="text-xs text-ink-3">請選擇「CAFECA 管理後台」的 Passkey。</p>
           </div>
         ) : (
           <div className="space-y-3" data-testid="staff-setup-unavailable">
@@ -164,7 +215,7 @@ export function AdminLogin({ title, onDone }: { title: string; onDone: () => voi
         {status && error && <p role="alert" className="mt-3 break-words text-sm text-danger">{error}</p>}
       </Panel>
       <p className="text-center text-xs text-ink-3">
-        <Link href="/admin" className="underline">管理後台首頁</Link>
+        <Link href="/admin/join" className="underline">使用邀請碼加入或復原</Link>
       </p>
     </div>
   );

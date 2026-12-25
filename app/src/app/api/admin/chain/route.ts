@@ -1,3 +1,4 @@
+import { confirmAdminAction } from "@/server/activation/intent";
 import { chainResetStatus, runCheckpoints, runReattest, runRedeploy } from "@/server/chain-reset";
 import { requireStaff, whoOf } from "@/server/kyc-review";
 import { handle, HttpError } from "@/server/session";
@@ -16,8 +17,9 @@ export const GET = handle(async () => {
 });
 
 export const POST = handle(async (req: Request) => {
-  const me = whoOf(await requireStaff("admin"));
-  const b = (await req.json().catch(() => ({}))) as Record<string, unknown>;
+  const { actor, payload } = await confirmAdminAction(req, "chain");
+  const me = whoOf(actor);
+  const b = payload as Record<string, unknown>;
   switch (b.action) {
     case "checkpoint":
       return Response.json({ results: await runCheckpoints(me) });

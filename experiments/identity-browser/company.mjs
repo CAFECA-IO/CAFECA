@@ -51,7 +51,7 @@ test("企業從申請、複核、委任到三方簽署及撤權，舊案獨立�
   const chain = await companyFixture(t);
   const port = await localPort(), issuer = "http://localhost:" + port;
   const { privateKey } = generateKeyPairSync("ed25519"), key = createPublicKey(privateKey);
-  const env = { ...chain.env, CALOUD_ENV: "verify", CAFECA_MODE: "development", KEY_BACKEND: "local", PUBLIC_ORIGIN: issuer,
+  const env = { ...chain.env, CALOUD_ENV: "", CAFECA_BACKGROUND_JOBS: "off", CAFECA_MODE: "development", KEY_BACKEND: "local", PUBLIC_ORIGIN: issuer,
     HOSTNAME: "127.0.0.1", PORT: port, SESSION_SECRET: hex(), NEXT_TELEMETRY_DISABLED: "1",
     GCIS_COMPANY_URL: await registryStub(t), CAFECA_DOCUMENT_STORAGE_KEY: randomBytes(32).toString("base64url"),
     CAFECA_DOCUMENT_SIGNING_KEY: privateKey.export({ format: "der", type: "pkcs8" }).toString("base64url"),
@@ -77,7 +77,9 @@ test("企業從申請、複核、委任到三方簽署及撤權，舊案獨立�
     const [a, b] = accounts.slice(1).map(v => v.toLowerCase()).sort();
     s.chatContacts = { [[a, b].join("|")]: { a, b, createdAt: Date.now(), source: "invite" } };
     s.entities = { [chain.entity.toLowerCase()]: { entity: chain.entity, creator: accounts[0], createdAt: Date.now() } };
-    s.staff = { review: { id: "review", name: "合成審核員", passkeys: [{ ...staff.pub, label: "複核", addedAt: 1 }],
+    // Info: (20261225 - Luphia) 另設管理員，複核人員本身只持有 KYC 角色。
+    s.staff = { moderator: { id: "moderator", name: "合成管理員", passkeys: [{ ...credential().pub, label: "管理", addedAt: 1 }],
+      active: true, roles: ["admin"], createdAt: 1, createdBy: "test" }, review: { id: "review", name: "合成審核員", passkeys: [{ ...staff.pub, label: "複核", addedAt: 1 }],
       active: true, roles: ["kyc"], createdAt: 1, createdBy: "test" } };
   });
   const browser = await chromium.launch({ executablePath: process.env.CHROME_BIN, headless: true,

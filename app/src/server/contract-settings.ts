@@ -7,6 +7,8 @@ import { changedFields, parseDeployment } from "@/lib/deployment";
 import { writeAudit } from "./audit";
 import { checkContracts, type ContractReader } from "./contract-checks";
 import { env } from "./env";
+import { guarded, requireCondition } from "./activation/trust";
+import { read } from "./store";
 import { HttpError } from "./session";
 import { dataRoot, requireWritable } from "./data-root";
 
@@ -18,6 +20,13 @@ const automatic = () => process.env.CAFECA_SUPERVISED === "1" && !!process.send 
 const digest = (data: unknown) => createHash("sha256").update(JSON.stringify(data)).digest("hex");
 
 async function readVersions(): Promise<RecordFile | null> {
+  if (guarded()) {
+    const versions = (await read()).activation?.contracts;
+    if (!versions) return null;
+    const view = ({ revision, who, at, reason, deployment }: Version): Version =>
+      ({ revision, who, at, reason, deployment: parseDeployment(deployment, NETWORK.chainId) });
+    return { current: view(versions.current), previous: versions.previous.map(view) };
+  }
   let text: string;
   try {
     text = await fs.readFile(file(), "utf8");
@@ -40,6 +49,7 @@ async function readVersions(): Promise<RecordFile | null> {
 /** Info: (20261220 - Luphia) 只在 Node 啟動時載入，讓同一程序的請求、事件索引與背景工作都使用同一版。 */
 export async function loadContractSettings() {
   const saved = await readVersions();
+  if (guarded() && !saved) delete process.env.CAFECA_DEPLOYMENT;
   if (saved) process.env.CAFECA_DEPLOYMENT = JSON.stringify(saved.current.deployment);
   process.env.CAFECA_ACTIVE_REVISION = String(saved?.current.revision ?? 0);
 }
@@ -47,6 +57,7 @@ export async function loadContractSettings() {
 export async function contractSettings() {
   const saved = await readVersions();
   return {
+    managed: guarded(),
     active: deploymentSnapshot(),
     revision: revision(),
     automatic: automatic(),
@@ -78,6 +89,7 @@ function sign(who: string, checked: Awaited<ReturnType<typeof checkContracts>>, 
 
 type RequestBody = { revision?: unknown; deployment?: unknown; expires?: unknown; token?: unknown; reason?: unknown };
 export async function previewContracts(who: string, body: RequestBody, reader?: ContractReader) {
+  requireCondition(!guarded(), "請從開站檢查匯入雙人核准清單", 403);
   ensureCurrent(body.revision, await readVersions());
   const input = normalize(body.deployment);
   const active = deploymentSnapshot();
@@ -97,6 +109,7 @@ let saving = false;
 
 export async function applyContracts(who: string, body: RequestBody, reader?: ContractReader) {
   requireWritable();
+  requireCondition(!guarded(), "請從開站檢查匯入雙人核准清單", 403);
   const reason = typeof body.reason === "string" ? body.reason.trim() : "";
   if (!reason || reason.length > 200 || /(?:0x)?[a-f\d]{64}/i.test(reason)) throw new HttpError(400, "請填寫 1 至 200 字的變更原因，避免含有金鑰或雜湊");
   const { token, expires } = body;

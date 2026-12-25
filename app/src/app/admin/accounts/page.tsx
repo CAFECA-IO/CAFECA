@@ -2,7 +2,7 @@
 
 import { CheckIcon, XIcon } from "@/components/icons";
 import { useCallback, useEffect, useState } from "react";
-import { AdminLogin, adminCall } from "@/components/admin-login";
+import { AdminLogin, adminCall, authorizedCall } from "@/components/admin-login";
 import { AdminEmpty, AdminLoading, AdminPage, useConfirm, useToast } from "@/components/admin-ui";
 import { Badge, Button, Notice, Panel, cx, inputCls, short } from "@/components/ui";
 
@@ -135,7 +135,7 @@ export default function AccountsPage() {
     if (reason === false) return;
     setBusy(true);
     try {
-      const r = await adminCall<{ scheduled: number; notified: number; skipped: { id: string; why: string }[] }>("/api/admin/accounts", { action: "schedule", ids: [...selected], reason });
+      const r = await authorizedCall<{ scheduled: number; notified: number; skipped: { id: string; why: string }[] }>("/api/admin/accounts", "accounts", { action: "schedule", ids: [...selected], reason });
       toast.ok(`已預定刪除 ${r.scheduled} 個帳號，其中 ${r.notified} 個已寄 Email 通知${r.skipped.length ? `；略過 ${r.skipped.length} 個（${r.skipped.map((x) => x.why).join("、")}）` : ""}`);
       setSelected(new Set());
       await load();
@@ -299,7 +299,7 @@ function AccountDrawer({ id, onClose, onChanged }: { id: string; onClose: () => 
   const act = async (body: Record<string, unknown>, done: string) => {
     setBusy(true);
     try {
-      await adminCall("/api/admin/accounts", body);
+      await authorizedCall("/api/admin/accounts", "accounts", body);
       onChanged(done);
       setTerm({ open: false, basis: "request", reason: "" });
       await load();

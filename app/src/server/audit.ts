@@ -39,10 +39,13 @@ function hashOf(e: Omit<AuditEntry, "hash">): string {
 
 /** Info: (20260930 - Luphia) 最後一筆的快取；檔案大小改變（例如 npm run cutover 等其他程序寫入）時重新讀取 */
 let tail: { seq: number; hash: string; size: number } | null = null;
-let lock: Promise<unknown> = Promise.resolve();
+const writer = globalThis as typeof globalThis & { __cafecaAuditWrite?: Promise<unknown> };
 
 async function readAll(): Promise<AuditEntry[]> {
-  const text = await fs.readFile(FILE(), "utf8").catch(() => "");
+  const text = await fs.readFile(FILE(), "utf8").catch((e: NodeJS.ErrnoException) => {
+    if (e.code === "ENOENT") return "";
+    throw e;
+  });
   return text
     .split("\n")
     .filter(Boolean)
@@ -74,12 +77,12 @@ export function writeAudit(e: { who: string; action: string; [k: string]: unknow
     await fs.mkdir(path.dirname(FILE()), { recursive: true });
     const line = JSON.stringify(entry) + "\n";
     requireWritable();
-    await fs.appendFile(FILE(), line);
+    await fs.appendFile(FILE(), line, { flush: true, mode: 0o600 });
     tail = { seq: entry.seq, hash: entry.hash, size: t.size + Buffer.byteLength(line) };
     return entry;
   };
-  const next = lock.then(run, run);
-  lock = next.catch(() => undefined);
+  const next = (writer.__cafecaAuditWrite ?? Promise.resolve()).then(run, run);
+  writer.__cafecaAuditWrite = next.then(() => undefined, () => undefined);
   return next;
 }
 

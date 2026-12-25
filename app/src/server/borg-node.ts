@@ -1,6 +1,7 @@
 import "server-only";
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { http, type HttpTransportConfig } from "viem";
+import { guarded, requireCondition } from "./activation/trust";
 import { NETWORK } from "@/lib/config";
 
 /** Info: (20261220 - Luphia) 與鏈重置前的網路共用 chain ID，必須另外比對區塊 0。只接受專案內指定的跟隨節點。 */
@@ -86,15 +87,53 @@ export async function nodeStatus(): Promise<NodeStatus> {
   return cached.value;
 }
 
+type WindowSample = {
+  at: number; healthySince: number; height: number; hash: string; tip: number; ok: boolean; peers: number;
+};
+
+// Info: (20261225 - Luphia) 父程序獨立觀察五分鐘。應用重載不縮短恢復時間，父程序重啟會重新取樣。
+function recentSample(): Partial<WindowSample> | undefined {
+  const path = process.env.CAFECA_PEER_PROOF;
+  if (!path) return;
+  try { return JSON.parse(readFileSync(path + ".health", "utf8")); }
+  catch { return; }
+}
+
+export function chainWindow(state: NodeStatus, sample = recentSample(), now = Date.now()) {
+  const unconfirmed = { ready: false, seconds: 0, checkedAt: null };
+  if (state.source !== "project" || state.status !== "ready" || state.chainId !== BORG_NODE.chainId ||
+      state.genesisHash !== BORG_NODE.genesis || state.historyBase !== 0 || !state.peers ||
+      !integer(state.ageSeconds) || state.ageSeconds > 60 || !integer(state.height) || state.height !== state.finalized ||
+      !hash(state.blockHash) || sample?.ok !== true || !integer(sample.at) || !integer(sample.healthySince) ||
+      sample.at < sample.healthySince || sample.at > now || now - sample.at > 55_000 || !integer(sample.tip) ||
+      !integer(sample.height) || !sample.height || !hash(sample.hash) || !integer(sample.peers) || !sample.peers ||
+      sample.tip < sample.height || sample.tip - sample.height > 3 || sample.height > state.height ||
+      state.height - sample.height > 16 || (sample.height === state.height && sample.hash !== state.blockHash)) return unconfirmed;
+  const seconds = Math.floor((sample.at - sample.healthySince) / 1000);
+  return { ready: seconds >= 300, seconds, checkedAt: sample.at };
+}
+
+export async function requireStableChain() {
+  const state = await nodeStatus();
+  if (state.source !== "project" || !chainWindow(state).ready)
+    throw new Error("請等專案節點完整同步，且與同高已確認區塊連續相符五分鐘");
+  return state;
+}
+
 export async function projectRpcFetch(_input: string | URL | Request, init?: RequestInit): Promise<Response> {
   const state = await nodeStatus();
   if (state.status !== "ready") throw new Error(`BorgChain 節點尚未就緒（${state.status}）`);
   // Info: (20261220 - Luphia) c054 在缺少舊區塊時可能回傳空陣列。禁止將不完整的事件寫成已同步。
-  if (state.historyBase && typeof init?.body === "string") {
+  if (typeof init?.body === "string") {
     const payload = JSON.parse(init.body);
     const calls = Array.isArray(payload) ? payload : [payload];
     for (const call of calls) {
-      if (call?.method !== "eth_getLogs") continue;
+      if (guarded() && /^eth_send/.test(call?.method)) {
+        requireCondition(chainWindow(state).ready, "節點穩定性尚未確認，暫停送出交易", 503);
+        const { requireLiveContracts } = await import("./activation/contracts");
+        await requireLiveContracts(await (await import("./store")).committed(), false);
+      }
+      if (call?.method !== "eth_getLogs" || !state.historyBase) continue;
       const from = call.params?.[0]?.fromBlock;
       if (from === "earliest" || quantity(from) <= state.historyBase) {
         const message = `節點僅保留第 ${state.historyBase + 1} 塊起的事件，請先還原所需歷史資料`;
@@ -106,5 +145,5 @@ export async function projectRpcFetch(_input: string | URL | Request, init?: Req
 }
 
 export function chainTransport(url: string, options: Pick<HttpTransportConfig, "timeout" | "retryCount">) {
-  return projectNodeEnabled() ? http(BORG_NODE.rpc, { ...options, fetchFn: projectRpcFetch }) : http(url, options);
+  return projectNodeEnabled() || guarded() ? http(BORG_NODE.rpc, { ...options, fetchFn: projectRpcFetch }) : http(url, options);
 }

@@ -1,8 +1,9 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import Link from "next/link";
 import { isAddress } from "viem";
-import { AdminLogin, adminCall } from "@/components/admin-login";
+import { AdminLogin, adminCall, authorizedCall } from "@/components/admin-login";
 import { AdminLoading, AdminPage, AdminSection, AdminStat, CopyValue, StatusDot, useConfirm, useToast } from "@/components/admin-ui";
 import { Badge, Button, Panel, cx, inputCls } from "@/components/ui";
 
@@ -13,6 +14,7 @@ type Res = {
   sections: { title: string; steps: Step[] }[];
   keyBackend: string;
   production: boolean;
+  managed: boolean;
   settings: Record<"rpcUrl" | "chainId" | "relayPerDay" | "credentialsPerDay", Setting>;
   stats: { owners: number; deployed: number; drones: { issued: number; active: number; unlinked: number }; relaysToday: number; messagesToday: number };
 };
@@ -50,7 +52,7 @@ export default function AdminBorgPage() {
   const act = async (key: string, body: Record<string, unknown>, done: (r: Record<string, unknown>) => string) => {
     setBusy(key);
     try {
-      const r = await adminCall<Record<string, unknown>>("/api/admin/borg", body);
+      const r = await authorizedCall<Record<string, unknown>>("/api/admin/borg", "borg", body);
       toast.ok(done(r));
       await load();
     } catch (e) {
@@ -89,7 +91,7 @@ export default function AdminBorgPage() {
       const previous = s.value ?? null;
       setBusy("factory:import");
       try {
-        const v = await adminCall<{ factory: string; protocol: string; chainId: number }>("/api/admin/borg", { action: "check-factory", factory, previous });
+        const v = await authorizedCall<{ factory: string; protocol: string; chainId: number }>("/api/admin/borg", "borg", { action: "check-factory", factory, previous });
         const ok = await confirm({
           title: "使用已驗證的工廠？",
           body: <div className="space-y-2 break-all"><p>目前　{previous ?? "未設定"}</p><p>新版　{v.factory}</p><p>協定　{v.protocol}</p><p>鏈 ID {v.chainId} 與地址推導驗證通過。會員啟用主人合約後不能再更換。</p></div>,
@@ -133,6 +135,10 @@ export default function AdminBorgPage() {
       actions={<Button variant="secondary" size="sm" onClick={load}>重新檢查</Button>}
       width="wide"
     >
+      {data?.managed && <Panel title="託管站台">
+        <p className="text-sm leading-6 text-ink-2">請由維運人員管理金鑰與節點。主人合約工廠的部署及匯入須由兩位管理員分別核准。</p>
+        <Link className="mt-2 inline-block text-sm font-medium text-brand" href="/admin/activation">前往開站檢查 →</Link>
+      </Panel>}
       {data && (
         <div className="rounded-2xl border border-line bg-surface p-4">
           <div className="flex items-center justify-between text-sm">

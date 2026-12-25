@@ -1,0 +1,101 @@
+import "server-only";
+import { closeSync, fsyncSync, openSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { verifyAudit } from "../audit";
+import { dataRoot, directoryMaintenance } from "../data-root";
+import { checkFederation } from "../federation/startup";
+import { jwks } from "../federation/tokens";
+import { directory, initialize, vaultKey } from "../federation/vault";
+import { backendName, disclosureSigner } from "../keys";
+import { read, update, type Store } from "../store";
+import { decisionValid, operatorFingerprint, release, type Review } from "./approval";
+import { controlRecord, emptyForOpening } from "./control";
+import { certified, decodeSetting, digestPattern, exact, hashOf, requireCondition, station, withinWindow } from "./trust";
+
+export async function keyVersion() {
+  const keys = await jwks();
+  const disclosure = await disclosureSigner()?.publicXY();
+  const version = process.env.CAFECA_KEY_VERSION;
+  requireCondition(version && /^[\w.-]{1,80}$/.test(version) && process.env.CAFECA_RECORD_SECRET, "KEY_VERSION_REQUIRED", 503);
+  return hashOf(["private", version, backendName(), keys, disclosure ? [Array.from(disclosure.x), Array.from(disclosure.y)] : null,
+    vaultKey().toString("hex"), process.env.CAFECA_RECORD_SECRET]);
+}
+
+export function directoryReview(s: Store, candidate: unknown): Review {
+  exact(candidate, "keys");
+  const r = release();
+  requireCondition(typeof candidate.keys === "string" && digestPattern.test(candidate.keys) &&
+    !s.activation?.directory && !s.federation && emptyForOpening(s, true), "DIRECTORY_NOT_EMPTY", 409);
+  const staff = Object.values(s.staff ?? {});
+  requireCondition(staff.length > 1 && staff.every(st => st.passkeys.length > 0 && st.passkeys.every(k => !!k.publicKey && !!k.verifiedAt)),
+    "請先邀請第二位人員並完成裝置驗證", 409);
+  return {
+    topic: "directory", summary: "保留 " + staff.length + " 名人員與原有權限，首次建立加密私密目錄",
+    evidence: candidate.keys, expires: r.expires,
+    base: hashOf([r.anchor, r.restore, s.activation?.claimed, s.siteSettings, staff.map(operatorFingerprint), candidate.keys]),
+  };
+}
+
+type Install = { anchor: string; operation: string; snapshot: string; audit: string; restore: string;
+  keys: string; issued: number; expires: number; verified: "stopped-and-restored" };
+
+// Info: (20261225 - Luphia) 僅於停機後、任何背景工作啟動前執行。外部雙簽核對最新離線備份、稽核尾端及站內兩位覆核者的決議。
+export async function installDirectory() {
+  const input = process.env.CAFECA_INSTALL_DIRECTORY;
+  if (!input || process.env.CALOUD_ENV === "verify") return;
+  const site = station();
+  const t = certified<Install>("directory", decodeSetting(input), site.custodians);
+  exact(t, "anchor operation snapshot audit restore keys issued expires verified");
+  const s = await read();
+  const d = s.activation?.directory;
+  if (d?.installed && d.operation === hashOf(t)) return;
+  requireCondition(d && !d.installed && controlRecord().anchor === t.anchor && d.decision.id === t.operation &&
+    t.verified === "stopped-and-restored" && t.snapshot === hashOf(s) && t.keys === d.keys && digestPattern.test(t.restore) &&
+    !s.activation?.audit?.length && !s.activation?.recovery?.active && emptyForOpening(s, true) && !s.federation &&
+    t.issued >= d.decision.approved && t.issued - d.decision.approved < 86_400_000 &&
+    withinWindow(t.issued, t.expires, 3_600_000), "MAINTENANCE_UNVERIFIED", 503);
+  decisionValid(s, d.decision, release());
+  requireCondition(process.env.CAFECA_FEDERATION === "private" && t.keys === await keyVersion(), "KEY_VERSION_CHANGED", 503);
+  const audit = await verifyAudit();
+  requireCondition(audit.ok && audit.count && audit.head === t.audit, "AUDIT_CHANGED", 503);
+  const preview = structuredClone(s);
+  await initialize(preview, "private");
+  await checkFederation(preview);
+  const lock = join(dataRoot(), ".cafeca-directory.lock");
+  const sync = () => {
+    const fd = openSync(dataRoot(), "r");
+    try { fsyncSync(fd); } finally { closeSync(fd); }
+  };
+  writeFileSync(lock, t.operation, { flag: "wx", mode: 0o600, flush: true });
+  sync();
+  await directoryMaintenance.run(true, async () => {
+    await update(async current => {
+      const now = Date.now(), latest = await verifyAudit();
+      requireCondition(t.expires > now && t.snapshot === hashOf(current) && latest.ok && latest.head === t.audit &&
+        t.keys === await keyVersion(), "MAINTENANCE_CHANGED", 503);
+      current.federation = preview.federation;
+      const record = current.activation!.directory!;
+      record.installed = now;
+      record.operation = hashOf(t);
+      current.activation!.audit = [{ operation: t.operation + ".installed", staff: d.decision.approver,
+        action: "directory.initialized", at: now }];
+    });
+    const installed = await read();
+    requireCondition(installed.activation?.directory?.operation === hashOf(t) &&
+      hashOf(installed.staff) === hashOf(s.staff) && hashOf(installed.federation) === hashOf(preview.federation) &&
+      directory(installed).issuer === site.origin && readFileSync(lock, "utf8") === t.operation, "DIRECTORY_READBACK_FAILED", 503);
+    await checkFederation(installed);
+    unlinkSync(lock);
+    sync();
+  });
+}
+
+export async function confirmDirectory(s: Store) {
+  if (!process.env.CAFECA_STATION) return;
+  const installed = s.activation?.directory?.installed;
+  requireCondition(!!installed === !!s.federation, "RECOVER_EXISTING_DIRECTORY", 503);
+  if (installed) {
+    requireCondition(s.activation!.directory!.keys === await keyVersion() && directory(s).issuer === station().origin,
+      "RECHECK_KEY_VERSION", 503);
+  }
+}

@@ -2,6 +2,12 @@ import "server-only";
 import { promises as fs } from "fs";
 import path from "path";
 import { dataRoot, requireWritable } from "./data-root";
+import { currentFileDigest, reserveWrite, verifySnapshot } from "./activation/control";
+import { hashOf } from "./activation/trust";
+import type { PrivacySettings } from "./activation/private";
+import type { WorkOrder } from "./activation/deployment";
+import type { ManagedVersion } from "./activation/contracts";
+import type { Decision, Proposal, Topic } from "./activation/approval";
 
 /** Info: (20260927 - Luphia) 原型用的 JSON 檔案儲存（data/store.json）。正式環境換成資料庫。 */
 
@@ -159,8 +165,20 @@ export type Store = {
   accountDeletionLog?: Record<string, { account: string; action: string; by: string; at: number; note?: string }>;
   /** Info: (20260929 - Luphia) 管理後台人員（P3-A3）：每人一個帳號、以 Passkey 登入 */
   staff?: Record<string, Staff>;
+  activation?: {
+    claimed: { serial: string; operation: string; staff: string; at: number };
+    pending?: Partial<Record<Topic, Proposal>>;
+    privacy?: PrivacySettings;
+    order?: WorkOrder;
+    contracts?: { current: ManagedVersion; previous: ManagedVersion[] };
+    owner?: { decision: Decision; factory: string; code: `0x${string}` };
+    directory?: { decision: Decision; keys: string; installed?: number; operation?: string };
+    recovery?: { serial: string; target: string; active: boolean };
+    audit?: { operation: string; staff: string; action: string; at: number }[];
+  };
   /** Info: (20260929 - Luphia) 人員邀請碼（只存 SHA-256；72 小時、一次性） */
-  staffInvites?: Record<string, { name: string; roles: StaffRole[]; staffId?: string; by: string; exp: number; used: boolean }>;
+  staffInvites?: Record<string, { name: string; roles: StaffRole[]; staffId?: string; by: string; exp: number; used: boolean;
+    origin?: string; issuerVersion?: number; recovery?: string }>;
   /** Info: (20261209 - Luphia) AI Agent（MCP，server/agents.ts）：Agent id → 登記資料；只能由已驗證的公司帳戶登記 */
   aiAgents?: Record<string, AiAgent>;
   /** Info: (20261209 - Luphia) 用戶主動連結 Agent 的授權：`${agentId}:${帳戶小寫}` → 授權 */
@@ -541,7 +559,9 @@ export type Staff = {
   id: string;
   name: string;
   roles: StaffRole[];
-  passkeys: { credentialId: string; qx: string; qy: string; label: string; addedAt: number; lastUsedAt?: number }[];
+  passkeys: { credentialId: string; qx: string; qy: string; label: string; addedAt: number; lastUsedAt?: number;
+    publicKey?: string; handle?: string; counter?: number; verifiedAt?: number }[];
+  sessionVersion?: number;
   active: boolean;
   createdAt: number;
   createdBy: string;
@@ -729,19 +749,32 @@ async function load(): Promise<Store> {
 
 export async function read(): Promise<Store> {
   await writer.__cafecaStoreWrite;
-  return load();
+  return committed();
+}
+
+// Info: (20261225 - Luphia) 只讀最後完整提交版。簽署前可能已持有更新鎖，禁止遞迴等待自己。
+export async function committed(): Promise<Store> {
+  const s = await load();
+  verifySnapshot(s);
+  return s;
 }
 
 export function update<T>(fn: (s: Store) => T | Promise<T>): Promise<T> {
   const run = async () => {
     requireWritable();
     const FILE = storeFile();
+    const original = process.env.CAFECA_STATION ? currentFileDigest() : undefined;
     const s = await load();
+    verifySnapshot(s);
+    const before = s.activation || process.env.CAFECA_STATION ? hashOf(s) : "";
     const out = await fn(s);
     requireWritable();
     await fs.mkdir(path.dirname(FILE), { recursive: true });
-    await fs.writeFile(FILE + ".tmp", JSON.stringify(s, null, 2), { mode: 0o600, flush: true });
+    const raw = JSON.stringify(s, null, 2);
+    await fs.writeFile(FILE + ".tmp", raw, { mode: 0o600, flush: true, flag: process.env.CAFECA_STATION ? "wx" : "w" });
+    const finish = reserveWrite(s, raw, before, original);
     await fs.rename(FILE + ".tmp", FILE);
+    finish?.();
     return out;
   };
   const next = (writer.__cafecaStoreWrite ?? Promise.resolve()).then(run);

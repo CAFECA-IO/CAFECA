@@ -1,4 +1,5 @@
 import "server-only";
+import { privatePermission } from "../activation/private";
 import type { DeviceAssertion } from "../passkey-auth/device-login";
 import { accessVersion, closing, recordSecurityEvent } from "../access";
 import { read, update, type Store } from "../store";
@@ -13,10 +14,11 @@ import {
 export type Credentials = { id: string; secret: string };
 export const uriPrefix = "urn:ietf:params:oauth:request_uri:";
 type RequestData = {
+  permission?: string;
   clientId: string; revision: number; nonce: string; state: string; pkce: string; scope: string; challenge: string;
 };
 type Code = RequestData & { who: Holder; time: number; grantVersion: number; version: number };
-type Access = { who: Holder; clientId: string; revision: number; sub: string; receipt: string; scope: string; version: number };
+type Access = { permission?: string; who: Holder; clientId: string; revision: number; sub: string; receipt: string; scope: string; version: number };
 const validRef = (s: string) => typeof s === "string" && /^[\w-]{43}$/.test(s);
 const seconds = () => Math.floor(Date.now() / 1000);
 
@@ -72,7 +74,7 @@ export async function pushRequest(auth: Credentials, p: URLSearchParams) {
     p.get("code_challenge_method") === "S256" && validRef(pkce) && validRef(state) && validRef(nonce) && state !== nonce);
   ensure(scopes.includes("openid") && scopes.every((x) => ["openid", "l2", "pairwise_id", "receipt"].includes(x)) &&
     new Set(scopes).size === scopes.length && (!scopes.includes("pairwise_id") || scopes.includes("l2")), "invalid_scope");
-  return update((s) => {
+  return update(async (s) => {
     const d = directory(s);
     const c = authenticate(d, auth.id, auth.secret);
     ensure(c.redirect === p.get("redirect_uri"), "invalid_redirect");
@@ -83,7 +85,8 @@ export async function pushRequest(auth: Credentials, p: URLSearchParams) {
     const scope = scopes.join(" ");
     const challenge = Buffer.from(hash(JSON.stringify(["cafeca-login", d.issuer, c.id, c.revision, c.redirect, "A", p.get("action"),
       scope, nonce, state, pkce, ref, opaque()])), "hex").toString("base64url");
-    const req: RequestData = { clientId: c.id, revision: c.revision, scope, state, nonce, pkce, challenge };
+    const permission = await privatePermission(s, c, scope);
+    const req: RequestData = { permission, clientId: c.id, revision: c.revision, scope, state, nonce, pkce, challenge };
     writeGrant(s, "nonce", c.id + "|" + nonce, true, seconds() + 480);
     writeGrant(s, "request", ref, req, seconds() + 240);
     return { request_uri: uriPrefix + ref, expires_in: 240 };
@@ -95,17 +98,19 @@ export async function preview(ref: string, clientId: string) {
   const req = grant<RequestData>(s, "request", ref);
   const c = liveClient(directory(s), clientId);
   matches(c, req);
+  ensure(req.permission === await privatePermission(s, c, req.scope), "invalid_grant");
   return { name: c.name, origin: c.origin, scope: req.scope, challenge: req.challenge };
 }
 
 export async function consent(p: {
   ref: string; clientId: string; approve: boolean; scope: string; assertion?: DeviceAssertion; selected?: string;
 }) {
-  return update((s) => {
+  return update(async (s) => {
     const req = grant<RequestData>(s, "request", p.ref, true);
     const d = directory(s);
     const c = liveClient(d, p.clientId);
     matches(c, req);
+    ensure(req.permission === await privatePermission(s, c, req.scope), "invalid_grant");
     ensure(p.scope === req.scope && typeof p.approve === "boolean");
     const callback = new URL(c.redirect);
     callback.searchParams.set("state", req.state);
@@ -113,6 +118,7 @@ export async function consent(p: {
     if (p.approve) {
       ensure(p.assertion, "access_denied", 403);
       const who = verifyHolder(s, p.assertion, req.challenge, p.selected);
+      ensure(req.permission === await privatePermission(s, c, req.scope, who.account), "access_denied", 403);
       const code = opaque();
       const version = accessVersion(s, who.account);
       const subject = subjectFor(d, who.account, c.origin);
@@ -146,6 +152,7 @@ export async function redeem(auth: Credentials, p: URLSearchParams, check: Check
   });
   const scopes = req.scope.split(" ");
   const before = await read();
+  ensure(req.permission === await privatePermission(before, liveClient(directory(before), req.clientId), req.scope, req.who.account), "invalid_grant");
   const q = scopes.includes("l2") ? await check(before, req.who) : null;
   return update(async (s) => {
     const d = directory(s);
@@ -154,6 +161,7 @@ export async function redeem(auth: Credentials, p: URLSearchParams, check: Check
     currentDevice(s, req.who);
     ensure(accessVersion(s, req.who.account) === req.version && grantVersion(d, c, req.who) === req.grantVersion && seconds() >= req.time &&
       seconds() - req.time < 60 && (!q || sameEvidence(before, s, req.who)), "invalid_grant");
+    ensure(req.permission === await privatePermission(s, c, req.scope, req.who.account), "invalid_grant");
     const subject = subjectFor(d, req.who.account, c.origin);
     const { sub } = subject;
     const proof = opaque();
@@ -168,11 +176,11 @@ export async function redeem(auth: Credentials, p: URLSearchParams, check: Check
       ensure(q?.index, "access_denied", 403);
       pair = await aliasFor(d, q.index, c.origin);
     }
-    const receipt: Receipt = { hash: hash(proof), clientId: c.id, sub, issuedAt: at, scopes: req.scope, version: req.version };
+    const receipt: Receipt = { permission: req.permission, hash: hash(proof), clientId: c.id, sub, issuedAt: at, scopes: req.scope, version: req.version };
     d.receipts = d.receipts.filter((r) => r.issuedAt + 120 > at || r.scopes.split(" ").includes("receipt"));
     d.receipts.push(receipt);
     saveDirectory(s, d);
-    const row: Access = { clientId: c.id, revision: c.revision, who: req.who, sub, receipt: receipt.hash, scope: req.scope, version: req.version };
+    const row: Access = { permission: req.permission, clientId: c.id, revision: c.revision, who: req.who, sub, receipt: receipt.hash, scope: req.scope, version: req.version };
     writeGrant(s, "access", access, row, exp);
     const jwt = await signIdToken({
       aud: c.id, sub, nonce: req.nonce, auth_time: req.time, exp, access,
@@ -182,11 +190,12 @@ export async function redeem(auth: Credentials, p: URLSearchParams, check: Check
   });
 }
 
-function validAccess(s: Store, auth: Credentials, sub: string, access: string) {
+async function validAccess(s: Store, auth: Credentials, sub: string, access: string) {
   const d = directory(s);
   const c = authenticate(d, auth.id, auth.secret);
   const row = grant<Access>(s, "access", access);
   matches(c, row);
+  ensure(row.permission === await privatePermission(s, c, row.scope, row.who.account), "invalid_grant");
   ensure(accessVersion(s, row.who.account) === row.version && row.sub === sub && d.receipts.some((r) => r.hash === row.receipt && r.sub === sub && r.clientId === c.id && !r.revokedAt), "invalid_grant");
   currentDevice(s, row.who);
   return row;
@@ -196,10 +205,10 @@ export async function status(auth: Credentials, sub: string, access: string, che
   const s = await read();
   authenticate(directory(s), auth.id, auth.secret);
   try {
-    const row = validAccess(s, auth, sub, access);
+    const row = await validAccess(s, auth, sub, access);
     const q = row.scope.split(" ").includes("l2") ? await check(s, row.who) : null;
     const after = await read();
-    validAccess(after, auth, sub, access);
+    await validAccess(after, auth, sub, access);
     ensure(!q || (q.expiresAt > seconds() && sameEvidence(s, after, row.who)));
     return { active: true, sub, ...(q && { l2: true }) };
   } catch {
@@ -212,7 +221,7 @@ export function receiptHolder(s: Store, rp: string, ref: string) {
   return resolveReceipt(s, rp, hash(ref));
 }
 
-export function resolveReceipt(s: Store, rp: string, digest: string) {
+export async function resolveReceipt(s: Store, rp: string, digest: string) {
   const d = directory(s);
   const receipt = d.receipts.find((r) => r.hash === digest && !r.revokedAt && r.scopes.split(" ").includes("receipt"));
   ensure(receipt, "access_denied", 403);
@@ -220,6 +229,7 @@ export function resolveReceipt(s: Store, rp: string, digest: string) {
   const holder = d.subjects.find((v) => v.sub === receipt.sub && v.origin === c.origin);
   ensure(c.disclosureRp === rp && holder && receipt.version === accessVersion(s, holder.account) &&
     !s.identities?.[holder.account]?.closedAt && !closing(s, holder.account) && s.accountDeletions?.[holder.account]?.status !== "deleted", "access_denied", 403);
+  ensure(receipt.permission === await privatePermission(s, c, receipt.scopes, holder.account), "access_denied", 403);
   return { account: holder.account, origin: c.origin };
 }
 

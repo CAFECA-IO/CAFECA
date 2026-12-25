@@ -1,3 +1,4 @@
+import { confirmAdminAction } from "@/server/activation/intent";
 import { requireStaff, whoOf } from "@/server/kyc-review";
 import { runMaintenance } from "@/server/maintenance";
 import { policy } from "@/server/policy";
@@ -12,7 +13,7 @@ export const GET = handle(async () => {
   return Response.json({ policy: policy(), terms: await termsStats(), pending: t.map((x) => ({ account: x.account, caseId: x.caseId, why: x.why, days: Math.floor(x.age / 86400_000) })) });
 });
 
-export const POST = handle(async () => {
-  const me = await requireStaff("admin");
+export const POST = handle(async (req: Request) => {
+  const { actor: me } = await confirmAdminAction(req, "maintenance");
   return Response.json(await runMaintenance(whoOf(me)));
 });

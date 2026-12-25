@@ -59,6 +59,7 @@ const fields = {
   reservedHandles: "map",
   accountDeletionLog: "map",
   staff: "map",
+  activation: "map",
   staffInvites: "expire",
   aiAgents: "map",
   aiAgentConnections: "map",

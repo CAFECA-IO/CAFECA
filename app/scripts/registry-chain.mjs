@@ -147,6 +147,12 @@ test("新站完整部署、雙向掛接、KYC 換鑰、治理受領與多簽撤�
   const supplied = { CAFECA_MODE: "production", ATTESTATION_GOVERNANCE: receiver, KYC_SIGNER_ADDRESS: account().address,
     CARD_ISSUER_ADDRESS: account().address, GUARDIAN_ROOT_ADDRESS: account().address, PAYMASTER_SIGNER_ADDRESS: account().address };
   const fresh = ["--non-deterministic"];
+  // Info: (20261225 - Luphia) 即使 RPC 指向測試節點，只要帶託管識別就必須在送出或改檔前拒絕。
+  const beforeGate = await client.getTransactionCount({ address: service.address });
+  for (const ban of [{ CALOUD_ENV: "verify" }, { CALOUD_ENV: "production" }, { CAFECA_STATION: "invalid" },
+    { CAFECA_MODE: "production", CAFECA_RPC_URL: "https://invalid.example" }])
+    assert.match(await run("deploy.ts", fresh, ban, 1), /受限部署工作程序/);
+  assert.equal(await client.getTransactionCount({ address: service.address }), beforeGate);
   assert.match(await run("deploy.ts", fresh, { ...supplied, KYC_SIGNER_CLASS: "PROTOTYPE" }, 1), /正式簽發者等級/);
   assert.match(await run("deploy.ts", fresh, { ...supplied, CARD_ISSUER_ADDRESS: newOwners[0] }, 1), /不可兼任/);
   assert.match(await run("deploy.ts", ["--create3-factory"], supplied, 1), /專用部署金鑰/);

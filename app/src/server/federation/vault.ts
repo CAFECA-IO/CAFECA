@@ -23,6 +23,7 @@ export type Person = { id: string; index: string };
 export type Alias = { origin: string; person: string; value: Hex; source: "assigned" | "borg" };
 export type Subject = { account: string; origin: string; sub: string; grantVersion?: number; pendingUntil?: number; pendingVersion?: number };
 export type Receipt = {
+  permission?: string;
   hash: string;
   clientId: string;
   sub: string;
@@ -135,7 +136,7 @@ export function validateDirectory(d: Directory) {
   const subjects = new Map(d.subjects.map((s) => [s.sub, s.origin]));
   const clients = new Map(d.clients.map((c) => [c.id, c.origin]));
   for (const r of d.receipts) ensure(subjects.has(r.sub) && clients.get(r.clientId) === subjects.get(r.sub) &&
-    /^[a-f0-9]{64}$/.test(r.hash) && Number.isSafeInteger(r.issuedAt) &&
+    (r.permission === undefined || /^[a-f0-9]{64}$/.test(r.permission)) && /^[a-f0-9]{64}$/.test(r.hash) && Number.isSafeInteger(r.issuedAt) &&
     (r.revokedAt === undefined || (Number.isSafeInteger(r.revokedAt) && r.revokedAt > 0)) &&
     Number.isSafeInteger(r.version) && r.version >= 0 &&
     r.scopes.split(" ").every((s) => ["openid", "l2", "pairwise_id", "receipt"].includes(s)), "vault_invalid", 503);

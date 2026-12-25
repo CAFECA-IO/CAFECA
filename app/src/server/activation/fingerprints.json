@@ -1,0 +1,419 @@
+{
+  "AuditAnchor": {
+    "size": 813,
+    "runtime": "0x0f76df2a301c8067add63852267586d7fe94f7fde172bd796a681ab4daecebcf",
+    "creation": "0x9b15026a8dd3f553b215c1f221af66b41d77ce5a3e04ec4a77c4e38761e1860e",
+    "slots": {}
+  },
+  "CafecaAccount": {
+    "size": 4679,
+    "runtime": "0x8c0125530781510cbf124d6b45f9681c41a7027475f9941ce3eaade8f9ad00d7",
+    "creation": "0xd86afedf9a91ea410ef691d00448f7d814c8e6558a4265047a6a899259096a91",
+    "slots": {
+      "entryPoint": [
+        519,
+        863,
+        1358,
+        1668,
+        2075
+      ]
+    }
+  },
+  "CafecaAnchor": {
+    "size": 2351,
+    "runtime": "0xaadf7a551502ccba9f0f94c98a5842f7b4798ee6434b0fa1f80e8d64f1801dfc",
+    "creation": "0xa028cd83d56b8e1d9101b55fd81c6896fa06462179e0347494942301a6ebb893",
+    "slots": {}
+  },
+  "CafecaBorgOwner": {
+    "size": 8638,
+    "runtime": "0x6a3f548fc8d9ea4b34e2fddd7c6d898867cae27de1a64a1cd03d048374560507",
+    "creation": "0xea343f7e542ff02f4e35bebf1b0bc7847a716b269b897ae3e69229971744ea47",
+    "slots": {
+      "protocol": [
+        907,
+        3813,
+        5056
+      ]
+    }
+  },
+  "CafecaBorgOwnerFactory": {
+    "size": 9878,
+    "runtime": "0xea4135122a49f1de9ca0bf51b589755ecd349ccc726d80419135ba9dfeed7527",
+    "creation": "0x413ae017dce054f416873f2c14cd628b4026a1689b05bdbf6282d0f32ca13feb",
+    "slots": {
+      "protocol": [
+        79,
+        303,
+        557
+      ]
+    }
+  },
+  "CafecaMultisig": {
+    "size": 2772,
+    "runtime": "0x62ca689230e2c17dcff85e8dce8ebb2d7a5efaeefcfd38dd338b7989b0e5253c",
+    "creation": "0x3ba5dc881d842caa10796579452f7142dc221e207febd4d0c104fd065604b889",
+    "slots": {}
+  },
+  "CafecaPaymaster": {
+    "size": 5787,
+    "runtime": "0x9726560aeebeed84077c919972f3a8550085c2fa515b63edc3c0d10f40c40cb4",
+    "creation": "0x961c67c5f552a5d65eb9c7e146cbf84552fbc20e4b6d808ce61706caa751af6d",
+    "slots": {
+      "entryPoint": [
+        638,
+        804,
+        962,
+        1098,
+        1204,
+        2716,
+        3103,
+        3993
+      ],
+      "attestation": [
+        2458,
+        4548
+      ],
+      "channels": [
+        2288,
+        4439
+      ]
+    }
+  },
+  "CafecaSharedAccount": {
+    "size": 6037,
+    "runtime": "0x0956825fd93fd4885a5d85a1a74418459a87cfffad128663be2d27889374ab89",
+    "creation": "0xb449a9b8960850746f0bd981f3f0ca2780ef8cd908d79193e4d44930a7cbbdcb",
+    "slots": {
+      "_cachedDomainSeparator": [
+        5064
+      ],
+      "_cachedChainId": [
+        5247
+      ],
+      "_cachedThis": [
+        5010
+      ],
+      "_hashedName": [
+        5143
+      ],
+      "_hashedVersion": [
+        5181
+      ],
+      "_name": [
+        2279
+      ],
+      "_version": [
+        2320
+      ]
+    }
+  },
+  "CafecaSharedAccountFactory": {
+    "size": 1067,
+    "runtime": "0xffb70ce14fc7bd8ca9f78b4650f0475daea199a58945d71a5c04974cda336ef0",
+    "creation": "0x18e26281dd0a10070acb030a9b0f02118b72c8baf6a8c87793b87fb45a7c2f50",
+    "slots": {
+      "implementation": [
+        130,
+        203,
+        553
+      ]
+    }
+  },
+  "ChannelManager": {
+    "size": 1744,
+    "runtime": "0xd03a89eb1e6c0ee23c0ae199dbd5b5053d0d8e7f937220561e154a96c7462451",
+    "creation": "0x10d7aa2e524b4452d1a2219ddfc7a00158fbb0e483ca4d3a991bea58224086a1",
+    "slots": {
+      "accountImpl": [
+        173,
+        312,
+        1207
+      ],
+      "channelValidator": [
+        494,
+        1324
+      ]
+    }
+  },
+  "ChannelValidator": {
+    "size": 11735,
+    "runtime": "0xca5f2aad7f86295f88604b9e1abdd1daf51a1f86464b5254416bd6d9f0ccbc2d",
+    "creation": "0xbf9c3598bdc46008ec5f5e095557e8942120f523097d2cd8b2df41bed0b3014e",
+    "slots": {}
+  },
+  "DeviceDirectory": {
+    "size": 1528,
+    "runtime": "0x4cd7852917bef8538e36bf18defc77a01c1835e6a7a3a5fe7fc6b780d08866fb",
+    "creation": "0xd700ae1b8b14919785cc900f691cb84895b1b546ac780a0b867473042eafab7b",
+    "slots": {}
+  },
+  "EntityAccountFactory": {
+    "size": 2471,
+    "runtime": "0xc10af7138c572d70817a408d303a73abbc45f8a0885bd3351de012bbf9649764",
+    "creation": "0xc6e888ea0847827361e4fb7878be819d1a3010d10c98423b7d865e2507ced07a",
+    "slots": {
+      "accountImpl": [
+        465,
+        538,
+        1134
+      ],
+      "memberValidator": [
+        297,
+        1304
+      ],
+      "defaultToken": [
+        613,
+        1476
+      ],
+      "defaultPerTx": [
+        375,
+        1520
+      ],
+      "defaultDaily": [
+        719,
+        1560
+      ],
+      "nativePerTx": [
+        240,
+        2136
+      ],
+      "nativeDaily": [
+        169,
+        1348
+      ]
+    }
+  },
+  "EntryPoint": {
+    "size": 15866,
+    "runtime": "0x6a0a495b95707fa09b4e9cadece73a500d05f5bfe86680fd252334a1f3dad582",
+    "creation": "0x14f33408c6a303ac4bb97a2770c4c7e298d5f6d50ac6d73e3288f6fc7b5be016",
+    "slots": {
+      "_senderCreator": [
+        4343,
+        6118,
+        14946,
+        15580
+      ],
+      "_cachedDomainSeparator": [
+        9882
+      ],
+      "_cachedChainId": [
+        10071
+      ],
+      "_cachedThis": [
+        9828
+      ],
+      "_hashedName": [
+        9961
+      ],
+      "_hashedVersion": [
+        9999
+      ],
+      "_name": [
+        4659
+      ],
+      "_version": [
+        4700
+      ]
+    }
+  },
+  "Erc7739Hasher": {
+    "size": 6985,
+    "runtime": "0xc111b132c60878e08c6c014d1a055af237e157cf416b761bbd3df934665e971c",
+    "creation": "0xdc4489a6ad2a1b8e554449215706984f8f6a021793c0622fab0ca6bc647900b7",
+    "slots": {}
+  },
+  "IdentityAccountFactory": {
+    "size": 2727,
+    "runtime": "0xcc6ec132672abd32958c278c69eb833a0ddbc3d7a51c6dec2ae1417ca8a99428",
+    "creation": "0x148eb6759ef0579079bcc61ea3853d251104fb6a863bef59f5f09e251bd0ee0b",
+    "slots": {
+      "accountImpl": [
+        384,
+        630,
+        1242
+      ],
+      "keyring": [
+        526,
+        1417
+      ],
+      "recovery": [
+        305,
+        1470
+      ],
+      "defaultToken": [
+        698,
+        1644
+      ],
+      "defaultPerTx": [
+        469,
+        1688
+      ],
+      "defaultDaily": [
+        776,
+        1728
+      ],
+      "nativePerTx": [
+        248,
+        2434
+      ],
+      "nativeDaily": [
+        177,
+        1514
+      ]
+    }
+  },
+  "IdentityRegistry": {
+    "size": 7145,
+    "runtime": "0x7b759d64f28e4680354c880e64f112ddfc870257e12f4f90ceb9a925d2e4797d",
+    "creation": "0xf0ea901b0d2d792dbb7d2546a65a49c793ef3d58eec6b84fb678de16d47cf5da",
+    "slots": {
+      "_cachedDomainSeparator": [
+        6042
+      ],
+      "_cachedChainId": [
+        6231
+      ],
+      "_cachedThis": [
+        5988
+      ],
+      "_hashedName": [
+        6121
+      ],
+      "_hashedVersion": [
+        6159
+      ],
+      "_name": [
+        2150
+      ],
+      "_version": [
+        2191
+      ]
+    }
+  },
+  "KeyringValidator": {
+    "size": 21470,
+    "runtime": "0xe702aeafea2d7d2366c9d83cfeb8376ea5299b6038536609235b27202fe9b71a",
+    "creation": "0xc2f102c5b04eba0f84ac710c6aeaf571963fdc48d8e5ff2fc9180d819b34f011",
+    "slots": {
+      "recovery": [
+        4556,
+        4756,
+        7502,
+        14186
+      ],
+      "channelManager": [
+        4488,
+        14286
+      ],
+      "channelControl": [
+        3388,
+        14339
+      ],
+      "deviceDirectory": [
+        1083,
+        14233
+      ],
+      "cardIssuerRegistry": [
+        1886,
+        3703
+      ]
+    }
+  },
+  "KeyringValidator2": {
+    "size": 24572,
+    "runtime": "0xb097bbcaeed24c2e504ac177de608a3ca233493041f168176c8a194cbfe079aa",
+    "creation": "0xd9ae4a98a37b19894982a86b9a152126ae73929999de227f14f0b03d956cedc5",
+    "slots": {
+      "recovery": [
+        4600,
+        4709,
+        8358,
+        16738
+      ],
+      "channelManager": [
+        4532,
+        16838
+      ],
+      "channelControl": [
+        3306,
+        16891
+      ],
+      "deviceDirectory": [
+        1131,
+        16785
+      ],
+      "cardIssuerRegistry": [
+        1983,
+        3621
+      ],
+      "legacyKeyring": [
+        4464,
+        6206,
+        10506,
+        10977,
+        16629,
+        20465
+      ],
+      "hasher": [
+        5209,
+        9018
+      ]
+    }
+  },
+  "MemberValidator": {
+    "size": 10647,
+    "runtime": "0xced84224a03020397eb7014064b4362c5189fbc089f18bdcee325cdc37e643dc",
+    "creation": "0x49faa728fa2e259df047c944580a931ab369775a2602cfaa6b35b578c5e8433f",
+    "slots": {
+      "registry": [
+        2392,
+        4743,
+        5798,
+        7181,
+        7566,
+        9146
+      ]
+    }
+  },
+  "RecoveryValidator": {
+    "size": 7218,
+    "runtime": "0x9deff1cbb60cf0908b0cf44e10483b20a75637b416cc8fbf37b0e32a62c721f9",
+    "creation": "0x70b2b4f1c76ba5abdf74a138fc538a85aecb1a56b6439bd70008deab579b5f42",
+    "slots": {
+      "keyring": [
+        1061,
+        1979,
+        2281,
+        3509
+      ],
+      "authority": [
+        3707,
+        6351
+      ]
+    }
+  },
+  "RotatingAttestationRegistry": {
+    "size": 9604,
+    "runtime": "0x261727ec55cc3709489188d97c5fb950af9e160a136a676c6931bf8f2688d73f",
+    "creation": "0x7cc60cb250bc9951106099e84114be06caef6be81fea71b36de4332a8e0b8a89",
+    "slots": {
+      "identityRegistry": [
+        440,
+        846,
+        1826,
+        3130,
+        3705,
+        4043,
+        4279,
+        5849,
+        6001
+      ],
+      "issuerClass": [
+        3417,
+        5815
+      ]
+    }
+  }
+}

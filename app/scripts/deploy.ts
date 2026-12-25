@@ -70,6 +70,11 @@ function boltLimits(env: Record<string, string>) {
   return [zeroAddress, perTx, daily, 0n, 0n] as const;
 }
 
+// Info: (20261225 - Luphia) 託管環境一律禁止舊腳本。離線開發的正式角色檢查只能在明確指定的 31337 回環鏈執行。
+const localRehearsal = CAFECA_ENV === "development" && NETWORK.key === "local" && NETWORK.chainId === 31337 &&
+  /^http:\/\/127\.0\.0\.1:[1-9]\d{0,4}$/.test(process.env.CAFECA_RPC_URL ?? "");
+if (process.env.CALOUD_ENV || process.env.CAFECA_STATION || (process.env.CAFECA_MODE === "production" && !localRehearsal))
+  throw new Error("託管站台部署請使用外部簽署與受限部署工作程序");
 const ROOT = process.cwd();
 // Info: (20261207 - Luphia) 部署結果只寫在本機、不進 git（每個環境一個檔案）
 const OUT_FILE = DEPLOYMENT_FILE;
@@ -119,6 +124,8 @@ async function main() {
   const envText = existsSync(KEY_FILE) ? readFileSync(KEY_FILE, "utf8") : "";
   const env = parseEnv(envText);
   const production = CAFECA_ENV === "production" || [process.env.CAFECA_MODE, env.CAFECA_MODE].includes("production");
+  if (env.CALOUD_ENV || env.CAFECA_STATION || (env.CAFECA_MODE === "production" && !localRehearsal))
+    throw new Error("託管站台部署請使用外部簽署與受限部署工作程序");
   const setting = (name: string) => process.env[name] ?? env[name];
   if (production && !env.DEPLOYER_PRIVATE_KEY) throw new Error("正式部署需提供專用部署錢包");
   // Info: (20261224 - Luphia) 開發環境可建立測試密鑰。正式部署只接收使用者核定的公開角色地址。

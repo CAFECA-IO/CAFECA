@@ -14,10 +14,12 @@ CAFECA 能辨識使用者及機構。網站可從其他途徑取得電子郵件�
 
 ## 首次啟用
 
+**Caloud 新站**　先完成站台綁定與兩名管理員備援，再由站外保管人驗證還原，透過[受限初始化](caloud-operations.md#建立私密目錄)保留人員和稽核。請遵守下列金鑰隔離原則。下方 `init-private` 和直接安裝指令僅適用於非託管的空白本機實驗站。禁止對已受站台控制紀錄保護的資料手動換檔。
+
 1. 確定長期的 `PUBLIC_ORIGIN` 與 Passkey RP ID。正式使用 HTTPS，固定原站來源。每個環境使用獨立金鑰與資料卷。單站只可有一個寫入程序。
 2. 設定 `CAFECA_FEDERATION=private`。準備獨立的 `SESSION_SECRET`、`CAFECA_RECORD_SECRET` 和 `CAFECA_IDENTITY_VAULT_KEY`。前兩項建議各用至少 32 隨機位元組的十六進位字串，最後一項固定為非零的 32 位元組十六進位字串，無 `0x`。不得把同一秘密改名或換編碼重用。
 3. 正式環境用 `CAFECA_MODE=production`、`KEY_BACKEND=pkcs11`，配置 HSM 模組、Token、PIN 與專用的 `PKCS11_LOGIN_LABEL`。登入及調閱使用分開的 P-256 物件，KYC 簽發使用 secp256k1。私鑰須不可匯出。獨立驗收 HSM 權限、備援、故障切換和稽核。開發才使用 `LOGIN_SIGNING_KEY` 等本機金鑰。停用舊 `KYC_PAIRWISE_KEY`、`NEXT_KYC_PAIRWISE_KEY`、`PKCS11_PAIRWISE_LABEL` 與 `PKCS11_NEXT_PAIRWISE_LABEL`。
-4. 由維護程序注入執行期環境變數。下列 CLI 從程序讀設定，不自行載入站台的 `.env.local`。在儲存庫和資料卷以外的私有空目錄建立新站資料。輸入檔須為同一使用者獨佔的普通檔案，無外部連結。
+4. 只在全空本機實驗站由維護程序注入設定。CLI 不會自行載入 `.env.local`。在儲存庫和資料卷外建立使用者獨佔的工作目錄。
 
 ```sh
 cd app
@@ -78,7 +80,7 @@ npm run identity:rotate -- init-private "$work"
 
 ### 新站部署與多簽
 
-以下動作需另行授權，部署及執行提案會動用鏈上資產。先核對 `CAFECA_NETWORK`、`CAFECA_ENV`、RPC、創世區塊與指定部署者。正式部署要求 `DEPLOYER_PRIVATE_KEY` 位於指定的受保護部署檔，`ATTESTATION_GOVERNANCE` 為已部署的 CafecaMultisig，至少兩位獨立簽署人，`KYC_SIGNER_CLASS=PRODUCTION`，另指定 `KYC_SIGNER_ADDRESS`、`CARD_ISSUER_ADDRESS`、`GUARDIAN_ROOT_ADDRESS` 及 `PAYMASTER_SIGNER_ADDRESS`。這些角色與部署者、治理成員須分開。類別於部署時固定，原型資格不能藉換鑰升等。
+Caloud 使用[隔離工單及清單簽核](caloud-operations.md#確定需要新建時)，禁止將部署者金鑰放進網站。以下舊 CLI 步驟僅供獨立開發環境對照，不能作為託管站啟用方式。執行部署及提案可能動用資產，必須另行授權。KYC 正式簽發者需 `PRODUCTION`，發卡、復原、代付、治理與部署權限須分離。原型資格不能透過輪替升等。
 
 1. 可用 `npm run multisig -- deploy --owners <地址清單> --threshold <門檻>` 在全新環境建立多簽。既有多簽下另建接收方須用 `--candidate`。建議正式簽署使用獨立裝置及已審查的簽署流程。
 2. 完整部署使用 `npm run deploy`，另依需要執行 `npm run deploy -- --erc7739`。先準備正確的 CREATE3 工廠。正式部署 `--create3-factory` 需預先備妥 `.env.create3` 及專用帳戶手續費。存證 `--cafeca-anchor` 另指定 `ANCHOR_OPERATOR_ADDRESS`，正式模式不自動轉入營運費用。新身分套件採 `CAFECA_IDENTITY_V3` 部署標籤。首次完整部署會設定代付額度及送出存款與質押交易，請先審查 `PAYMASTER_DEPOSIT` 及 `PAYMASTER_STAKE`。固定地址已有代付合約時停止完整部署，先核對已完成的交易與部署檔。後台 `/admin/contracts` 查驗後才可套用。`--identity` 已停止，禁止藉重新部署更換既有錢包。

@@ -1,6 +1,7 @@
+import { confirmAdminAction } from "@/server/activation/intent";
 import { listAudit, verifyAudit } from "@/server/audit";
 import { anchorAudit, verifyAnchors } from "@/server/audit-anchor";
-import { requireReviewer, requireStaff, whoOf } from "@/server/kyc-review";
+import { requireReviewer, whoOf } from "@/server/kyc-review";
 import { handle } from "@/server/session";
 
 /** Info: (20260929 - Luphia) 稽核紀錄查詢與 hash 鏈驗證（GET ?action=&subject=&before=&limit=） */
@@ -16,7 +17,7 @@ export const GET = handle(async (req: Request) => {
 });
 
 /** Info: (20260930 - Luphia) 立即把目前的 hash 上鏈（admin；平常由每日排程執行） */
-export const POST = handle(async () => {
-  const me = await requireStaff("admin");
+export const POST = handle(async (req: Request) => {
+  const { actor: me } = await confirmAdminAction(req, "audit");
   return Response.json(await anchorAudit(whoOf(me)));
 });

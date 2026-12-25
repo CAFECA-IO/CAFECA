@@ -56,20 +56,16 @@ test("預檢後過期不得建立帳號，任一已存在的人員都會關閉�
   process.env.CAFECA_ADMIN_SETUP = setupVerifier(origin, Date.now() - 1, code);
   assert.deepEqual(await staff.staffStatus(), { bootstrap: false, setup: "expired" });
   await assert.rejects(staff.checkBootstrap(code), { status: 410 });
-  const passkey = {
-    credentialId: randomBytes(24).toString("base64url"),
-    qx: "0x6b17d1f2e12c4247f8bce6e563a440f277037d812deb33a0f4a13945d898c296",
-    qy: "0x4fe342e2fe1a7f9b8ee7eb4a7c0f9e162bce33576b315ececbb6406837bf51f5",
-  };
-  await assert.rejects(staff.bootstrapAdmin(code, "測試", passkey), { status: 410 });
+  const { beginEnrollment } = await import("./activation/enrollment");
+  await assert.rejects(beginEnrollment("first", code, origin, "測試"), { status: 401 });
   assert.equal((await store.read()).staff, undefined);
   process.env.CAFECA_ADMIN_SETUP = verifier;
   await store.update((s) => {
     s.staff = { a: { id: "a", name: "測試", roles: ["admin"], passkeys: [], active: false, createdAt: Date.now(), createdBy: "bootstrap" } };
   });
-  assert.deepEqual(await staff.staffStatus(), { bootstrap: false, setup: "complete" });
+  assert.deepEqual(await staff.staffStatus(), { bootstrap: false, setup: "recovery" });
   await assert.rejects(staff.checkBootstrap(code), { status: 409 });
-  await assert.rejects(staff.bootstrapAdmin(code, "測試", passkey), { status: 409 });
+  await assert.rejects(beginEnrollment("first", code, origin, "測試"), { status: 401 });
   assert.deepEqual(Object.keys((await store.read()).staff ?? {}), ["a"]);
 });
 

@@ -60,7 +60,7 @@ test("隔離的兩台虛擬裝置核對安全碼、收送密文、簽訂及查�
   assert.equal(statSync(config).mode & 0o777, 0o600);
   const publicKey = createPublicKey(readFileSync(pem));
   const fixture = Object.fromEntries(readFileSync(config, "utf8").trim().split("\n").map(x => x.split("=")));
-  const env = { CALOUD_ENV: "verify", CAFECA_MODE: "development", KEY_BACKEND: "local", PUBLIC_ORIGIN: issuer,
+  const env = { CALOUD_ENV: "", CAFECA_BACKGROUND_JOBS: "off", CAFECA_MODE: "development", KEY_BACKEND: "local", PUBLIC_ORIGIN: issuer,
     HOSTNAME: "127.0.0.1", PORT: port, SESSION_SECRET: hex(), NEXT_TELEMETRY_DISABLED: "1",
     ...fixture,
     RPC_URL: "http://127.0.0.1:1", CAFECA_DEPLOYMENT: JSON.stringify({ chainId: 31337, deployed: true,

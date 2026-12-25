@@ -1,6 +1,7 @@
 import "server-only";
 import { BORG_NODE, projectNodeEnabled } from "@/server/borg-node";
 import type { Address } from "viem";
+import { guarded } from "../activation/trust";
 import { HttpError } from "../session";
 import { read, type BorgSettings } from "../store";
 
@@ -73,5 +74,6 @@ export async function requireBorg() {
   const c = await borgConfig();
   if (!c.enabled) throw new HttpError(404, "區塊鏈智能代理功能尚未開放");
   if (!c.ownerFactory) throw new HttpError(503, "主人合約工廠尚未部署");
+  if (guarded()) await (await import("../activation/contracts")).requireOwner(await read());
   return c as BorgConfig & { ownerFactory: Address };
 }

@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { AdminLogin, adminCall } from "@/components/admin-login";
+import { AdminLogin, adminCall, authorizedCall } from "@/components/admin-login";
 import { AdminEmpty, AdminLoading, AdminPage, useConfirm, useToast } from "@/components/admin-ui";
 import { Badge, Button, Panel, short } from "@/components/ui";
 
@@ -66,7 +66,7 @@ export default function AdminAgentsPage() {
     if (reason === false) return;
     setBusy(a.id);
     try {
-      await adminCall("/api/admin/agents", { id: a.id, status, reason });
+      await authorizedCall("/api/admin/agents", "agents", { id: a.id, status, reason });
       toast.ok(suspend ? `已暫停「${a.name}」` : `已恢復「${a.name}」`);
       await load();
     } catch (e) {

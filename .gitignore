@@ -57,3 +57,10 @@ app/data-next/
 **/identity.rotated
 **/keys-source.sealed
 **/keys-target.sealed
+
+# Info: (20261225 - Luphia) 站台控制資料與受保護的離線工作檔
+**/.cafeca-*
+**/*.station-private.json
+**/one-time-code.txt
+**/*.station-packet.json
+**/*.station-signed.json

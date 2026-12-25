@@ -1,4 +1,7 @@
 import { adminDeployFactory, adminGenerateKey, adminImportFactory, adminSetEnabled, adminUpdateSettings, borgSetup } from "@/server/borg/setup";
+import { currentApprover, readIntent } from "@/server/activation/intent";
+import { guarded, requireCondition } from "@/server/activation/trust";
+import { update, type Store } from "@/server/store";
 import { requireStaff, whoOf } from "@/server/kyc-review";
 import { handle, HttpError } from "@/server/session";
 
@@ -6,6 +9,7 @@ import { handle, HttpError } from "@/server/session";
  * Info: (20261220 - Luphia)
  * Borg drone 設定（admin；ADR-15）
  * GET → 各步驟的狀態、公開地址與餘額、設定值與來源（不含任何金鑰的值）
+ * POST 皆須以 Passkey 綁定以下 payload。託管站台僅能設定額度及開關。
  * POST { action: "generate", key: "secret" | "issuer" | "relayer", confirm? } → 產生金鑰（HSM 或加密保存），只回傳地址
  * POST { action: "settings", rpcUrl?, chainId?, relayPerDay?, credentialsPerDay? } → 修改非機密設定
  * POST { action: "deploy-factory" } → 由代送錢包部署主人合約工廠
@@ -19,8 +23,13 @@ export const GET = handle(async () => {
 });
 
 export const POST = handle(async (req: Request) => {
-  const me = whoOf(await requireStaff("admin"));
-  const b = (await req.json().catch(() => ({}))) as Record<string, unknown>;
+  const { intent, payload: b } = await readIntent(req, "borg");
+  const me = whoOf(intent.staff);
+  const authorize = (s: Store) => currentApprover(s, intent, "borg", b);
+  if (!["settings", "enable", "disable"].includes(String(b.action))) {
+    requireCondition(!guarded(), "請前往開站檢查或由隔離環境處理", 403);
+    await update(authorize);
+  }
   switch (b.action) {
     case "check-factory":
     case "import-factory":
@@ -35,13 +44,13 @@ export const POST = handle(async (req: Request) => {
           chainId: b.chainId === undefined ? undefined : Number(b.chainId),
           relayPerDay: b.relayPerDay === undefined ? undefined : Number(b.relayPerDay),
           credentialsPerDay: b.credentialsPerDay === undefined ? undefined : Number(b.credentialsPerDay),
-        }),
+        }, authorize),
       );
     case "deploy-factory":
       return Response.json(await adminDeployFactory(me));
     case "enable":
     case "disable":
-      return Response.json(await adminSetEnabled(me, b.action === "enable"));
+      return Response.json(await adminSetEnabled(me, b.action === "enable", authorize));
     default:
       throw new HttpError(400, "action 錯誤");
   }

@@ -2,6 +2,8 @@
 
 本目錄用合成資料及一次性的本機測試環境。沒有 production 連線設定。禁止以真實證件、金鑰、帳戶、舊會員簽章或真實資料卷進行測試。結果與限制見[換鑰與私密登入](../docs/identity-services.md)。
 
+[Caloud 開站模型](caloud-activation/decision.mjs)以合成條件檢查認領、首次目錄初始化、合約簽核與機構驗收的決策順序。在儲存庫根目錄執行 `node --test experiments/caloud-activation/decision.test.mjs`。模型不連線、不授權，無法取代[站台及機構驗收](../docs/caloud-activation.md)。
+
 [私密登入 A](../docs/integration.md)由 CAFECA 簽發。獨立證明 B、電路、相依套件與測試資料全在此目錄。正式網站拒絕 B 的註冊和授權，部署無須安裝本目錄的相依套件。
 
 ## 應用與合約
@@ -11,8 +13,8 @@
 ```sh
 (cd contracts && forge test --offline)
 (cd app && npm run lint && npm exec --offline -- next typegen && npm run typecheck)
-(cd app && node --import tsx --conditions react-server --test 'src/**/*.test.ts')
-(cd app && npm run test:registry-chain && npm run test:identity-chain)
+(cd app && npm test)
+(cd app && npm run test:registry-chain && npm run test:identity-chain && npm run test:activation-chain)
 ```
 
 ## 共同資格與隱藏帳戶證明
@@ -40,6 +42,15 @@ PILOT_BENCH=1 npm run test:combined
 (cd app && CAFECA_NETWORK=local CAFECA_MODE=development CAFECA_STANDALONE=1 CALOUD_ENV=verify NEXT_TELEMETRY_DISABLED=1 npm run build)
 (cd experiments/identity-browser && npm ci --ignore-scripts && npm test && npm run test:workflows && npm run test:company)
 ```
+
+下列組合另用預設 BorgChain（28222）建置。兩組不可共用先前的編譯結果。先安裝上述瀏覽器套件。測試在暫存目錄、回環介面及虛擬裝置執行，使用合成 DNS 與節點回應。
+
+```sh
+(cd app && CAFECA_NETWORK=borgchain CAFECA_STANDALONE=1 CALOUD_ENV=verify NEXT_TELEMETRY_DISABLED=1 npm run build)
+(cd experiments/identity-browser && npm run test:activation && npm run test:acceptance)
+```
+
+[開站](identity-browser/activation.mjs)涵蓋無效認領設定、兩人四把虛擬 Passkey、重新啟動、指紋及雙人目錄核准。[雙機構驗收](identity-browser/acceptance.mjs)以三個合成帳戶、兩個獨立測試來源，核對同站重登、跨站代號、授權取消、未核准範圍與失去鏈上佐證時停止。實站核准另需站外證據。
 
 限制本機 IPC 的環境可用 `npm run build -- --webpack` 驗證相同的 standalone 輸出。[瀏覽器案例](identity-browser/check.mjs)需要本機回環監聽及無頭 Chrome，使用全新瀏覽器環境及兩個虛擬驗證器。網站回呼由測試攔截。測試驗證後台原權限、一般會員登入、授權取消、重啟與換鑰後的工作階段、舊介面停用及回呼隱私。正式角色、硬體裝置、歷史錢包及 Caloud 接管仍須另行驗收。
 

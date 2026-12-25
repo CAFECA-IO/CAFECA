@@ -9,6 +9,10 @@ smoke:
   - /
   - /start
   - /admin
+  - /admin/activation
+  - /admin/staff
+  - /admin/join
+  - /api/admin/session
   - /admin/contracts
   - /admin/rp
   - /security

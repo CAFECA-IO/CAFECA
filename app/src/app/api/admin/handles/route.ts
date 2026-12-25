@@ -1,3 +1,4 @@
+import { confirmAdminAction } from "@/server/activation/intent";
 import { adminReleaseHandle, adminRemoveHandle, adminReserveHandle, adminSetHandle, lookupHandle } from "@/server/handles";
 import { requireStaff, whoOf } from "@/server/kyc-review";
 import { handle, HttpError } from "@/server/session";
@@ -17,8 +18,9 @@ export const GET = handle(async (req: Request) => {
 });
 
 export const POST = handle(async (req: Request) => {
-  const me = whoOf(await requireStaff("admin"));
-  const b = (await req.json().catch(() => ({}))) as { action?: string; account?: string; handle?: string; reason?: string };
+  const { actor, payload } = await confirmAdminAction(req, "handles");
+  const me = whoOf(actor);
+  const b = payload as { action?: string; account?: string; handle?: string; reason?: string };
   const reason = String(b.reason ?? "");
   if (b.action === "set") return Response.json(await adminSetHandle(me, String(b.account ?? ""), String(b.handle ?? ""), reason));
   if (b.action === "remove") return Response.json(await adminRemoveHandle(me, String(b.account ?? ""), reason));

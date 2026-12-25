@@ -1,4 +1,6 @@
 import "server-only";
+import type { Store } from "../store";
+import { guarded, requireCondition } from "../activation/trust";
 import { projectNodeEnabled } from "@/server/borg-node";
 import { encodeAbiParameters, formatEther, getAddress, isAddress, parseAbi, zeroAddress, zeroHash, type Hex } from "viem";
 import factoryArtifact from "../../../scripts/artifacts/CafecaBorgOwnerFactory.json";
@@ -169,7 +171,16 @@ export async function borgSetup() {
 
   const drones = Object.values(s.borgDrones ?? {});
   const day = Date.now() - 24 * 3600 * 1000;
+  if (guarded()) {
+    for (const row of [...keys, ...chain, ...connection]) {
+      if (!row.actions?.length) continue;
+      row.actions = undefined;
+      row.locked = row.key === "factory" ? "請前往開站檢查" : "由託管環境管理";
+      row.how = [row.locked];
+    }
+  }
   return {
+    managed: guarded(),
     sections: [
       { title: "連線", steps: connection },
       { title: "金鑰", steps: keys },
@@ -199,6 +210,7 @@ export async function borgSetup() {
 const ownersExist = async () => Object.keys((await read()).borgOwners ?? {}).length > 0;
 
 export async function adminGenerateKey(by: string, k: BorgKey, confirm?: string) {
+  requireCondition(!guarded(), "託管金鑰由隔離環境管理", 403);
   if (!["secret", "issuer", "relayer"].includes(k)) throw new HttpError(400, "金鑰種類錯誤");
   const src = await keySource(k);
   if (src.source === "env" || src.source === "hsm-env") throw new HttpError(409, "這把金鑰由環境變數設定，請在部署環境更換");
@@ -211,7 +223,9 @@ export async function adminGenerateKey(by: string, k: BorgKey, confirm?: string)
 
 type Patch = { rpcUrl?: string; chainId?: number; relayPerDay?: number; credentialsPerDay?: number };
 
-export async function adminUpdateSettings(by: string, p: Patch) {
+type Authorize = (s: Store) => Promise<unknown>;
+export async function adminUpdateSettings(by: string, p: Patch, authorize?: Authorize) {
+  requireCondition(!guarded() || (authorize && p.rpcUrl === undefined && p.chainId === undefined), "專案節點為託管設定", 403);
   const d = await borgConfigDetail();
   const out: Partial<BorgSettings> = {};
   if (p.rpcUrl !== undefined) {
@@ -241,7 +255,8 @@ export async function adminUpdateSettings(by: string, p: Patch) {
     const id = await (await import("viem")).createPublicClient({ transport: (await import("viem")).http(out.rpcUrl ?? d.rpcUrl.value) }).getChainId().catch(() => null);
     if (id !== (out.chainId ?? d.chainId.value)) throw new HttpError(409, "已有會員的主人合約：只能換到同一條鏈（chain id 相同）的節點");
   }
-  await update((s) => {
+  await update(async (s) => {
+    await authorize?.(s);
     s.borgSettings = { ...(s.borgSettings ?? {}), ...out, updatedAt: Date.now(), updatedBy: by };
   });
   await writeAudit({ who: by, action: "borg.settings", fields: Object.keys(out), values: { ...out } });
@@ -250,6 +265,7 @@ export async function adminUpdateSettings(by: string, p: Patch) {
 
 /** Info: (20261220 - Luphia) 只讀驗證既有工廠。與錢包部署分開，沿用 Borg 自己的 RPC、協定與會員鎖定規則。 */
 export async function adminImportFactory(by: string, address: unknown, expected: unknown, save: boolean) {
+  requireCondition(!guarded() || !save, "請改用雙人核准的工廠匯入", 403);
   const d = await borgConfigDetail();
   if (d.ownerFactory.source === "env") throw new HttpError(409, "工廠地址由環境變數設定");
   if (await ownersExist()) throw new HttpError(409, "已有會員的主人合約由目前的工廠建立，不能更換");
@@ -281,6 +297,7 @@ export async function adminImportFactory(by: string, address: unknown, expected:
 
 /** Info: (20261210 - Luphia) 由代送錢包部署主人合約工廠並記錄地址 */
 export async function adminDeployFactory(by: string) {
+  requireCondition(!guarded(), "請改由部署工作程序執行", 403);
   const d = await borgConfigDetail();
   if (d.ownerFactory.source === "env") throw new HttpError(409, "工廠地址由環境變數設定");
   if (await ownersExist()) throw new HttpError(409, "已有會員的主人合約由目前的工廠建立，不能更換");
@@ -314,7 +331,8 @@ export async function adminDeployFactory(by: string) {
   return { factory, tx: hash };
 }
 
-export async function adminSetEnabled(by: string, on: boolean) {
+export async function adminSetEnabled(by: string, on: boolean, authorize?: Authorize) {
+  requireCondition(!guarded() || authorize, "請重新核對管理員授權", 403);
   const d = await borgConfigDetail();
   if (d.enabled.source === "env") throw new HttpError(409, "開關由環境變數 BORG_ENABLED 設定");
   if (on) {
@@ -322,7 +340,9 @@ export async function adminSetEnabled(by: string, on: boolean) {
     const notReady = st.sections.flatMap((x) => x.steps).filter((x) => x.key !== "enabled" && x.ok !== true);
     if (notReady.length) throw new HttpError(409, `尚未完成：${notReady.map((x) => x.title).join("、")}`);
   }
-  await update((s) => {
+  await update(async (s) => {
+    await authorize?.(s);
+    if (on && guarded()) await (await import("../activation/contracts")).requireOwner(s);
     s.borgSettings = { ...(s.borgSettings ?? {}), enabled: on, updatedAt: Date.now(), updatedBy: by };
   });
   await writeAudit({ who: by, action: on ? "borg.enable" : "borg.disable" });

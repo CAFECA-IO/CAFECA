@@ -22,7 +22,8 @@ export class EvmAnchorAdapter implements ChainAdapter {
   }
 
   configured() {
-    return !!DEPLOYMENT.cafecaAnchor && !!(process.env.ANCHOR_PRIVATE_KEY || process.env.DEPLOYER_PRIVATE_KEY);
+    try { return !!DEPLOYMENT.cafecaAnchor && !!env.anchorKey(); }
+    catch { return false; }
   }
 
   async health() {

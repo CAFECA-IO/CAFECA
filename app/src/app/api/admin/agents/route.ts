@@ -1,3 +1,4 @@
+import { confirmAdminAction } from "@/server/activation/intent";
 import { staffAgents, staffSetAgentStatus } from "@/server/agents";
 import { requireStaff, whoOf } from "@/server/kyc-review";
 import { handle, HttpError } from "@/server/session";
@@ -14,8 +15,9 @@ export const GET = handle(async () => {
 });
 
 export const POST = handle(async (req: Request) => {
-  const me = whoOf(await requireStaff("admin"));
-  const b = (await req.json().catch(() => ({}))) as { id?: string; status?: string; reason?: string };
+  const { actor, payload } = await confirmAdminAction(req, "agents");
+  const me = whoOf(actor);
+  const b = payload as { id?: string; status?: string; reason?: string };
   if (b.status !== "active" && b.status !== "suspended") throw new HttpError(400, "status 錯誤");
   const reason = String(b.reason ?? "").trim();
   if (reason.length < 2) throw new HttpError(400, "請填寫原因");

@@ -26,6 +26,8 @@ function links(d: Deployment): Link[] {
     ["factory3", "accountImpl", "accountImpl"], ["factory3", "keyring", "keyring2"], ["factory3", "recovery", "recovery2"],
     ["keyring2", "legacyKeyring", "keyring"], ["keyring2", "hasher", "erc7739Hasher"],
     ["keyring2", "cardIssuerRegistry", "attestation"], ["recovery2", "authority", "attestation"],
+    ["keyring2", "deviceDirectory", "deviceDirectory"], ["keyring2", "channelManager", "channelManager"],
+    ["keyring2", "channelControl", "channelValidator"],
     ["keyring2", "recovery", "recovery2"], ["recovery2", "keyring", "keyring2"],
   ];
 }

@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { AdminLogin, adminCall } from "@/components/admin-login";
+import { AdminLogin, adminCall, authorizedCall } from "@/components/admin-login";
 import { AdminLoading, AdminPage, useConfirm, useToast } from "@/components/admin-ui";
 import { Badge, Button, Notice, Panel, inputCls } from "@/components/ui";
 
@@ -23,7 +23,7 @@ export default function StaffPage() {
   const [needLogin, setNeedLogin] = useState(false);
   const [name, setName] = useState("");
   const [roles, setRoles] = useState<string[]>([]);
-  const [link, setLink] = useState<{ who: string; url: string } | null>(null);
+  const [link, setLink] = useState<{ who: string; code: string; expiresAt: number } | null>(null);
   const toast = useToast();
   const [busy, setBusy] = useState<string | null>(null);
   const confirm = useConfirm();
@@ -47,8 +47,8 @@ export default function StaffPage() {
   const act = async (id: string, body: Record<string, unknown>) => {
     setBusy(id);
     try {
-      const r = await adminCall<{ code?: string }>("/api/admin/staff", body);
-      if (r.code) setLink({ who: String(body.name ?? data?.staff.find((s) => s.id === body.staffId)?.name ?? ""), url: `${location.origin}/admin/join?code=${r.code}` });
+      const r = await authorizedCall<{ code?: string; expiresAt: number }>("/api/admin/staff", "staff", body);
+      if (r.code) setLink({ who: String(body.name ?? data?.staff.find((s) => s.id === body.staffId)?.name ?? ""), code: r.code, expiresAt: r.expiresAt });
       await load();
       return true;
     } catch (e) {
@@ -69,14 +69,15 @@ export default function StaffPage() {
       {link && (
         <Notice tone="ok">
           <div className="space-y-1">
-            <div>給 {link.who} 的邀請連結（72 小時內有效、只能使用一次、只顯示這一次），請以安全管道傳送：</div>
-            <code className="block break-all rounded bg-surface-2 p-2 text-xs" data-testid="staff-invite-link">{link.url}</code>
+            <div>請 {link.who} 於 {new Date(link.expiresAt).toLocaleString("zh-TW")} 前開啟 {location.origin}/admin/join。請另以安全管道傳送下列一次性邀請碼。</div>
+            <code className="block break-all rounded bg-surface-2 p-2 text-xs" data-testid="staff-invite-code">{link.code}</code>
+            <Button size="sm" onClick={() => setLink(null)}>我已保存，隱藏邀請碼</Button>
           </div>
         </Notice>
       )}
       <Panel title="邀請人員">
         <div className="space-y-3">
-          <input className={inputCls} placeholder="姓名" value={name} onChange={(e) => setName(e.target.value)} data-testid="invite-name" />
+          <input className={inputCls} placeholder="姓名" required maxLength={40} disabled={!data || !!busy} value={name} onChange={(e) => setName(e.target.value)} data-testid="invite-name" />
           <div className="flex flex-wrap gap-3 text-sm">
             {data?.roles.map((r) => (
               <label key={r.key} className="flex items-center gap-1.5">
@@ -86,7 +87,7 @@ export default function StaffPage() {
             ))}
           </div>
           <div className="flex justify-end">
-            <Button busy={busy === "invite"} testId="invite-submit" onClick={async () => { if (await act("invite", { action: "invite", name, roles })) { setName(""); setRoles([]); } }}>產生邀請連結</Button>
+            <Button busy={busy === "invite"} disabled={!data || !name.trim() || !roles.length || !!busy} testId="invite-submit" onClick={async () => { if (await act("invite", { action: "invite", name, roles })) { setName(""); setRoles([]); } }}>產生邀請碼</Button>
           </div>
           <p className="text-xs text-ink-3">職能分離：管理者角色不會自動擁有複核或調閱權限；資料調閱需要至少兩位不同的人員具備「資料調閱核准」。</p>
         </div>
@@ -104,7 +105,7 @@ export default function StaffPage() {
                     <Badge tone={s.active ? "ok" : "neutral"}>{s.active ? "啟用" : "停用"}</Badge>
                   </div>
                   <div className="flex gap-2">
-                    <Button size="sm" variant="secondary" busy={busy === s.id + "k"} onClick={() => act(s.id + "k", { action: "invite", staffId: s.id })}>新增 Passkey</Button>
+                    {s.who === data.me && <Button size="sm" variant="secondary" busy={busy === s.id + "k"} onClick={() => act(s.id + "k", { action: "invite", staffId: s.id })}>新增備援 Passkey</Button>}
                     <Button size="sm" variant="secondary" busy={busy === s.id} testId={`staff-toggle-${s.id}`} onClick={async () => {
                         if (s.active && (await confirm({ title: `停用 ${s.name}？`, body: "停用後這位人員立即登出，不能再登入管理後台；之後可以恢復。", confirmLabel: "停用", tone: "danger" })) === false) return;
                         await act(s.id, { action: "active", staffId: s.id, active: !s.active });
@@ -116,6 +117,7 @@ export default function StaffPage() {
                     <label key={r.key} className="flex items-center gap-1.5 text-xs">
                       <input
                         type="checkbox"
+                        disabled={s.who === data.me}
                         checked={s.roles.includes(r.key)}
                         onChange={(e) => act(s.id, { action: "roles", staffId: s.id, roles: e.target.checked ? [...s.roles, r.key] : s.roles.filter((x) => x !== r.key) })}
                         data-testid={`staff-role-${s.id}-${r.key}`}
@@ -131,7 +133,7 @@ export default function StaffPage() {
                       {k.label}
                       {s.passkeys.length > 1 && (
                         <button className="ml-1 text-danger underline" onClick={async () => {
-                          if ((await confirm({ title: `移除 ${s.name} 的這把 Passkey？`, body: "移除後這把 Passkey 不能再登入管理後台。如果這是最後一把，需要重新發邀請連結。", confirmLabel: "移除", tone: "danger" })) === false) return;
+                          if ((await confirm({ title: `移除 ${s.name} 的這把 Passkey？`, body: "移除後這把 Passkey 不能再登入管理後台。如果這是最後一把，需要重新發邀請碼。", confirmLabel: "移除", tone: "danger" })) === false) return;
                           await act(s.id, { action: "removeKey", staffId: s.id, credentialId: k.credentialId });
                         }}>移除</button>
                       )}

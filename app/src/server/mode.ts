@@ -25,7 +25,8 @@ export function launchGateProblems(e: Partial<NodeJS.ProcessEnv> = process.env):
   if (e.CAFECA_FEDERATION && e.CAFECA_FEDERATION !== "private")
     out.push("正式環境的機構登入僅支援 private");
   if (!e.CRON_SECRET) out.push("CRON_SECRET 未設定（排程工作 /api/maintenance 需要）");
-  if (!e.CAFECA_ADMIN_SETUP?.trim() && !e.KYC_REVIEW_TOKEN?.trim() && !e.CAFECA_ALLOW_NO_BOOTSTRAP)
-    out.push("首次註冊需要 CAFECA_ADMIN_SETUP 或 KYC_REVIEW_TOKEN；已建立管理員後可設 CAFECA_ALLOW_NO_BOOTSTRAP=1");
+  if (e.KYC_REVIEW_TOKEN?.trim()) out.push("正式模式禁止使用固定的管理密碼");
+  if (!e.CAFECA_ADMIN_SETUP?.startsWith("v2.") && e.CAFECA_PREPARE_STATION !== "1" && e.CAFECA_ALLOW_NO_BOOTSTRAP !== "1")
+    out.push("首次註冊需要站台綁定的雙人授權，已有管理員才可設 CAFECA_ALLOW_NO_BOOTSTRAP=1");
   return out;
 }

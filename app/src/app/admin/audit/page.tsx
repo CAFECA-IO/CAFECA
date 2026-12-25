@@ -2,7 +2,7 @@
 
 import { CheckIcon, XIcon } from "@/components/icons";
 import { useCallback, useEffect, useState } from "react";
-import { AdminLogin, adminCall } from "@/components/admin-login";
+import { AdminLogin, adminCall, authorizedCall } from "@/components/admin-login";
 import { AdminLoading, AdminPage, useToast } from "@/components/admin-ui";
 import { Button, Notice, Panel, TxLink, inputCls } from "@/components/ui";
 
@@ -63,10 +63,10 @@ export default function AuditPage() {
       {data && (
         <Panel
           title="鏈上錨點"
-          action={data.anchors.deployed ? <Button size="sm" variant="secondary" testId="audit-anchor-now" onClick={async () => { try { await adminCall("/api/admin/audit", {}); await load(); } catch (e) { toast.error(e); } }}>立即上鏈</Button> : undefined}
+          action={data.anchors.deployed ? <Button size="sm" variant="secondary" testId="audit-anchor-now" onClick={async () => { try { await authorizedCall("/api/admin/audit", "audit", {}); await load(); } catch (e) { toast.error(e); } }}>立即上鏈</Button> : undefined}
         >
           {!data.anchors.deployed ? (
-            <p className="text-sm text-ink-3">尚未部署 CafecaAnchor（npm run deploy -- --cafeca-anchor）。</p>
+            <p className="text-sm text-ink-3">尚未配置 CafecaAnchor。請由管理員到「開站檢查」核對存證合約。</p>
           ) : (
             <div className="space-y-2 text-sm">
               {data.anchors.status && data.anchors.status.pending > 0 && (

@@ -1,37 +1,25 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { fakeNode, type Overrides } from "../test/borg-node";
 import { sandbox } from "../test/sandbox";
-import { BORG_NODE, inspectNode } from "./borg-node";
+import { BORG_NODE, chainWindow, inspectNode } from "./borg-node";
 
 sandbox({
   CAFECA_BORG_NODE: "1", RPC_URL: "https://stale.example", BORG_RPC_URL: "https://stale.example",
   BORG_CHAIN_ID: "8018", PUBLIC_RPC_URL: "https://stale.example", PUBLIC_ORIGIN: "https://wallet.example",
 });
 
-type Overrides = { chainId?: string; genesis?: string; timestamp?: number; metrics?: Record<string, unknown> };
-
-function fakeNode(overrides: Overrides = {}, calls: string[] = []): typeof fetch {
-  return async (input, init) => {
-    const url = String(input);
-    assert.equal(init?.redirect, "error");
-    if (url === BORG_NODE.metrics) {
-      calls.push("metrics");
-      return Response.json({ chain_id: 28222, base: 12, peers: 1, head: 42, finalized: 42, head_age_secs: 3, ...overrides.metrics });
-    }
-    assert.equal(url, BORG_NODE.rpc);
-    const req = JSON.parse(String(init?.body));
-    const answer = ({ id, method, params }: { id: number; method: string; params: unknown[] }) => {
-      calls.push(method);
-      const result = method === "eth_chainId" ? (overrides.chainId ?? "0x6e3e")
-        : method === "eth_getBlockByNumber" ? params[0] === "0x0"
-          ? { number: "0x0", hash: overrides.genesis ?? BORG_NODE.genesis }
-          : { number: "0x2a", hash: "0x" + "f".repeat(64), timestamp: "0x" + (overrides.timestamp ?? Math.floor(Date.now() / 1000) - 3).toString(16) }
-        : "0x2a";
-      return { jsonrpc: "2.0", id, result };
-    };
-    return Response.json(Array.isArray(req) ? req.map(answer).reverse() : answer(req));
-  };
-}
+test("單次上線不能代替五分鐘連續同高核對，過期、缺少歷史與不一致均關閉高風險操作", async () => {
+  const state = await inspectNode(fakeNode({ metrics: { base: 0 } }));
+  assert.ok(state.source === "project" && state.status === "ready");
+  const sample = { at: 310_000, healthySince: 10_000, height: 42, hash: state.blockHash, tip: 42, peers: 1, ok: true };
+  assert.equal(chainWindow(state, sample, 312_000).ready, true);
+  for (const change of [{ healthySince: 10_001 }, { at: 312_001 }, { at: 250_000 }, { hash: BORG_NODE.genesis },
+    { ok: false }, { height: 43 }, { tip: 46 }, { peers: 0 }])
+    assert.equal(chainWindow(state, { ...sample, ...change }, 312_000).ready, false);
+  assert.equal(chainWindow({ ...state, historyBase: 1 }, sample, 312_000).ready, false);
+  assert.equal(chainWindow({ ...state, peers: 0 }, sample, 312_000).ready, false);
+});
 
 test("跟隨節點須通過鏈 ID、創世、區塊時間、最終確認與對等連線檢查", async () => {
   const now = Math.floor(Date.now() / 1000);
@@ -93,6 +81,8 @@ test("專案節點覆蓋兩組舊網址及後台設定，私密登入不公布�
   const info = await status.json();
   assert.equal(info.status, "ready");
   assert.equal(info.historyBase, 12);
+  assert.equal(info.stable, false);
+  assert.equal(info.stableSeconds, 0);
   const logs = (fromBlock: string) => ({ ...read, method: "eth_getLogs", params: [{ fromBlock }] });
   for (const from of ["earliest", "0x0", "0xc"])
     assert.equal((await (await send([read, logs(from)])).json()).error.code, -32001);

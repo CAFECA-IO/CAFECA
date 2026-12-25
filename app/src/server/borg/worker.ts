@@ -29,7 +29,7 @@ async function checkOwners() {
 }
 
 export function startBorgWorker() {
-  if (g.cafecaBorgWorker) return;
+  if (g.cafecaBorgWorker || process.env.CAFECA_BACKGROUND_JOBS === "off") return;
   g.cafecaBorgWorker = true;
   const tick = async () => {
     try {

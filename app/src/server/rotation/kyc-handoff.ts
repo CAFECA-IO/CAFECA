@@ -4,7 +4,7 @@ import { DEPLOYMENT, SignerClass } from "@/lib/config";
 import { managedRegistry } from "@/lib/deployment";
 import { rotatingAttestationRegistryAbi, identityRegistryAbi } from "@/lib/contracts/abis";
 import { publicClient } from "../chain";
-import { BORG_NODE, inspectNode, projectNodeEnabled } from "../borg-node";
+import { BORG_NODE, chainWindow, inspectNode, projectNodeEnabled } from "../borg-node";
 import { env } from "../env";
 import { check } from "./check";
 
@@ -22,6 +22,7 @@ async function confirmedHead() {
   check(projectNodeEnabled() && DEPLOYMENT.chainId === BORG_NODE.chainId && DEPLOYMENT.genesisHash === BORG_NODE.genesis,
     "PROJECT_NODE_REQUIRED");
   const node = await inspectNode();
+  if (process.env.CALOUD_ENV === "production") check(chainWindow(node).ready, "NODE_NOT_STABLE");
   check(node.source === "project" && node.status === "ready" && node.height && node.height === node.finalized &&
     node.blockHash, "NODE_NOT_READY");
   const head = await publicClient.getBlock({ blockNumber: BigInt(node.height) });

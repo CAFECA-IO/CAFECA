@@ -1,5 +1,7 @@
 import { confirmClient, domainChallenge, manageClient, registeredClients } from "@/server/federation/clients";
-import { browserBody, response } from "@/server/federation/http";
+import { currentApprover, readIntent } from "@/server/activation/intent";
+import { update, type Store } from "@/server/store";
+import { response } from "@/server/federation/http";
 import { ensure } from "@/server/federation/vault";
 import { requireStaff } from "@/server/kyc-review";
 
@@ -12,11 +14,16 @@ export async function GET() {
 
 export async function POST(req: Request) {
   return response(async () => {
-    const staff = await requireStaff("admin");
-    const p = await browserBody(req);
-    if (p.action === "challenge") return domainChallenge(staff.id, p);
-    if (p.action === "confirm") return confirmClient(staff.id, p.proof);
-    ensure(p.action === "renew" || p.action === "disable");
-    return manageClient(staff.id, p.id, p.action);
+    const { intent, payload } = await readIntent(req, "client");
+    const authorize = (s: Store) => currentApprover(s, intent, "client", payload);
+    const p = payload as Parameters<typeof domainChallenge>[1] & { action: string; proof: string; id: string };
+    const id = intent.staff.id;
+    if (p.action === "challenge" || p.action === "renew") {
+      await update(authorize);
+      return p.action === "challenge" ? domainChallenge(id, p) : manageClient(id, p.id, p.action);
+    }
+    if (p.action === "confirm") return confirmClient(id, p.proof, undefined, authorize);
+    ensure(p.action === "disable");
+    return manageClient(id, p.id, p.action, authorize);
   });
 }

@@ -1,7 +1,7 @@
 import "server-only";
 import { resolveTxt } from "node:dns/promises";
 import { writeAudit } from "../audit";
-import { read, update } from "../store";
+import { read, update, type Store } from "../store";
 import { directory, ensure, equal, hash, opaque, open, saveDirectory, seal, type Client, type Directory } from "./vault";
 
 type Enrollment = Pick<Client, "name" | "redirect" | "login" | "disclosureRp" | "evidence">;
@@ -25,8 +25,8 @@ export async function registeredClients() {
   const d = directory(s);
   return {
     mode: d.mode,
-    clients: d.clients.map(({ id, name, redirect, active, verifiedAt, login, disclosureRp }) =>
-      ({ id, name, redirect, active, expires: verifiedAt + validity, login, disclosureRp })),
+    clients: d.clients.map(({ id, name, redirect, revision, active, verifiedAt, login, disclosureRp }) =>
+      ({ id, name, redirect, revision, active, expires: verifiedAt + validity, login, disclosureRp })),
   };
 }
 
@@ -48,13 +48,14 @@ export function domainChallenge(by: string, p: Omit<Enrollment, "login"> & { log
   return { proof, host: "_cafeca-login." + url.hostname, value: "cafeca-login=" + hash(proof) };
 }
 
-export async function confirmClient(by: string, proof: string, resolver: (name: string) => Promise<string[][]> = resolveTxt) {
+export async function confirmClient(by: string, proof: string, resolver: (name: string) => Promise<string[][]> = resolveTxt, authorize?: (s: Store) => Promise<unknown>) {
   const p = open<Enrollment & { origin: string; exp: number; by: string; clientId?: string; revision?: number }>(proof, "dns");
   ensure(p.login === "A" && p.by === by && p.exp > Date.now(), "challenge_expired");
   const records = await resolver("_cafeca-login." + new URL(p.origin).hostname + ".").catch(() => []);
   ensure(records.some((parts) => parts.join("") === "cafeca-login=" + hash(proof)), "domain_unverified", 409);
   const secret = opaque();
-  const id = await update((s) => {
+  const id = await update(async s => {
+    await authorize?.(s);
     const d = directory(s);
     ensure(p.exp > Date.now(), "challenge_expired");
     if (p.disclosureRp) {
@@ -68,6 +69,7 @@ export async function confirmClient(by: string, proof: string, resolver: (name: 
         cur.evidence === p.evidence && cur.revision === p.revision, "client_conflict", 409);
       cur.secretHash = hash(secret);
       cur.revision++;
+      for (const r of d.receipts) if (r.clientId === cur.id) r.revokedAt ??= Date.now();
       cur.verifiedAt = Date.now();
       cur.active = true;
     } else {
@@ -85,14 +87,15 @@ export async function confirmClient(by: string, proof: string, resolver: (name: 
   return { id, secret };
 }
 
-export async function manageClient(by: string, id: string, action: "renew" | "disable") {
+export async function manageClient(by: string, id: string, action: "renew" | "disable", authorize?: (s: Store) => Promise<unknown>) {
   if (action === "renew") {
     const client = directory(await read()).clients.find((c) => c.id === id);
     ensure(client, "client_unknown", 404);
     return domainChallenge(by, client, client.id, client.revision);
   }
   ensure(action === "disable");
-  await update((s) => {
+  await update(async s => {
+    await authorize?.(s);
     const d = directory(s);
     const c = d.clients.find((v) => v.id === id);
     ensure(c?.active, "client_unknown", 404);

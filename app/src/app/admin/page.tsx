@@ -77,6 +77,16 @@ export default function AdminHome() {
 
   return (
     <AdminPage title="總覽" meta={data.me.who}>
+      {data.me.roles.includes("admin") && (
+        <Link href="/admin/activation" className="block" data-testid="activation-entry">
+          <Panel className="flex items-center justify-between gap-3 transition hover:border-brand">
+            <div><h2 className="font-semibold">開站檢查</h2>
+              <p className="mt-1 text-sm text-ink-2">核對管理員與備援裝置、BORG 同步、合約授權和私密登入。</p>
+            </div>
+            <span className="shrink-0 text-sm font-medium text-brand">查看進度 →</span>
+          </Panel>
+        </Link>
+      )}
       <AdminSection title="待辦事項">
         {pending.length === 0 ? (
           <Panel><div data-testid="todo-empty"><AdminEmpty art="done">目前沒有待處理的項目</AdminEmpty></div></Panel>

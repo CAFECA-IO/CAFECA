@@ -20,6 +20,12 @@
 3. 以安全管道交付一次顯示的客戶端密鑰，只存於機構後端。90 天內重驗並換發。續期保留客戶端 ID 及代號範圍，舊密鑰與舊版請求立即失效。曾登記的來源不可當成新機構重新註冊，網域轉手時先停用及審查。
 4. 機構後端釘選 `issuer`。查 `/.well-known/cafeca-configuration` 的 `protocol=cafeca-private`、`enabled=true`，以及 `/.well-known/openid-configuration` 的 `issuer`、`cafeca_modes_supported=["A"]` 和各端點。停用或錯誤時中止。此為 CAFECA 的限定協定，沒有通用 UserInfo、更新權杖或公開錢包備援路徑。
 
+## 託管站的分級驗收
+
+登記成功只會取得客戶端資格。請聯絡站台管理員，依[分級流程](caloud-operations.md#雙機構驗收)取得限時試辦。兩家獨立 HTTPS 後端各自使用 [驗收 SDK](../app/sdk/acceptance.ts) 的 `Runner` 介面。`exerciseLogin` 在指定測試帳戶上核對探索文件、核准、取消、驗章、狀態及跨站代號。禁止傳入真實帳戶或記錄原始權杖。
+
+函式回傳 `checks` 和 `outstanding`。後者列出必須補驗的項目。驗收者獨立核對拒絕、撤權、換鑰、日誌與資格條件後才可簽署完整報告。每一個 client ID 和完整 scope 分開核准。遇拒絕、失效或暫時無法核對時立即停用該次授權。續期和改版均須重新驗收，不能自動降級。
+
 ## 串接後端
 
 使用 [Node.js SDK](../app/sdk/cafeca-private.ts) 和 `jose`。`institution` 取自伺服器設定，包含 `issuer`、`clientId`、`secret`、`redirect`。下面的 `attempts` 為機構自己的短期儲存，需綁定發起登入的瀏覽器工作階段。`takeOnce` 要以單一交易讀取並刪除待驗資料。`absoluteCallback` 由已釘選的公開來源和原始回呼路徑組成。

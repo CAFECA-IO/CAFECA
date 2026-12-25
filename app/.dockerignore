@@ -25,3 +25,8 @@ tsconfig.tsbuildinfo
 **/identity.rotated
 **/keys-source.sealed
 **/keys-target.sealed
+**/.cafeca-*
+**/*.station-private.json
+**/one-time-code.txt
+**/*.station-packet.json
+**/*.station-signed.json

@@ -30,6 +30,8 @@
 
 快速開始請見各目錄的 README。從 GitHub 匯入 [Caloud 部署](docs/caloud.md) 時，使用儲存庫根目錄，對外服務選 `app`，連接埠填 `10002`。
 
+Caloud 上的管理員先以[站台認領流程](docs/caloud-operations.md)建立專用 Passkey，另邀一位管理員並完成備援。從 `/admin/activation` 核對私密目錄、雙人簽核合約與機構試辦。自有 BORG 節點必須保有完整歷史並連續五分鐘與參考站同高相符。[公開預檢](deploy/caloud/observe.mjs)分別報告版本、節點與各項功能。暫用網域僅供指定身分驗收。
+
 舊站配對、資料移交與重播工具已[獨立封存](docs/archive/legacy-migration.md)。主線不提供跨站遷移。零知識證明僅在 [experiments](experiments/README.md) 使用合成資料驗證。
 
 開發與送審請參考[註解與 PR 規範](CONTRIBUTING.md)。

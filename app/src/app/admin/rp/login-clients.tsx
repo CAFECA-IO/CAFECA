@@ -1,7 +1,8 @@
 "use client";
 
+import Link from "next/link";
 import { useEffect, useState } from "react";
-import { adminCall } from "@/components/admin-login";
+import { adminCall, authorizedCall } from "@/components/admin-login";
 import { useConfirm } from "@/components/admin-ui";
 import { Badge, Button, Field, Notice, Panel, inputCls } from "@/components/ui";
 import type { registeredClients } from "@/server/federation/clients";
@@ -39,13 +40,13 @@ export function LoginClients() {
     setResult(undefined);
     try {
       if (action === "challenge" || action === "renew") {
-        setRecord(await adminCall<Challenge>(endpoint, action === "challenge" ? { action, ...form } : { action, id }));
+        setRecord(await authorizedCall<Challenge>(endpoint, "client", action === "challenge" ? { action, ...form } : { action, id }));
       } else {
         if (action === "confirm") {
-          setResult(await adminCall(endpoint, { action, proof: record?.proof }));
+          setResult(await authorizedCall(endpoint, "client", { action, proof: record?.proof }));
           setRecord(undefined);
           setForm(empty);
-        } else await adminCall(endpoint, { action, id });
+        } else await authorizedCall(endpoint, "client", { action, id });
         setData(await adminCall<Data>(endpoint));
       }
     } catch (e) {
@@ -66,7 +67,8 @@ export function LoginClients() {
         </Notice>}
         {data?.clients.map((c) => (
           <div key={c.id} className="space-y-2 border-b border-line pb-3">
-            <p className="font-medium">{c.name} · 私密登入 · {c.active ? "驗證到 " + new Date(c.expires).toLocaleDateString("zh-TW") : "已停用"}</p>
+            <p className="font-medium">{c.name} · 第 {c.revision} 版 · {c.active ? "驗證到 " + new Date(c.expires).toLocaleDateString("zh-TW") : "已停用"}</p>
+            <Link className="text-sm text-brand underline" href="/admin/activation">檢查各登入範圍的驗收結果</Link>
             <p className="break-all font-mono text-xs text-ink-2">{c.redirect}<br />{c.id}</p>
             <div className="flex flex-wrap gap-2">
               <Button size="sm" variant="secondary" disabled={busy || !!record} onClick={() => act("renew", c.id)}>重新驗證並換鑰</Button>

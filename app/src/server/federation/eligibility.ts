@@ -3,7 +3,7 @@ import { getAddress, isAddressEqual, type Address, type Hex } from "viem";
 import { managedRegistry } from "@/lib/deployment";
 import { deploymentSnapshot, IdentityStatus, SignerClass } from "@/lib/config";
 import { cafecaAccountAbi, identityRegistryAbi, keyringValidatorAbi, recoveryValidatorAbi, rotatingAttestationRegistryAbi } from "@/lib/contracts/abis";
-import { BORG_NODE, inspectNode, projectNodeEnabled } from "../borg-node";
+import { BORG_NODE, chainWindow, inspectNode, projectNodeEnabled } from "../borg-node";
 import { usableKey } from "../access";
 import { publicClient } from "../chain";
 import { claimsRootOf } from "../identity";
@@ -82,6 +82,7 @@ export const checkProduction: Checker = async (s, who) => {
   ensure(projectNodeEnabled() && d.deployed && managedRegistry(d) && d.identityRegistry && d.genesisHash === BORG_NODE.genesis &&
     d.chainId === BORG_NODE.chainId, "temporarily_unavailable", 503);
   const node = await inspectNode();
+  if (process.env.CALOUD_ENV === "production") ensure(chainWindow(node).ready, "temporarily_unavailable", 503);
   ensure(node.source === "project" && node.status === "ready" && node.height && node.height === node.finalized &&
     node.blockHash, "temporarily_unavailable", 503);
   return qualificationAt(s, who, BigInt(node.height), node.blockHash, d);

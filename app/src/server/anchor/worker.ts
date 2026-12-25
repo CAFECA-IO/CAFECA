@@ -19,7 +19,7 @@ export function startBackgroundJobs() {
     processOutbox().catch((e) => console.warn("[anchor] 佇列處理失敗：", e instanceof Error ? e.message : e));
     syncKeyDirectory().catch(() => undefined);
   };
-  timer = setInterval(tick, 60_000);
+  timer = setInterval(tick, process.env.CAFECA_STATION ? 12_000 : 60_000);
   timer.unref?.();
   setTimeout(tick, 5_000).unref?.();
 }

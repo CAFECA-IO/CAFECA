@@ -1,8 +1,10 @@
 import "server-only";
+import { AsyncLocalStorage } from "node:async_hooks";
 import { lstatSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { HttpError } from "./http-error";
 
+export const directoryMaintenance = new AsyncLocalStorage<boolean>();
 export const dataRoot = () => join(/*turbopackIgnore: true*/ process.cwd(), "data");
 
 // Info: (20261224 - Luphia) 單站只寫 data。舊版的停寫標記、未處理卷或掛載參數都要由維運人員離線確認，不能自動開站。
@@ -13,7 +15,8 @@ export function frozen(root = process.cwd(), env: Partial<NodeJS.ProcessEnv> = p
     const file = (name: string) => join(/*turbopackIgnore: true*/ root, name);
     const stat = (name: string) => lstatSync(file(name), { throwIfNoEntry: false });
     const data = stat("data");
-    if ((data && !data.isDirectory()) || stat("data/.migration-fence") || stat("data/.maintenance")) return true;
+    if ((data && !data.isDirectory()) || stat("data/.migration-fence") || stat("data/.maintenance") ||
+        (stat("data/.cafeca-directory.lock") && !directoryMaintenance.getStore())) return true;
     return ["migration-control", "data-next"].some((name) => {
       const dir = stat(name);
       return !!dir && (!dir.isDirectory() || readdirSync(file(name)).length > 0);

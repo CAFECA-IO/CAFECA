@@ -83,7 +83,7 @@ export function originOf(u: string): string | null {
   }
 }
 
-export async function createRelyingParty(by: string, p: { name: string; ubn?: string; domains: string[]; contact: string; encJwk: JWK; dpaVersion?: string; dpaSignedAt?: string }) {
+export async function createRelyingParty(by: string, p: { name: string; ubn?: string; domains: string[]; contact: string; encJwk: JWK; dpaVersion?: string; dpaSignedAt?: string }, authorize?: (s: Store) => Promise<unknown>) {
   const name = p.name.trim().slice(0, 80);
   if (!name) throw new HttpError(400, "請填寫依賴方名稱");
   const dpa = checkDpa(by, p.dpaVersion, p.dpaSignedAt);
@@ -109,7 +109,8 @@ export async function createRelyingParty(by: string, p: { name: string; ubn?: st
     active: true,
     dpa,
   };
-  await update((s) => {
+  await update(async s => {
+    await authorize?.(s);
     s.relyingParties ??= {};
     s.relyingParties[id] = rp;
   });
@@ -125,9 +126,10 @@ function checkDpa(by: string, version?: string, signedAt?: string) {
   return { version: v, signedAt: d, recordedBy: by, recordedAt: Date.now() };
 }
 
-export async function setRpDpa(by: string, id: string, version?: string, signedAt?: string) {
+export async function setRpDpa(by: string, id: string, version?: string, signedAt?: string, authorize?: (s: Store) => Promise<unknown>) {
   const dpa = checkDpa(by, version, signedAt);
-  await update((s) => {
+  await update(async s => {
+    await authorize?.(s);
     const r = s.relyingParties?.[id];
     if (!r) throw new HttpError(404, "找不到依賴方");
     r.dpa = dpa;
@@ -139,8 +141,9 @@ export function publicRp(r: RelyingParty) {
   return { id: r.id, name: r.name, ubn: r.ubn ?? null, domains: r.domains, contact: r.contact, active: r.active, createdAt: r.createdAt, createdBy: r.createdBy, dpa: r.dpa ? { version: r.dpa.version, signedAt: r.dpa.signedAt } : null };
 }
 
-export async function setRpActive(by: string, id: string, active: boolean) {
-  await update((s) => {
+export async function setRpActive(by: string, id: string, active: boolean, authorize?: (s: Store) => Promise<unknown>) {
+  await update(async s => {
+    await authorize?.(s);
     const r = s.relyingParties?.[id];
     if (!r) throw new HttpError(404, "找不到依賴方");
     r.active = active;
@@ -202,7 +205,7 @@ export async function createDisclosure(
     ensure(!("account" in b || "pairwiseId" in b || "signIn" in b) && b.receipt && rp.active && rp.dpa, "receipt_required", 403);
     ensure(Array.isArray(b.fields) && b.fields.every((field) => privateFields.has(field)), "unsupported_field");
   }
-  const holder = legacy ? null : receiptHolder(await read(), rp.id, b.receipt!);
+  const holder = legacy ? null : await receiptHolder(await read(), rp.id, b.receipt!);
   if (holder) ensure(rp.domains.includes(holder.origin), "access_denied", 403);
   const subject = holder?.account ?? b.account;
   if (!subject || !/^0x[0-9a-fA-F]{40}$/.test(subject)) throw new HttpError(400, "account 格式錯誤");
@@ -258,8 +261,8 @@ export async function createDisclosure(
     approvals: [],
     createdAt: Date.now(),
   };
-  await update((st) => {
-    if (holder) requireReceipt(st, rp, d);
+  await update(async (st) => {
+    if (holder) await requireReceipt(st, rp, d);
     st.disclosures ??= {};
     st.disclosures[id] = d;
   });
@@ -270,11 +273,11 @@ export async function createDisclosure(
 // Info: (20261222 - Luphia) 鏈上歷程、證件影像及成員明細可能含全域識別資料，隱私流程不接受這些欄位。
 const privateFields = new Set(["legal_name", "birthday", "sex", "doc_type", "nationality", "issue_date"]);
 
-function requireReceipt(s: Store, rp: RelyingParty, d: Disclosure) {
+async function requireReceipt(s: Store, rp: RelyingParty, d: Disclosure) {
   const current = s.relyingParties?.[rp.id];
   ensure(current?.dpa && current.active && current.keyHash === rp.keyHash && d.relationship.type === "receipt" &&
     d.relationship.receiptHash, "receipt_required", 403);
-  const ref = resolveReceipt(s, rp.id, d.relationship.receiptHash);
+  const ref = await resolveReceipt(s, rp.id, d.relationship.receiptHash);
   ensure(current.domains.includes(ref.origin) && ref.account === d.account.toLowerCase(), "access_denied", 403);
 }
 
@@ -485,7 +488,7 @@ export async function fetchPackage(rp: RelyingParty, id: string) {
   if (Date.now() > d.release.expiresAt) throw new HttpError(410, "資料包已過期（放行後 7 天內可下載），請重新申請");
   const fields = d.approvals[1].fields;
   if (hidden) {
-    requireReceipt(s, rp, d);
+    await requireReceipt(s, rp, d);
     ensure(fields.every((f) => privateFields.has(f) && d.fields.includes(f) && d.approvals[0].fields.includes(f)) &&
       d.approvals[0].who !== d.approvals[1].who, "access_denied", 403);
   }
@@ -505,8 +508,8 @@ export async function fetchPackage(rp: RelyingParty, id: string) {
   const jwe = await new CompactEncrypt(new TextEncoder().encode(jws))
     .setProtectedHeader({ alg: "ECDH-ES", enc: "A256GCM", kid: rp.id, cty: "JWT" })
     .encrypt(await importJWK(rp.encJwk as JWK, "ECDH-ES"));
-  await update((st) => {
-    if (hidden) requireReceipt(st, rp, d);
+  await update(async (st) => {
+    if (hidden) await requireReceipt(st, rp, d);
     st.disclosures![id].release!.fetched.push(Date.now());
   });
   await writeAudit({ who: `rp:${rp.id}`, action: "disclosure.fetch", disclosure: id, fields });

@@ -1,4 +1,5 @@
 import { inviteStaff, listStaff, manageStaff, requireStaff, ROLE_LABEL, ROLES, whoOf } from "@/server/kyc-review";
+import { readIntent } from "@/server/activation/intent";
 import { handle } from "@/server/session";
 
 /**
@@ -6,7 +7,7 @@ import { handle } from "@/server/session";
  * 人員管理（admin）
  * GET → 人員列表
  * POST { action: "invite", name, roles[] } → 邀請碼（只顯示一次）
- * POST { action: "invite", staffId } → 為既有人員新增 Passkey 的邀請碼
+ * POST { action: "invite", staffId } → 只為自己新增 Passkey 的邀請碼
  * POST { action: "roles" | "active" | "removeKey", staffId, … }
  */
 export const GET = handle(async () => {
@@ -15,9 +16,9 @@ export const GET = handle(async () => {
 });
 
 export const POST = handle(async (req: Request) => {
-  const me = await requireStaff("admin");
-  const b = (await req.json().catch(() => ({}))) as { action?: string; name?: string; roles?: unknown; staffId?: string; active?: boolean; credentialId?: string };
-  if (b.action === "invite") return Response.json(await inviteStaff(me, b));
-  await manageStaff(me, b);
+  const { intent, payload } = await readIntent(req, "staff");
+  if (payload.action === "invite") return Response.json(await inviteStaff(intent, payload),
+    { headers: { "cache-control": "private, no-store" } });
+  await manageStaff(intent, payload);
   return Response.json({ ok: true });
 });

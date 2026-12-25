@@ -287,6 +287,45 @@ test("調閱收據限原機構，雙人核准與加密保留，資料包和列�
 });
 
 
+test("兩家機構 SDK 跑過三個合成帳戶、重登與拒絕，只留下驗收件數", async t => {
+  const { exerciseLogin } = await import("../../../sdk/acceptance");
+  const { GET: config } = await import("@/app/api/signin/config/route");
+  t.mock.method(globalThis, "fetch", async (url: string, options: RequestInit) => {
+    const req = new Request(url, options);
+    const u = new URL(url);
+    assert.equal(u.origin, issuer);
+    if (u.pathname === "/.well-known/cafeca-configuration") return config(req);
+    const op = u.pathname === "/.well-known/openid-configuration" ? "configuration" : u.pathname.split("/").at(-1)!;
+    assert.ok(["par", "token", "jwks", "status", "configuration"].includes(op));
+    return (req.method === "POST" ? POST : GET)(req, { params: Promise.resolve({ op }) });
+  });
+  const devices = { A: original, B: testDevice(), C: testDevice() };
+  await update(s => {
+    for (const [i, key] of [devices.B, devices.C].entries()) {
+      const id = addr(i + 457);
+      s.identities![id] = { ...s.identities![account], id, rootKeyId: key.keyId };
+      s.identityKeys![id] = { [key.keyId]: { qx: key.qx, qy: key.qy, credentialId: key.credentialId,
+        rpIdHash, keyClass: 1, addedAt: 2, source: "register" } };
+    }
+  });
+  const runner = (institution: Institution) => ({
+    institution,
+    async authorize(url: string, id: keyof typeof devices, approve: boolean) {
+      const ref = new URL(url).searchParams.get("request_uri")!.slice(uriPrefix.length);
+      const clientId = institution.clientId;
+      const { challenge, scope } = await preview(ref, clientId);
+      return (await consent({ ref, clientId, scope, approve,
+        assertion: approve ? assertion(challenge, {}, 5, devices[id]) : undefined })).redirect;
+    },
+  });
+  const result = await exerciseLogin([runner(a), runner(b)], "openid");
+  assert.equal(result.checks.accountsDistinct, 6);
+  assert.equal(result.checks.deny, 2);
+  assert.ok(result.outstanding.includes("keyRotation"));
+  for (const secret of [a.secret, b.secret, a.clientId, b.redirect, original.credentialId, account])
+    assert.ok(!JSON.stringify(result).includes(secret));
+});
+
 test("機構 SDK 經實際路由完成一次登入，回呼狀態與保管的伺服器工作階段一致", async (t) => {
   t.mock.method(globalThis, "fetch", async (url: string, options: RequestInit) => {
     const req = new Request(url, options);

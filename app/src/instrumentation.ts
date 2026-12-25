@@ -7,6 +7,22 @@ export async function register() {
   if (process.env.NEXT_RUNTIME === "nodejs") {
     (await import("./instrumentation-node")).checkLaunchGate();
     if ((await import("./server/data-root")).startupLocked()) return;
+    if (process.env.CALOUD_ENV !== "verify") {
+      try {
+        await (await import("./server/activation/control")).startStation((await import("./server/store")).read);
+        await (await import("./server/activation/recovery")).startRecovery();
+        if (process.env.CAFECA_STATION) {
+          const { installDirectory, confirmDirectory } = await import("./server/activation/directory");
+          await installDirectory();
+          await confirmDirectory(await (await import("./server/store")).read());
+          await (await import("./server/activation/enrollment")).flushEnrollmentAudit();
+        }
+      } catch {
+        process.env.CAFECA_STORAGE_LOCKED = "1";
+        console.error("[CAFECA] STATION_RECOVERY_REQUIRED");
+        return;
+      }
+    }
     await (await import("./server/contract-settings")).loadContractSettings();
     // Info: (20261220 - Luphia) Caloud 的一般驗證可能帶入正式環境變數，臨時容器不應同步或送出交易。
     if (process.env.CALOUD_ENV === "verify") return;

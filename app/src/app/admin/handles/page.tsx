@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { AdminLogin, adminCall } from "@/components/admin-login";
+import { AdminLogin, adminCall, authorizedCall } from "@/components/admin-login";
 import { AdminEmpty, AdminLoading, AdminPage, useConfirm, useToast } from "@/components/admin-ui";
 import { Badge, Button, Panel, inputCls, short } from "@/components/ui";
 
@@ -74,7 +74,7 @@ export default function HandlesPage() {
     if (reason === false) return;
     setBusy(true);
     try {
-      const r = await adminCall<Record<string, unknown>>("/api/admin/handles", { ...body, reason });
+      const r = await authorizedCall<Record<string, unknown>>("/api/admin/handles", "handles", { ...body, reason });
       toast.ok(done(r));
       setNewHandle("");
       await load(q);

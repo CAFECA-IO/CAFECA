@@ -1,5 +1,7 @@
 import "server-only";
 import { createHash, timingSafeEqual } from "node:crypto";
+import { controlledSetup } from "./activation/control";
+import { guarded } from "./activation/trust";
 
 const digest = (value: string) => createHash("sha256").update(value).digest();
 const normalizeOrigin = (origin: string) => origin.replace(/\/+$/, "");
@@ -24,9 +26,11 @@ export function setupVerifier(origin: string, expiresAt: number, code: string) {
 }
 
 type Setup = { state: "missing" | "invalid" | "expired" } |
-  { state: "ready"; expiresAt?: number; accepts: (code: string) => boolean };
+  { state: "ready"; expiresAt?: number; serial?: string; accepts: (code: string) => boolean };
 
 export function adminSetup(e: NodeJS.ProcessEnv = process.env): Setup {
+  if (guarded() || e.CALOUD_ENV || e.CAFECA_MODE === "production" || e.CAFECA_STATION)
+    return e === process.env && e.CALOUD_ENV !== "verify" ? controlledSetup() : { state: "missing" };
   const verifier = e.CAFECA_ADMIN_SETUP;
   if (!verifier) {
     const legacy = e.KYC_REVIEW_TOKEN;

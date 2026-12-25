@@ -68,7 +68,11 @@ export default function ContractsPage() {
         {data?.automatic ? "正在重新啟動應用程式。請稍候，畫面會自動確認使用中的版本。" : "請重新啟動此環境的 Next.js 服務，再回到這裡確認版本。"}
       </Notice>}
       {complete && <Notice tone="ok">第 {data?.revision} 版已生效。請重新載入已開啟的錢包頁面。若本次為鏈重置，請前往<Link className="underline" href="/admin/chain">鏈重置復原</Link>檢查待處理項目。</Notice>}
-      {data && !target && <Editor key={data.revision} data={data} onSaved={(revision) => { setComplete(false); setTarget(revision); window.scrollTo(0, 0); }} />}
+      {data?.managed && <Notice tone="brand">
+        <Link href="/admin/activation" className="font-semibold underline">前往開站檢查</Link>
+        <p className="mt-1">匯入既有合約、建立部署計畫或重新驗證歷史版本。每項操作都需站外簽章及兩位管理員覆核。</p>
+      </Notice>}
+      {data && !data.managed && !target && <Editor key={data.revision} data={data} onSaved={(revision) => { setComplete(false); setTarget(revision); window.scrollTo(0, 0); }} />}
     </AdminPage>
   );
 }

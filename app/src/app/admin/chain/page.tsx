@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
-import { AdminLogin, adminCall } from "@/components/admin-login";
+import { AdminLogin, adminCall, authorizedCall } from "@/components/admin-login";
 import { AdminLoading, AdminPage, AdminSection, AdminStat, StatusDot, useConfirm, useToast } from "@/components/admin-ui";
 import { Badge, Button, Panel } from "@/components/ui";
 
@@ -53,7 +53,7 @@ export default function AdminChainPage() {
     if (ok === false) return;
     setBusy(action);
     try {
-      const r = await adminCall<{ results: { tx?: string; txHash?: string; error?: string }[] }>("/api/admin/chain", { action });
+      const r = await authorizedCall<{ results: { tx?: string; txHash?: string; error?: string }[] }>("/api/admin/chain", "chain", { action });
       const ok = r.results.filter((x) => x.tx || x.txHash).length;
       const failed = r.results.filter((x) => x.error).length;
       if (failed) toast.error(`完成 ${ok} 筆，失敗 ${failed} 筆：${r.results.find((x) => x.error)?.error}`);

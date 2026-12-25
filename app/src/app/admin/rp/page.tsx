@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { AdminLogin, adminCall } from "@/components/admin-login";
+import { AdminLogin, adminCall, authorizedCall } from "@/components/admin-login";
 import { AdminEmpty, AdminLoading, AdminPage, useConfirm, useToast } from "@/components/admin-ui";
 import { Badge, Button, Notice, Panel, inputCls } from "@/components/ui";
 import { LoginClients } from "./login-clients";
@@ -38,7 +38,7 @@ export default function RelyingPartyPage() {
   const create = async () => {
     setBusy("create");
     try {
-      const r = await adminCall<{ rp: Rp; apiKey: string }>("/api/admin/rp", { ...form, domains: form.domains.split(/[\s,]+/).filter(Boolean) });
+      const r = await authorizedCall<{ rp: Rp; apiKey: string }>("/api/admin/rp", "relying-party", { ...form, domains: form.domains.split(/[\s,]+/).filter(Boolean) });
       setCreated(r);
       setForm({ name: "", ubn: "", domains: "", contact: "", encJwk: "", dpaVersion: "", dpaSignedAt: "" });
       await load();
@@ -55,7 +55,7 @@ export default function RelyingPartyPage() {
     }
     setBusy(r.id);
     try {
-      await adminCall("/api/admin/rp", { id: r.id, active: !r.active });
+      await authorizedCall("/api/admin/rp", "relying-party", { id: r.id, active: !r.active });
       await load();
     } catch (e) {
       toast.error(e);

@@ -33,7 +33,7 @@ export async function install(browser, key, issuer, callback, viewport) {
       hasUserVerification: true, isUserVerified: true, automaticPresenceSimulation: true },
   });
   if (key) await cdp.send("WebAuthn.addCredential", { authenticatorId, credential: {
-    credentialId: Buffer.from(key.pub.credentialId, "base64url").toString("base64"), rpId: "localhost",
+    credentialId: Buffer.from(key.pub.credentialId, "base64url").toString("base64"), rpId: new URL(issuer).hostname,
     isResidentCredential: true, privateKey: key.key, signCount: 0, userHandle: randomBytes(16).toString("base64"),
   } });
   return page;

@@ -1,3 +1,4 @@
+import { confirmAdminAction } from "@/server/activation/intent";
 import { accountDetail, cancelDeletion, deleteAccount, listAccounts, scheduleDeletion } from "@/server/accounts";
 import { requireStaff, whoOf } from "@/server/kyc-review";
 import { handle, HttpError } from "@/server/session";
@@ -28,8 +29,9 @@ export const GET = handle(async (req: Request) => {
 });
 
 export const POST = handle(async (req: Request) => {
-  const me = whoOf(await requireStaff("admin"));
-  const b = (await req.json().catch(() => ({}))) as { action?: string; ids?: unknown; id?: string; reason?: string; note?: string; confirm?: string; basis?: string };
+  const { actor, payload } = await confirmAdminAction(req, "accounts");
+  const me = whoOf(actor);
+  const b = payload as { action?: string; ids?: unknown; id?: string; reason?: string; note?: string; confirm?: string; basis?: string };
   try {
     if (b.action === "schedule") {
       const ids = Array.isArray(b.ids) ? b.ids.filter((x): x is string => typeof x === "string") : [];

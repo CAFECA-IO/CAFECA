@@ -7,9 +7,9 @@ import { env } from "./env";
 
 export const publicClient = createPublicClient({ chain: cafecaChain, transport: chainTransport(env.rpcUrl, { timeout: 30_000 }) });
 
-export function operatorWallet() {
+export function operatorWallet(anchor = false) {
   return createWalletClient({
-    account: privateKeyToAccount(env.operatorKey()),
+    account: privateKeyToAccount(anchor ? env.anchorKey() : env.operatorKey()),
     chain: cafecaChain,
     transport: chainTransport(env.rpcUrl, { timeout: 60_000 }),
   });
@@ -28,9 +28,9 @@ export function serialize<T>(fn: () => Promise<T>): Promise<T> {
 }
 
 /** Info: (20260927 - Luphia) 送出營運錢包交易並等待確認 */
-export async function operatorTx(params: Parameters<ReturnType<typeof operatorWallet>["writeContract"]>[0]) {
+export async function operatorTx(params: Parameters<ReturnType<typeof operatorWallet>["writeContract"]>[0], anchor = false) {
   return serialize(async () => {
-    const wallet = operatorWallet();
+    const wallet = operatorWallet(anchor);
     const hash = await wallet.writeContract(params);
     const receipt = await publicClient.waitForTransactionReceipt({ hash, timeout: 120_000 });
     if (receipt.status !== "success") throw new Error(`交易失敗 ${hash}`);

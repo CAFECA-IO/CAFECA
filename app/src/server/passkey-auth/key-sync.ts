@@ -16,7 +16,7 @@ import { keyringFor, markKeyring2 } from "../keyring-gen";
  * 鏈不可用時同步失敗、目錄維持原狀，登入照常（以目錄中的金鑰驗證）。
  */
 
-const MIN_INTERVAL_MS = 30_000;
+const MIN_INTERVAL_MS = process.env.CAFECA_STATION ? 10_000 : 30_000;
 const CHAIN_TIMEOUT_MS = 5_000;
 let running: Promise<void> | null = null;
 let lastRun = 0;
@@ -98,6 +98,8 @@ export function syncKeyDirectory(opts: { force?: boolean } = {}): Promise<void> 
       else await relearnAccount(account);
       last = Math.max(last, e.b);
     }
+    // Info: (20261225 - Luphia) 已完整掃過且沒有事件的區塊也算進度。索引未確認時絕不前移。
+    if (head !== null) last = Math.max(last, head);
     if (last > from) {
       await update((s) => {
         ensureCurrent(s);

@@ -1,0 +1,187 @@
+import "server-only";
+import { getAddress, parseAbi, zeroHash, type Address, type Hex } from "viem";
+import { deploymentSnapshot, deploymentTag, type Deployment } from "@/lib/config";
+import { changedFields, publicDeployment } from "@/lib/deployment";
+import { BORG_NODE, requireStableChain } from "../borg-node";
+import { ownerConfig } from "../borg/config";
+import { predictOwner } from "../borg/owner";
+import { HttpError } from "../http-error";
+import type { Store } from "../store";
+import { decisionValid, release, type Decision, type Review } from "./approval";
+import { inspectAt, projectReader } from "./contract-chain";
+import { address, components, deployment, validateRoles, verifyArtifact, type Roles } from "./contract-policy";
+import { protocol } from "./program";
+import { certified, digestPattern, exact, hashOf, preapprovedKey, requireCondition, withinWindow, type Certificate } from "./trust";
+
+type Binding = { anchor: string; release: string; revision: number; block: number; blockHash: Hex; issued: number; expires: number };
+export type Manifest = Binding & {
+  deployment: Deployment; roles: Roles; code: Record<string, Hex>; events: string; walletVector: Address | null;
+};
+export type ManagedVersion = {
+  revision: number; who: string; at: number; reason: string; deployment: Deployment;
+  decision: Decision; manifest: Certificate<Manifest>; confirmed?: { at: number; block: number; release: string };
+};
+type OwnerManifest = Binding & { factory: Address; code: Hex; protocol: Address; previous: Address | null };
+const binding = "anchor release revision block blockHash issued expires";
+export const hexDigest = (s: unknown): s is Hex => typeof s === "string" && /^0x[a-f0-9]{64}$/.test(s);
+
+function validateBinding(b: Binding, revision: number) {
+  const r = release();
+  requireCondition(b.anchor === r.anchor && hashOf(r) === b.release && b.revision === revision &&
+    Number.isSafeInteger(b.block) && b.block > 0 && hexDigest(b.blockHash) && withinWindow(b.issued, b.expires, 86_400_000),
+  "MANIFEST_STALE", 409);
+}
+
+export function manifestOf(input: unknown) {
+  const m = certified<Manifest>("contracts", input, [preapprovedKey("CONTRACT")]);
+  exact(m, binding + " deployment roles code events walletVector");
+  const d = deployment(m.deployment, BORG_NODE.chainId);
+  const keys = components(d);
+  exact(m.code, keys.join(" "));
+  requireCondition(d.genesisHash === BORG_NODE.genesis && d.startBlock <= m.block && keys.every(k => hexDigest(m.code[k])) &&
+    typeof m.events === "string" && digestPattern.test(m.events) && (d.deployed ? address(m.walletVector) : m.walletVector === null),
+  "MANIFEST_INVALID");
+  const roles = validateRoles(m.roles, d.deployed, !!(d.cafecaAnchor || d.auditAnchor), keys.map(k => d[k]!));
+  return { m, d, roles };
+}
+
+export async function finalized() {
+  try {
+    const s = await requireStableChain();
+    requireCondition(s.height && s.blockHash && hexDigest(s.blockHash), "FINALITY_REQUIRED", 503);
+    return { height: s.height, hash: s.blockHash };
+  } catch { throw new HttpError(503, "請先確認自有節點完整歷史及連續五分鐘同步"); }
+}
+
+async function verifyAt(m: Manifest, d: Deployment, block: number, hash: Hex) {
+  const result = await inspectAt(projectReader(), d, m.roles, BigInt(block), hash);
+  requireCondition(components(d).every(k => m.code[k] === result.code[k]) && m.events === result.events &&
+    m.walletVector === result.walletVector, "CONTRACT_DRIFT", 409);
+  return result.links;
+}
+
+function checkContinuity(s: Store, d: Deployment) {
+  const active = s.activation?.contracts?.current?.deployment;
+  const identity = !!Object.keys(s.identities ?? {}).length || !!Object.keys(s.keyDirectory ?? {}).length;
+  if (identity) requireCondition(active?.deployed, "ACCOUNT_RECONCILIATION_REQUIRED", 409);
+  if (!active) return;
+  const changed = changedFields(active, d);
+  requireCondition(!active.deployed || d.deployed, "WALLET_DOWNGRADE", 409);
+  if (identity) requireCondition(!changed.some(k => !["multisig", "paymaster", "cafecaAnchor", "auditAnchor"].includes(k)),
+    "ACCOUNT_RECONCILIATION_REQUIRED", 409);
+  if (s.auditAnchors?.length || s.anchorCheckpoints?.length || s.anchorOutbox?.length || s.anchorRecords?.length)
+    requireCondition(d.auditAnchor === active.auditAnchor && d.cafecaAnchor === active.cafecaAnchor, "ANCHOR_CONTINUITY_REQUIRED", 409);
+}
+
+export async function contractReview(s: Store, candidate: unknown) {
+  const { m, d } = manifestOf(candidate);
+  const current = s.activation?.contracts?.current;
+  validateBinding(m, current?.revision ?? 0);
+  requireCondition(Number(process.env.CAFECA_ACTIVE_REVISION ?? 0) === m.revision, "等待程序重啟", 409);
+  checkContinuity(s, d);
+  const first = await finalized();
+  requireCondition(first.height >= m.block, "HEIGHT_NOT_READY", 503);
+  const links = await verifyAt(m, d, m.block, m.blockHash);
+  const latest = await finalized();
+  await verifyAt(m, d, latest.height, latest.hash);
+  const review: Review = {
+    topic: "import", evidence: m, base: hashOf([current?.revision, deploymentSnapshot(), current?.decision.digest]),
+    summary: (d.deployed ? "錢包" : "獨立模組") + " · " + components(d).length + " 個地址 · " + links + " 項引用 · 治理 " +
+      m.roles.threshold + "/" + m.roles.members.length + " · 高度 " + m.block, expires: m.expires,
+  };
+  return { review, d, changes: changedFields(deploymentSnapshot(), d), height: latest.height };
+}
+
+export function storeContracts(s: Store, candidate: unknown, d: Deployment, decision: Decision) {
+  const saved = s.activation!.contracts;
+  const current: ManagedVersion = {
+    revision: (saved?.current.revision ?? 0) + 1, deployment: d, who: decision.approver,
+    at: Date.now(), reason: decision.reason, decision, manifest: candidate as Certificate<Manifest>,
+  };
+  s.activation!.contracts = { current, previous: saved ? [saved.current, ...saved.previous].slice(0, 10) : [] };
+  return { revision: current.revision, automatic: process.env.CAFECA_SUPERVISED === "1" && !!process.send && process.connected };
+}
+
+export function loaded(s: Store) {
+  const current = s.activation?.contracts?.current;
+  requireCondition(current && current.revision === Number(process.env.CAFECA_ACTIVE_REVISION) &&
+    hashOf(publicDeployment(current.deployment)) === hashOf(publicDeployment(deploymentSnapshot())), "RELOAD_REQUIRED", 409);
+  decisionValid(s, current.decision, release());
+  return current;
+}
+
+export function scanComplete(s: Store, d: Deployment, height: number) {
+  if (!d.deployed) return true;
+  return s.keyDirectoryDeployment === deploymentTag(d) && (s.keyDirectorySync?.lastBlock ?? -1) >= height;
+}
+
+export async function verifyReadback(s: Store, browser: unknown) {
+  const current = loaded(s);
+  const d = current.deployment;
+  requireCondition(hashOf(browser) === hashOf(publicDeployment(d)), "BROWSER_REVISION_MISMATCH", 409);
+  const { m } = manifestOf(current.manifest);
+  const head = await finalized();
+  requireCondition(head.height >= m.block && scanComplete(s, d, head.height), "等待金鑰事件重掃完成", 409);
+  await verifyAt(m, d, m.block, m.blockHash);
+  await verifyAt(m, d, head.height, head.hash);
+  current.confirmed = { block: head.height, at: Date.now(), release: hashOf(release()) };
+}
+
+const confirmations = new Map<string, Promise<number>>();
+export async function requireLiveContracts(s: Store, wallet = true) {
+  const current = loaded(s);
+  const { m, d } = manifestOf(current.manifest);
+  const head = await finalized();
+  requireCondition(current.confirmed && current.confirmed.release === hashOf(release()) && (!wallet || d.deployed) &&
+    head.height >= current.confirmed.block && scanComplete(s, d, Math.max(current.confirmed.block, head.height - 3)),
+  "CONTRACT_RECHECK_REQUIRED", 503);
+  const key = hashOf([current.decision.digest, head.hash]);
+  let check = confirmations.get(key);
+  if (!check) {
+    confirmations.clear();
+    check = verifyAt(m, d, head.height, head.hash);
+    confirmations.set(key, check);
+    check.catch(() => confirmations.delete(key));
+  }
+  await check;
+  return { version: current.revision, roles: m.roles, evidence: current.decision.digest, height: head.height };
+}
+
+export async function ownerReview(s: Store, candidate: unknown) {
+  const m = certified<OwnerManifest>("owner", candidate, [preapprovedKey("CONTRACT")]);
+  exact(m, binding + " factory code protocol previous");
+  const a = ownerConfig(s.borgSettings ?? {});
+  const prior = a.ownerFactory.value ?? null;
+  validateBinding(m, s.activation?.contracts?.current.revision ?? 0);
+  requireCondition(address(m.factory) && m.protocol === protocol && a.protocol.value.toLowerCase() === protocol &&
+    a.ownerFactory.source !== "env" && prior === m.previous && hexDigest(m.code) &&
+    (!Object.keys(s.borgOwners ?? {}).length || prior?.toLowerCase() === m.factory.toLowerCase()), "OWNER_FACTORY_LOCKED", 409);
+  await verifyOwnerAt(m, { height: m.block, hash: m.blockHash });
+  await verifyOwnerAt(m, await finalized());
+  const review: Review = { topic: "borg", base: hashOf([a, m.revision]), evidence: m, expires: m.expires,
+    summary: "BORG 主人合約工廠 · " + getAddress(m.factory) + " · 高度 " + m.block };
+  return { review, factory: getAddress(m.factory), code: m.code };
+}
+
+export async function verifyOwnerAt(m: Pick<OwnerManifest, "factory" | "code">, b: { height: number; hash: Hex }) {
+  const client = projectReader();
+  const abi = parseAbi(["function protocol() view returns (address)", "function predict(bytes32,bytes32,bytes32,bytes32) view returns (address)"]);
+  const blockNumber = BigInt(b.height);
+  const get = { abi, address: m.factory, blockNumber };
+  const args = [zeroHash, zeroHash, zeroHash, zeroHash] as const;
+  const [header, code, linked, owner] = await Promise.all([client.getBlock({ blockNumber }),
+    client.getCode({ address: m.factory, blockNumber }), client.readContract({ ...get, functionName: "protocol" }),
+    client.readContract({ ...get, functionName: "predict", args })]);
+  requireCondition(header.hash === b.hash && code && verifyArtifact("CafecaBorgOwnerFactory", code, { protocol }) === m.code &&
+    linked.toLowerCase() === protocol && owner === predictOwner(m.factory, linked, ...args), "OWNER_FACTORY_INVALID");
+}
+
+// Info: (20261225 - Luphia) 主人合約的核准獨立於錢包。已有主人時只允許原址續核，不能透過環境設定或過期名冊換址。
+export async function requireOwner(s: Store) {
+  const owner = s.activation?.owner;
+  const config = ownerConfig(s.borgSettings ?? {});
+  requireCondition(owner && config.ownerFactory.source === "admin" && config.ownerFactory.value === owner.factory &&
+    config.protocol.value.toLowerCase() === protocol && config.chainId.value === BORG_NODE.chainId, "OWNER_REVIEW_REQUIRED", 503);
+  decisionValid(s, owner.decision, release());
+  await verifyOwnerAt({ factory: config.ownerFactory.value, code: owner.code }, await finalized());
+}

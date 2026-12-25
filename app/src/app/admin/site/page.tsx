@@ -1,12 +1,12 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { AdminLogin, adminCall } from "@/components/admin-login";
+import { AdminLogin, adminCall, authorizedCall } from "@/components/admin-login";
 import { AdminLoading, AdminPage, useToast } from "@/components/admin-ui";
 import { TestnetRibbon } from "@/components/testnet-ribbon";
 import { Panel, Switch } from "@/components/ui";
 
-type Flags = { testnet: boolean; updatedAt: number | null; updatedBy: string | null };
+type Flags = { fixed: boolean; testnet: boolean; updatedAt: number | null; updatedBy: string | null };
 
 /** Info: (20261210 - Luphia) 網站設定（admin）：全站顯示設定。畫面文字不提測試網，是否標示由這裡的緞帶開關決定 */
 export default function SiteSettingsPage() {
@@ -35,7 +35,7 @@ export default function SiteSettingsPage() {
   const setTestnet = async (on: boolean) => {
     setBusy(true);
     try {
-      setData(await adminCall<Flags>("/api/admin/site", { testnet: on }));
+      setData(await authorizedCall<Flags>("/api/admin/site", "site", { testnet: on }));
       toast.ok(on ? "已開啟測試網緞帶，重新整理後所有畫面都會顯示" : "已關閉測試網緞帶，重新整理後不再顯示");
     } catch (e) {
       toast.error(e);
@@ -57,10 +57,10 @@ export default function SiteSettingsPage() {
             <div className="min-w-0 flex-1 space-y-2 text-sm text-ink-2">
               <p>開啟後，所有畫面左上角會顯示「測試網」緞帶，提醒使用者這是測試網路、資產沒有實際價值。畫面上的文字本身不會提到測試網，只以這條緞帶標示。</p>
               <p className="text-xs text-ink-3">
-                {data.updatedAt ? `最後由 ${data.updatedBy} 於 ${new Date(data.updatedAt).toLocaleString("zh-TW")} ${data.testnet ? "開啟" : "關閉"}` : "尚未設定（預設關閉）"}
+                {data.fixed ? "託管節點連線至 BORG 28222，固定顯示測試網標示。" : data.updatedAt ? `最後由 ${data.updatedBy} 於 ${new Date(data.updatedAt).toLocaleString("zh-TW")} ${data.testnet ? "開啟" : "關閉"}` : "尚未設定（預設關閉）"}
               </p>
             </div>
-            <Switch checked={data.testnet} disabled={busy} onChange={setTestnet} label="顯示測試網緞帶" testId="site-testnet" />
+            <Switch checked={data.testnet} disabled={busy || data.fixed} onChange={setTestnet} label="顯示測試網緞帶" testId="site-testnet" />
           </div>
         </Panel>
       )}

@@ -23,7 +23,7 @@ export async function api<T>(path: string, body?: unknown, method?: string): Pro
     window.dispatchEvent(new Event(checkLogin));
   }
   const json = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error((json as { error?: string }).error ?? `HTTP ${res.status}`);
+  if (!res.ok) throw Object.assign(new Error((json as { error?: string }).error ?? `HTTP ${res.status}`), { status: res.status });
   return json as T;
 }
 
@@ -244,8 +244,9 @@ export async function registerIdentity(pk: PasskeyInfo, kind: "v2" | "legacy", o
   if (opts.alreadyVerified) {
     try {
       return (await api<{ address: Address }>("/api/identity/register", { kind, passkey })).address;
-    } catch {
-      /* Info: (20261207 - Luphia) 驗證已過期：改為再簽一次 */
+    } catch (error) {
+      // Info: (20261225 - Luphia) 只有驗證已過期才重試，未獲核准或合約尚未就緒時不再要求簽章。
+      if ((error as { status?: number })?.status !== 401) throw error;
     }
   }
   const { challenge } = await api<{ challenge: string }>("/api/identity/register");

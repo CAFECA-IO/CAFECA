@@ -12,6 +12,7 @@
 - [第三方機構私密登入](integration.md)與[對外 API](api/public.md)
 - [資料換鑰、實名治理與權限驗收](identity-services.md)
 - [Caloud 部署與驗證](caloud.md)
+- [Caloud 開站操作手冊](caloud-operations.md)列出保管人、兩位管理員、維護端、部署者及機構驗收人員的操作順序。另見[開站與私密登入驗收設計](caloud-activation.md)。
 - [錢包簽章編碼參照](wallet-signatures.md)
 - [合成測試與獨立證明實驗](../experiments/README.md)
 - [舊站移交封存紀錄](archive/legacy-migration.md)

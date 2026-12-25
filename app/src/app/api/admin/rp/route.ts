@@ -1,6 +1,8 @@
 import type { JWK } from "jose";
 import { createRelyingParty, listRelyingParties, setRpActive, setRpDpa } from "@/server/disclosure";
-import { requireReviewer } from "@/server/kyc-review";
+import { currentApprover, readIntent } from "@/server/activation/intent";
+import type { Store } from "@/server/store";
+import { requireReviewer, whoOf } from "@/server/kyc-review";
 import { handle, HttpError } from "@/server/session";
 
 /**
@@ -17,15 +19,17 @@ export const GET = handle(async () => {
 });
 
 export const POST = handle(async (req: Request) => {
-  const who = await requireReviewer("admin");
-  const b = (await req.json().catch(() => ({}))) as { id?: string; active?: boolean; name?: string; ubn?: string; domains?: string[]; contact?: string; encJwk?: JWK | string; dpaVersion?: string; dpaSignedAt?: string };
+  const { intent, payload } = await readIntent(req, "relying-party");
+  const authorize = (s: Store) => currentApprover(s, intent, "relying-party", payload);
+  const who = whoOf(intent.staff);
+  const b = payload as { id?: string; active?: boolean; name?: string; ubn?: string; domains?: string[]; contact?: string; encJwk?: JWK | string; dpaVersion?: string; dpaSignedAt?: string };
   if (b.id && b.dpaVersion !== undefined) {
-    await setRpDpa(who, b.id, b.dpaVersion, b.dpaSignedAt);
+    await setRpDpa(who, b.id, b.dpaVersion, b.dpaSignedAt, authorize);
     return Response.json({ ok: true });
   }
   if (b.id) {
     if (typeof b.active !== "boolean") throw new HttpError(400, "active 必須是 true 或 false");
-    await setRpActive(who, b.id, b.active);
+    await setRpActive(who, b.id, b.active, authorize);
     return Response.json({ ok: true });
   }
   let jwk = b.encJwk;
@@ -36,6 +40,6 @@ export const POST = handle(async (req: Request) => {
       throw new HttpError(400, "加密公鑰必須是 JSON 格式的 JWK");
     }
   }
-  const r = await createRelyingParty(who, { name: b.name ?? "", ubn: b.ubn, domains: Array.isArray(b.domains) ? b.domains : [], contact: b.contact ?? "", encJwk: (jwk ?? {}) as JWK, dpaVersion: b.dpaVersion, dpaSignedAt: b.dpaSignedAt });
-  return Response.json(r);
+  const r = await createRelyingParty(who, { name: b.name ?? "", ubn: b.ubn, domains: Array.isArray(b.domains) ? b.domains : [], contact: b.contact ?? "", encJwk: (jwk ?? {}) as JWK, dpaVersion: b.dpaVersion, dpaSignedAt: b.dpaSignedAt }, authorize);
+  return Response.json(r, { headers: { "cache-control": "private, no-store" } });
 });

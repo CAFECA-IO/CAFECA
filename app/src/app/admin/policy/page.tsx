@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { AdminLogin, adminCall } from "@/components/admin-login";
+import { AdminLogin, adminCall, authorizedCall } from "@/components/admin-login";
 import { AdminEmpty, AdminLoading, AdminPage, useToast } from "@/components/admin-ui";
 import { Button, Notice, Panel, short } from "@/components/ui";
 
@@ -91,7 +91,7 @@ export default function PolicyPage() {
             </table>
             <p className="mt-2 text-xs text-ink-3">由管理者在「帳號管理」預定刪除並於寬限期滿後確認刪除，不會自動刪除；每一步都寫入稽核紀錄。</p>
           </Panel>
-          <Panel title={`即將清除（${data!.pending.length}）`} action={<Button size="sm" variant="secondary" busy={busy} testId="policy-run" onClick={async () => { setBusy(true); try { const r = await adminCall<{ consentExpired: number; casesPurged: number }>("/api/admin/maintenance", {}); toast.ok(`已執行：同意請求逾期 ${r.consentExpired} 件、清除案件 ${r.casesPurged} 件`); await load(); } catch (e) { toast.error(e); } finally { setBusy(false); } }}>立即執行</Button>}>
+          <Panel title={`即將清除（${data!.pending.length}）`} action={<Button size="sm" variant="secondary" busy={busy} testId="policy-run" onClick={async () => { setBusy(true); try { const r = await authorizedCall<{ consentExpired: number; casesPurged: number }>("/api/admin/maintenance", "maintenance", {}); toast.ok(`已執行：同意請求逾期 ${r.consentExpired} 件、清除案件 ${r.casesPurged} 件`); await load(); } catch (e) { toast.error(e); } finally { setBusy(false); } }}>立即執行</Button>}>
             {data!.pending.length === 0 ? (
               <AdminEmpty art="done">沒有到期的案件</AdminEmpty>
             ) : (

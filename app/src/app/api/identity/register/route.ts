@@ -41,14 +41,6 @@ export const POST = handle(async (req: Request) => {
   if (typeof pk?.credentialId !== "string" || !/^[a-zA-Z0-9_-]{1,1400}$/.test(pk.credentialId) ||
       (pk.label !== undefined && (typeof pk.label !== "string" || pk.label.length > 100))) throw new HttpError(400, "裝置格式錯誤");
   if (!pk || !isHex(pk.qx) || !isHex(pk.qy) || !isHex(pk.rpIdHash) || pk.qx.length !== 66 || pk.qy.length !== 66) throw new HttpError(400, "金鑰格式錯誤");
-  // Info: (20261211 - Luphia) 新身分：有 ERC-7739 世代的工廠（factory3）時用 v3；這把金鑰在第一代工廠已經有身分（資料庫或鏈上）時沿用 v2
-  let kind: "v2" | "legacy" | "v3" = b.kind === "legacy" ? "legacy" : DEPLOYMENT.factory3 ? "v3" : "v2";
-  if (kind === "v3") {
-    const v2 = identityIdFor("v2", pk.qx, pk.qy);
-    const known = v2 && (await read()).identities?.[v2.toLowerCase()];
-    const code = v2 && !known ? await publicClient.getCode({ address: v2 }).catch(() => undefined) : undefined;
-    if (known || (code && code !== "0x")) kind = "v2";
-  }
   const same = (x: string, y: string) => x.toLowerCase() === y.toLowerCase();
 
   let proof = "";
@@ -74,10 +66,22 @@ export const POST = handle(async (req: Request) => {
   }
   if (!proof) throw new HttpError(401, "請先用這把 Passkey 簽署以證明持有");
 
+  // Info: (20261225 - Luphia) 先驗證持有，再調用節點。提交時在寫入鎖內核對同一版部署。
+  const deployment = (await import("@/server/activation/trust")).guarded()
+    ? await (await import("@/server/activation/contracts")).requireLiveContracts(await read()) : null;
+  // Info: (20261211 - Luphia) 新身分：有 ERC-7739 世代的工廠（factory3）時用 v3；這把金鑰在第一代工廠已經有身分（資料庫或鏈上）時沿用 v2
+  let kind: "v2" | "legacy" | "v3" = b.kind === "legacy" ? "legacy" : DEPLOYMENT.factory3 ? "v3" : "v2";
+  if (kind === "v3") {
+    const v2 = identityIdFor("v2", pk.qx, pk.qy);
+    const known = v2 && (await read()).identities?.[v2.toLowerCase()];
+    const code = v2 && !known ? await publicClient.getCode({ address: v2 }).catch(() => undefined) : undefined;
+    if (known || (code && code !== "0x")) kind = "v2";
+  }
   let id: `0x${string}`;
   try {
-    id = await registerIdentity({ kind, qx: pk.qx, qy: pk.qy, rpIdHash: pk.rpIdHash, credentialId: pk.credentialId, label: pk.label });
+    id = await registerIdentity({ revision: deployment?.version, kind, qx: pk.qx, qy: pk.qy, rpIdHash: pk.rpIdHash, credentialId: pk.credentialId, label: pk.label });
   } catch (e) {
+    if (e instanceof HttpError) throw e;
     throw new HttpError(409, e instanceof Error ? e.message : "無法登記身分");
   }
   await writeAudit({ who: `user:${id}`, action: "identity.register", kind });

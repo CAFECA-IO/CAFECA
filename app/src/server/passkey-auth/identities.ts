@@ -51,6 +51,7 @@ export async function identitiesOfKey(keyId: Hex, qx?: Hex, qy?: Hex): Promise<A
 
 /** Info: (20261207 - Luphia) 登記身分與根金鑰（冪等）；呼叫端必須已驗證使用者持有這把金鑰 */
 export async function registerIdentity(p: {
+  revision?: number;
   kind: "v2" | "legacy" | "v3";
   qx: Hex;
   qy: Hex;
@@ -61,7 +62,19 @@ export async function registerIdentity(p: {
   const id = identityIdFor(p.kind, p.qx, p.qy);
   if (!id) throw new Error(p.kind === "legacy" ? "這個網路尚未重建 Boltchain 時期的工廠" : "尚未部署錢包工廠");
   const keyId = rootKeyIdOf(p.qx, p.qy).toLowerCase();
-  await update((s) => {
+  await update(async (s) => {
+    const { guarded, station } = await import("../activation/trust");
+    if (guarded()) {
+      const { loaded } = await import("../activation/contracts");
+      if (loaded(s).revision !== p.revision) throw new Error("部署設定已變更，請重新載入");
+      const { restrictRegistration } = await import("../activation/private");
+      restrictRegistration(s, id);
+      if (station().purpose === "pilot" && s.activation?.directory?.keys !== await (await import("../activation/directory")).keyVersion())
+        throw new Error("請先重新核對站台金鑰");
+      const used = Object.values(s.staff ?? {}).some(st => st.passkeys.some(key =>
+        key.credentialId === p.credentialId || (key.qx.toLowerCase() === p.qx.toLowerCase() && key.qy.toLowerCase() === p.qy.toLowerCase())));
+      if (used) throw new Error("請使用獨立的會員 Passkey");
+    }
     s.identities ??= {};
     s.identityKeys ??= {};
     const k = id.toLowerCase();

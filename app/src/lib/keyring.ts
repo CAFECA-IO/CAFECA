@@ -12,6 +12,8 @@ import { signWithPasskey, type PasskeyInfo } from "./webauthn";
 const cache = new Map<string, Promise<Address>>();
 
 export function keyringOf(account: Address): Promise<Address> {
+  if (!DEPLOYMENT.deployed || !DEPLOYMENT.keyring)
+    return Promise.reject(new Error("本站的錢包簽章模組尚未就緒。請稍後重新載入，無需重新註冊 Passkey。"));
   if (!DEPLOYMENT.keyring2) return Promise.resolve(DEPLOYMENT.keyring);
   const k = account.toLowerCase();
   let p = cache.get(k);
