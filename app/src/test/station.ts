@@ -16,7 +16,8 @@ export function authority() {
   return { x, sign: (purpose: string, body: unknown) => sign(null, signedBytes(purpose, body), pair.privateKey).toString("base64url") };
 }
 
-export function device() {
+export function device(issuer = origin) {
+  const origin = issuer;
   const pair = generateKeyPairSync("ec", { namedCurve: "P-256" });
   const { x, y } = pair.publicKey.export({ format: "jwk" });
   const id = randomBytes(32);
@@ -50,17 +51,19 @@ export function device() {
     const { nonce, challenge } = newProof(origin, hashOf(["admin", session, origin, scope, payload]), staff);
     return { staff, origin, session, nonce, proof: prove(challenge) };
   }
-  return { register, prove, credentialId, intent };
+  const pointHex = (v: string) => "0x" + Buffer.from(v, "base64url").toString("hex");
+  return { register, prove, credentialId, intent, coordinates: { qx: pointHex(x!), qy: pointHex(y!) } };
 }
 
-export async function fixture() {
+export async function fixture(issuer = origin, purpose: "pilot" | "service" = "pilot") {
+  const origin = issuer;
   const keys = [authority(), authority()];
-  const profile = { v: 2, project: "cafeca", environment: "production", purpose: "pilot",
+  const profile = { v: 2, project: "cafeca", environment: "production", purpose,
     origin, rpId: new URL(origin).hostname, volume: "fixture", generation: 1, custodians: keys.map(k => k.x) };
   sandbox({
     CALOUD_ENV: "production", CALOUD_ORIGIN: origin, PUBLIC_ORIGIN: origin, CALOUD_COMMIT: "1".repeat(40),
     CAFECA_STATION: encode(profile), CAFECA_PREPARE_STATION: "1", CAFECA_ADMIN_SETUP: "", CAFECA_ADMIN_RECOVERY: "",
-    CAFECA_ALLOW_NO_BOOTSTRAP: "", CAFECA_MODE: "", KYC_REVIEW_TOKEN: "never-accept", SESSION_SECRET: randomBytes(32).toString("hex"),
+    CAFECA_ALLOW_NO_BOOTSTRAP: "", CAFECA_MODE: purpose === "service" ? "production" : "", KYC_REVIEW_TOKEN: "never-accept", SESSION_SECRET: randomBytes(32).toString("hex"),
   });
   mkdirSync("data");
   mkdirSync("deployments");
@@ -78,13 +81,14 @@ export async function fixture() {
   return { code, setting, keys, profile, certificate, body, anchor };
 }
 
-export async function administrators() {
+export async function administrators(purpose: "pilot" | "service" = "pilot") {
   const { beginEnrollment, checkRegistration, finishEnrollment } = await import("../server/activation/enrollment");
   const { operatorFingerprint, trustDigest } = await import("../server/activation/approval");
   const { inviteStaff } = await import("../server/kyc-review");
-  const site = await fixture();
+  const origin = purpose === "service" ? "https://service.example" : "https://pilot.example";
+  const site = await fixture(origin, purpose);
   async function enroll(code: string, first = false) {
-    const key = device();
+    const key = device(origin);
     const a = await beginEnrollment(first ? "first" : "invite", code, origin, "測試");
     const b = await checkRegistration(a.nonce, origin, key.register(a.publicOptions.challenge));
     const staff = await finishEnrollment(b.nonce, origin, key.prove(b.publicOptions.challenge));
@@ -93,7 +97,7 @@ export async function administrators() {
   async function backup(user: Awaited<ReturnType<typeof enroll>>) {
     const p = { action: "invite", staffId: user.staff.id };
     const token = await inviteStaff(user.key.intent(user.staff, "staff", p), p);
-    return enroll(token.code);
+    return { ...await enroll(token.code), primary: user.key };
   }
   const first = await backup(await enroll(site.code, true));
   const p = { action: "invite", name: "第二人", roles: ["admin"] };
@@ -102,7 +106,7 @@ export async function administrators() {
   const publish = () => {
     const r = {
       anchor: site.anchor, commit: process.env.CALOUD_COMMIT!, image: hashOf("image"), compose: hashOf("compose"),
-      runner: hashOf("runner"), restore: hashOf("restore"), isolation: "synthetic-only" as const,
+      runner: hashOf("runner"), restore: hashOf("restore"), isolation: purpose === "service" ? "production-only" as const : "synthetic-only" as const,
       trust: trustDigest(), operators: [first, second].map(x => operatorFingerprint(x.staff)),
       issued: Date.now() - 1000, expires: Date.now() + 86_400_000,
     };

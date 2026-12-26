@@ -10,10 +10,12 @@ import type { Store } from "../store";
 import { decisionValid, release, type Decision, type Review } from "./approval";
 import { inspectAt, projectReader } from "./contract-chain";
 import { address, components, deployment, validateRoles, verifyArtifact, type Roles } from "./contract-policy";
+import { pilotOwner, pilotWallet, planPin } from "./pilot";
 import { protocol } from "./program";
+import { recheckReceipts, type Receipts } from "./reconciliation";
 import { certified, digestPattern, exact, hashOf, preapprovedKey, requireCondition, withinWindow, type Certificate } from "./trust";
 
-type Binding = { anchor: string; release: string; revision: number; block: number; blockHash: Hex; issued: number; expires: number };
+type Binding = { receipts?: Receipts; anchor: string; release: string; revision: number; block: number; blockHash: Hex; issued: number; expires: number };
 export type Manifest = Binding & {
   deployment: Deployment; roles: Roles; code: Record<string, Hex>; events: string; walletVector: Address | null;
 };
@@ -30,11 +32,12 @@ function validateBinding(b: Binding, revision: number) {
   requireCondition(b.anchor === r.anchor && hashOf(r) === b.release && b.revision === revision &&
     Number.isSafeInteger(b.block) && b.block > 0 && hexDigest(b.blockHash) && withinWindow(b.issued, b.expires, 86_400_000),
   "MANIFEST_STALE", 409);
+  return r;
 }
 
 export function manifestOf(input: unknown) {
   const m = certified<Manifest>("contracts", input, [preapprovedKey("CONTRACT")]);
-  exact(m, binding + " deployment roles code events walletVector");
+  exact(m, binding + " deployment roles code events walletVector" + (Object.hasOwn(m, "receipts") ? " receipts" : ""));
   const d = deployment(m.deployment, BORG_NODE.chainId);
   const keys = components(d);
   exact(m.code, keys.join(" "));
@@ -76,11 +79,21 @@ function checkContinuity(s: Store, d: Deployment) {
 export async function contractReview(s: Store, candidate: unknown) {
   const { m, d } = manifestOf(candidate);
   const current = s.activation?.contracts?.current;
-  validateBinding(m, current?.revision ?? 0);
+  const r = validateBinding(m, current?.revision ?? 0);
+  requireCondition(!!r.pilot === Object.hasOwn(m, "receipts"), "PILOT_RECEIPTS_REQUIRED");
+  if (r.pilot) {
+    requireCondition(s.activation?.directory?.installed && (!s.activation.pilotPlans ||
+      s.activation.pilotPlans === planPin(r.pilot)), "PILOT_PLAN_LOCKED", 409);
+    pilotWallet(r.pilot, d, m.roles);
+  }
   requireCondition(Number(process.env.CAFECA_ACTIVE_REVISION ?? 0) === m.revision, "等待程序重啟", 409);
   checkContinuity(s, d);
   const first = await finalized();
   requireCondition(first.height >= m.block, "HEIGHT_NOT_READY", 503);
+  if (r.pilot) {
+    const receipts = await recheckReceipts(projectReader(), r.pilot, "wallet", m.receipts, { height: m.block, hash: m.blockHash });
+    requireCondition(d.startBlock === receipts.first, "PILOT_HISTORY_REQUIRED");
+  }
   const links = await verifyAt(m, d, m.block, m.blockHash);
   const latest = await finalized();
   await verifyAt(m, d, latest.height, latest.hash);
@@ -89,7 +102,7 @@ export async function contractReview(s: Store, candidate: unknown) {
     summary: (d.deployed ? "錢包" : "獨立模組") + " · " + components(d).length + " 個地址 · " + links + " 項引用 · 治理 " +
       m.roles.threshold + "/" + m.roles.members.length + " · 高度 " + m.block, expires: m.expires,
   };
-  return { review, d, changes: changedFields(deploymentSnapshot(), d), height: latest.height };
+  return { review, d, receipts: m.receipts, changes: changedFields(deploymentSnapshot(), d), height: latest.height };
 }
 
 export function storeContracts(s: Store, candidate: unknown, d: Deployment, decision: Decision) {
@@ -149,10 +162,17 @@ export async function requireLiveContracts(s: Store, wallet = true) {
 
 export async function ownerReview(s: Store, candidate: unknown) {
   const m = certified<OwnerManifest>("owner", candidate, [preapprovedKey("CONTRACT")]);
-  exact(m, binding + " factory code protocol previous");
+  exact(m, binding + " factory code protocol previous" + (Object.hasOwn(m, "receipts") ? " receipts" : ""));
   const a = ownerConfig(s.borgSettings ?? {});
   const prior = a.ownerFactory.value ?? null;
-  validateBinding(m, s.activation?.contracts?.current.revision ?? 0);
+  const r = validateBinding(m, s.activation?.contracts?.current.revision ?? 0);
+  requireCondition(!!r.pilot === Object.hasOwn(m, "receipts"), "PILOT_RECEIPTS_REQUIRED");
+  if (r.pilot) {
+    requireCondition(s.activation?.pilotPlans === planPin(r.pilot), "PILOT_PLAN_LOCKED", 409);
+    await requireLiveContracts(s);
+    pilotOwner(r.pilot, m.factory);
+    await recheckReceipts(projectReader(), r.pilot, "owner", m.receipts, { height: m.block, hash: m.blockHash });
+  }
   requireCondition(address(m.factory) && m.protocol === protocol && a.protocol.value.toLowerCase() === protocol &&
     a.ownerFactory.source !== "env" && prior === m.previous && hexDigest(m.code) &&
     (!Object.keys(s.borgOwners ?? {}).length || prior?.toLowerCase() === m.factory.toLowerCase()), "OWNER_FACTORY_LOCKED", 409);
@@ -160,7 +180,7 @@ export async function ownerReview(s: Store, candidate: unknown) {
   await verifyOwnerAt(m, await finalized());
   const review: Review = { topic: "borg", base: hashOf([a, m.revision]), evidence: m, expires: m.expires,
     summary: "BORG 主人合約工廠 · " + getAddress(m.factory) + " · 高度 " + m.block };
-  return { review, factory: getAddress(m.factory), code: m.code };
+  return { review, factory: getAddress(m.factory), code: m.code, receipts: m.receipts };
 }
 
 export async function verifyOwnerAt(m: Pick<OwnerManifest, "factory" | "code">, b: { height: number; hash: Hex }) {

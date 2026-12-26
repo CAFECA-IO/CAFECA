@@ -7,16 +7,17 @@ import { directory } from "../federation/vault";
 import { frozen } from "../data-root";
 import { HttpError } from "../http-error";
 import { read, update, type Staff, type Store } from "../store";
-import { decide, decisionValid, operatorFingerprint, release, trustDigest, type Decision, type Review, type Topic } from "./approval";
+import { decide, decisionValid, operatorFingerprint, release, trustDigest, type Release, type Decision, type Review, type Topic } from "./approval";
 import { controlRecord } from "./control";
 import { contractReview, loaded, ownerReview, scanComplete, storeContracts, verifyReadback } from "./contracts";
 import { deploymentReview, type WorkOrder } from "./deployment";
-import { directoryReview } from "./directory";
+import { directoryRetry, directoryReview } from "./directory";
 import { flushEnrollmentAudit } from "./enrollment";
 import { currentApprover, type StaffIntent } from "./intent";
 import { randomToken } from "./passkey";
-import { applyPrivacy, party, privacyReview } from "./private";
-import { exact, guarded, hashOf, requireCondition, station } from "./trust";
+import { credentialPins, pilotLimits, pilotSite, planPin, verifySoloRoster } from "./pilot";
+import { applyPrivacy, party, privacyReview, trialProgress } from "./private";
+import { exact, guarded, hashOf, preapprovedKey, requireCondition, station } from "./trust";
 
 function optional<T>(get: () => T) {
   try { return get(); } catch { return null; }
@@ -38,13 +39,26 @@ export async function activationStatus(me: Staff) {
     id: x.id, label: x.name, devices: x.passkeys.filter(k => k.verifiedAt).length, fingerprint: operatorFingerprint(x),
     approved: !!r?.operators.includes(operatorFingerprint(x)),
   }));
+  const eligible = !!site && pilotSite(site);
+  const solo = r?.pilot;
+  const signers = (["CONTRACT", "WORKER", "ACCEPTANCE"] as const).every(key => !!optional(() => preapprovedKey(key)));
+  const verified = eligible ? credentialPins(me) : [];
+  const canRequest = eligible && !!record?.claimed && !!a && a.claimed.staff === me.id && !a.recovery?.active &&
+    roster.length === 1 && me.roles.length === 1 && me.roles[0] === "admin" && me.active &&
+    audit.ok && !frozen() && !process.env.CAFECA_ADMIN_SETUP && !process.env.CAFECA_ADMIN_RECOVERY &&
+    !process.env.DEPLOYER_PRIVATE_KEY && verified.length >= 2 && verified.length === me.passkeys.length &&
+    new Set(me.passkeys.map(k => k.qx.toLowerCase() + k.qy.toLowerCase())).size === verified.length && signers;
+  const soloReady = !!solo && !!r && r.operators.includes(operatorFingerprint(me)) &&
+    !!optional(() => { verifySoloRoster(s, r, me); return true; });
   const clients = (s.federation ? directory(s).clients : []).filter(c => c.active).map(c => {
-    const options = loginScopes.map(scope => {
+    const options = (solo?.scopes ?? loginScopes).map(scope => {
       const p = a?.privacy?.permits[hashOf([c.id, scope])];
       const binding = optional(() => party(c, s, scope).binding);
-      const valid = p && p.expires > Date.now() && isCurrent(p.decision) && p.party === binding &&
+      const valid = p && (!solo || (active?.confirmed && solo.callbacks.includes(c.redirect))) && p.expires > Date.now() && isCurrent(p.decision) && p.party === binding &&
         p.keys === a?.directory?.keys && (!p.contracts || (active?.confirmed && p.contracts === active.decision.digest));
-      return { scope, binding, status: !p ? "closed" : !valid ? "stale" : !stable.ready ? "paused" : p.trial ? "trial" : "approved",
+      const probe = a?.privacy?.probes[hashOf([c.id, scope])];
+      return { scope, binding, progress: probe && trialProgress(probe), report: p?.report,
+        status: !p ? "closed" : !valid ? "stale" : !stable.ready ? "paused" : p.trial ? "trial" : "approved",
         expires: p?.expires, passed: p?.passed ?? 0, pilot: a?.privacy?.probes[hashOf([c.id, scope])]?.decision.id };
     });
     return { expired: c.verifiedAt + 90 * 86_400_000 <= Date.now(), id: c.id, name: c.name, origin: c.origin, revision: c.revision, expires: c.verifiedAt + 90 * 86_400_000, options };
@@ -55,19 +69,30 @@ export async function activationStatus(me: Staff) {
     !active.confirmed || active.confirmed.release !== hashOf(r) ? "readback" : "enabled";
   const order = a?.order;
   return {
+    pilot: {
+      eligible, active: !!solo, ready: soloReady, callbacks: solo?.callbacks ?? [], scopes: solo?.scopes ?? [],
+      deadline: r && solo ? Math.min(r.expires, Date.now() + 86_400_000) : null,
+      credentials: verified, signers, canRequest, cohort: !!a?.pilotCohort, limits: solo && pilotLimits(solo),
+      request: canRequest && site && record ? { origin: site.origin, project: site.project, anchor: record.anchor,
+        commit: process.env.CALOUD_COMMIT, trust: trustDigest(), operators: [operatorFingerprint(me)], credentials: verified } : null,
+    },
     managed: guarded(), me: me.id, origin: site?.origin, rpId: site?.rpId, project: site?.project,
     environment: site?.environment, purpose: site?.purpose, generation: site?.generation, volume: site?.volume,
     commit: process.env.CALOUD_COMMIT, anchor: record?.anchor, trust: trustDigest(), snapshot: record?.head,
     release: r ? { digest: hashOf(r), image: r.image, compose: r.compose, runner: r.runner, restore: r.restore, expires: r.expires } : null,
     audit: { ok: audit.ok, head: audit.head, count: audit.count }, locked: frozen(), claimed: !!record?.claimed,
     epoch: a?.privacy?.epoch, setupRemoved: !process.env.CAFECA_ADMIN_SETUP, roster, node, stable, pending, clients,
-    directory: { installed: !!a?.directory?.installed && !!s.federation, operation: a?.directory?.decision.id, keys: a?.directory?.keys },
+    directory: { installed: !!a?.directory?.installed && !!s.federation, retry: directoryRetry(s, r), operation: a?.directory?.decision.id, keys: a?.directory?.keys },
     contracts: { status, revision: stored?.revision ?? 0, active: Number(process.env.CAFECA_ACTIVE_REVISION ?? 0),
       height: s.keyDirectorySync?.lastBlock, automatic: process.env.CAFECA_SUPERVISED === "1",
       evidence: active?.decision.digest, wallet: deploymentSnapshot().deployed,
       history: a?.contracts?.previous.map(v => ({ revision: v.revision, at: v.at, digest: v.decision.digest })) ?? [] },
-    owner: a?.owner?.factory, order: order && isCurrent(order.decision) && order.decision.expires > Date.now() ? order : null,
+    owner: a?.owner?.factory, ownerReady: !!a?.owner && isCurrent(a.owner.decision) && stable.ready, order: order && isCurrent(order.decision) && order.decision.expires > Date.now() ? order : null,
   };
+}
+
+function pinOrders(a: NonNullable<Store["activation"]>, r: Release) {
+  if (r.pilot) a.pilotPlans ??= planPin(r.pilot);
 }
 
 type Evaluated = {
@@ -81,30 +106,34 @@ async function evaluate(s: Store, topic: unknown, input: unknown): Promise<Evalu
   requireCondition(!process.env.CAFECA_ADMIN_SETUP &&
     !process.env.CAFECA_ADMIN_RECOVERY && !process.env.DEPLOYER_PRIVATE_KEY, "請先移除已用的認領、復原設定與部署者私鑰", 409);
   requireCondition((await verifyAudit()).ok, "AUDIT_CHANGED", 503);
-  release();
+  const r = release();
+  if (r.pilot) requireCondition(!a.pilotPlans || a.pilotPlans === planPin(r.pilot), "PILOT_PLAN_LOCKED", 409);
   if (topic === "directory") {
     const review = directoryReview(s, input);
     return { review, apply(decision) { a.directory = { keys: (input as { keys: string }).keys, decision }; } };
   }
   if (topic === "import") {
-    const { review, changes, d, height } = await contractReview(s, input);
-    return { review, details: { changes, deployment: d, height }, apply: decision => storeContracts(s, input, d, decision) };
+    const { review, changes, d, height, receipts } = await contractReview(s, input);
+    return { review, details: { changes, deployment: d, height, receipts }, apply(decision) {
+      pinOrders(a, r);
+      return storeContracts(s, input, d, decision);
+    } };
   }
   if (topic === "borg") {
-    const { review, factory, code } = await ownerReview(s, input);
-    return { review, details: { factory, code }, apply(decision) {
+    const { review, factory, code, receipts } = await ownerReview(s, input);
+    return { review, details: { factory, code, receipts }, apply(decision) {
       s.borgSettings = { ...s.borgSettings, ownerFactory: factory, updatedAt: Date.now(), updatedBy: decision.approver };
       a.owner = { factory, code, decision };
     } };
   }
   if (topic === "deploy") {
     const { review, ...details } = await deploymentReview(s, input);
-    return { review, details, apply(decision) { a.order = { request: input as WorkOrder["request"], decision }; } };
+    return { review, details, apply(decision) { pinOrders(a, r); a.order = { request: input as WorkOrder["request"], decision }; } };
   }
   requireCondition(topic === "private" || topic === "pilot", "未知操作");
   const result = await privacyReview(s, topic, input);
   return { review: result.review, details: { scope: result.m.scope, passed: result.passed, trial: result.trial },
-    apply(decision) { applyPrivacy(s, result, decision); } };
+    apply(decision) { if (r.pilot) a.pilotCohort ??= hashOf([...result.m.testers].sort()); applyPrivacy(s, result, decision); } };
 }
 
 export async function previewOperation(topic: unknown, candidate: unknown) {
@@ -122,6 +151,8 @@ export async function approveOperation(intent: StaffIntent, raw: Record<string, 
       if (raw.action === "readback") {
         exact(raw, "action deployment revision");
         requireCondition(a.contracts?.current.revision === raw.revision, "RELOAD_REQUIRED", 409);
+        const r = release();
+        if (r.pilot) verifySoloRoster(s, r, me);
         await verifyReadback(s, raw.deployment);
       } else {
         exact(raw, "action epoch");

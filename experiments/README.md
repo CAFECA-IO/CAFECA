@@ -14,7 +14,7 @@
 (cd contracts && forge test --offline)
 (cd app && npm run lint && npm exec --offline -- next typegen && npm run typecheck)
 (cd app && npm test)
-(cd app && npm run test:registry-chain && npm run test:identity-chain && npm run test:activation-chain)
+(cd app && npm run test:registry-chain && npm run test:identity-chain && npm run test:activation-chain && npm run test:pilot-chain)
 ```
 
 ## 共同資格與隱藏帳戶證明
@@ -47,8 +47,10 @@ PILOT_BENCH=1 npm run test:combined
 
 ```sh
 (cd app && CAFECA_NETWORK=borgchain CAFECA_STANDALONE=1 CALOUD_ENV=verify NEXT_TELEMETRY_DISABLED=1 npm run build)
-(cd experiments/identity-browser && npm run test:activation && npm run test:acceptance)
+(cd experiments/identity-browser && npm run test:activation && npm run test:pilot && npm run test:acceptance)
 ```
+
+`test:pilot-chain` 在本機臨時鏈驗證 [Caloud 單人試辦](../docs/caloud-pilot.md)、兩張工單共 30 筆交易、收據及兩家模擬機構的驗收。`test:pilot` 在隔離瀏覽器核對單人雙憑證、名冊匯出和提案。
 
 [開站](identity-browser/activation.mjs)涵蓋無效認領設定、兩人四把虛擬 Passkey、重新啟動、指紋及雙人目錄核准。[雙機構驗收](identity-browser/acceptance.mjs)以三個合成帳戶、兩個獨立測試來源，核對同站重登、跨站代號、授權取消、未核准範圍與失去鏈上佐證時停止。實站核准另需站外證據。
 

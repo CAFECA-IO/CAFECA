@@ -1,3 +1,5 @@
+import { release } from "@/server/activation/approval";
+import { guarded, hashOf } from "@/server/activation/trust";
 import { confirmClient, domainChallenge, manageClient, registeredClients } from "@/server/federation/clients";
 import { currentApprover, readIntent } from "@/server/activation/intent";
 import { update, type Store } from "@/server/store";
@@ -18,11 +20,15 @@ export async function POST(req: Request) {
     const authorize = (s: Store) => currentApprover(s, intent, "client", payload);
     const p = payload as Parameters<typeof domainChallenge>[1] & { action: string; proof: string; id: string };
     const id = intent.staff.id;
+    const key = hashOf(intent.proof.credentialId);
     if (p.action === "challenge" || p.action === "renew") {
       await update(authorize);
-      return p.action === "challenge" ? domainChallenge(id, p) : manageClient(id, p.id, p.action);
+      const r = guarded() && release();
+      const auth = r && r.pilot ? { key, release: hashOf(r) } : undefined;
+      return p.action === "challenge" ? domainChallenge(id, p, undefined, undefined, auth) :
+        manageClient(id, p.id, p.action, undefined, auth);
     }
-    if (p.action === "confirm") return confirmClient(id, p.proof, undefined, authorize);
+    if (p.action === "confirm") return confirmClient(id, p.proof, undefined, authorize, key);
     ensure(p.action === "disable");
     return manageClient(id, p.id, p.action, authorize);
   });

@@ -2,7 +2,7 @@ import "server-only";
 import { actionBody } from "../authorization";
 import { staffSession } from "../kyc-review";
 import { clientIp } from "../ratelimit";
-import type { Staff, Store } from "../store";
+import { read, update, type Staff, type Store } from "@/server/store";
 import { throttle } from "./enrollment";
 import { newProof, siteOrigin, takeProof, verifyStaffProof, type Assertion } from "./passkey";
 import { guarded, hashOf, requireCondition } from "./trust";
@@ -26,8 +26,13 @@ export async function adminRequest(req: Request) {
 
 export async function issueStaffIntent(req: Request) {
   const { actor, scope, payload } = await adminRequest(req);
+  const used = scope === "activation" && typeof payload.proposal === "string" ?
+    Object.values((await read()).activation?.pending ?? {})
+      .find(p => p.id === payload.proposal && p.author === actor.staff.id)?.key :
+    scope === "client" && payload.action === "confirm" && typeof payload.proof === "string" ?
+      (await import("@/server/federation/clients")).challengeCredential(payload.proof, actor.staff.id) : undefined;
   return { ...newProof(actor.origin, action(actor, scope, payload), actor.staff),
-    credentials: actor.staff.passkeys.map(k => k.credentialId) };
+    credentials: actor.staff.passkeys.filter(k => (!guarded() || k.verifiedAt) && hashOf(k.credentialId) !== used).map(k => k.credentialId) };
 }
 
 export async function readIntent(req: Request, expected: string) {
@@ -43,7 +48,7 @@ export async function currentApprover(s: Store, intent: StaffIntent, scope: stri
     (!guarded() || s.activation?.claimed), "人員權限已變更", 403);
   if (guarded() && scope !== "staff" && scope !== "activation") {
     const stop = (payload as { action?: unknown }).action === "disable" && (scope === "client" || scope === "borg");
-    if (!stop) (await import("./approval")).approvedOperator(s, actor);
+    if (!stop) (await import("./approval")).approvedOperator(s, actor, scope === "client" ? payload as { action?: unknown } : undefined);
   }
   const challenge = takeProof(intent.nonce, intent.origin, action(intent, scope, payload), actor);
   const key = actor.passkeys.find(k => k.credentialId === intent.proof?.credentialId);
@@ -55,7 +60,6 @@ export async function currentApprover(s: Store, intent: StaffIntent, scope: stri
 // Info: (20261225 - Luphia) 既有管理操作共用相同的工作階段及限次挑戰。業務操作另依原規則檢查狀態及記錄稽核。
 export async function confirmAdminAction(req: Request, scope: string) {
   const { intent, payload } = await readIntent(req, scope);
-  const { update } = await import("../store");
   const actor = await update(s => currentApprover(s, intent, scope, payload));
   return { actor, payload };
 }

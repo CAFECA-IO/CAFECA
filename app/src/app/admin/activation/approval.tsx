@@ -18,6 +18,7 @@ const options: Record<Topic, [string, string]> = {
 const endpoint = "/api/admin/activation";
 type Preview = Awaited<ReturnType<typeof previewOperation>>;
 type Result = { approved: boolean; automatic: boolean; revision?: number };
+const expired = (deadline: number) => Date.now() >= deadline;
 const date = (n: number) => new Date(n).toLocaleString("zh-TW", { hour12: false });
 
 function download(order: NonNullable<Status["order"]>) {
@@ -54,9 +55,10 @@ export function Approval({ data, refresh }: { data: Status; refresh: () => Promi
   const [reload, setReload] = useState(false);
   const p = data.pending.find(item => item.topic === topic);
   const pending = p && (!checked || p.base === checked.view.base) ? p : undefined;
-  const own = pending?.author === data.me;
+  const solo = data.pilot.active && data.pilot.ready;
+  const own = pending?.author === data.me && !solo;
   const mismatched = !!pending && !!checked && pending.candidate !== checked.view.digest;
-  const ready = data.release && data.audit.ok && data.claimed && data.setupRemoved && !data.locked &&
+  const ready = data.release && (!data.pilot.active || solo) && data.audit.ok && data.claimed && data.setupRemoved && !data.locked &&
     data.roster.some(a => a.id === data.me && a.approved && a.devices >= 2);
   const reset = () => { setChecked(undefined); setMessage(""); setError(""); setReason(""); };
   const preview = async () => {
@@ -71,15 +73,22 @@ export function Approval({ data, refresh }: { data: Status; refresh: () => Promi
   };
 
   const apply = async () => {
-    if (!checked || busy || own || mismatched) return;
+    if (!checked || !ready || busy || own || mismatched) return;
+    if (expired(Math.min(checked.view.expires, pending?.expires ?? Infinity, data.release!.expires))) {
+      reset();
+      setError("期限已過，請重新檢查並預覽。");
+      await refresh();
+      return;
+    }
     setBusy(true);
     setError("");
     try {
       const res = await authorizedCall<Result>(endpoint, "activation", {
         topic, candidate: checked.candidate, base: checked.view.base, reason: pending?.reason ?? reason.trim(), proposal: pending?.id ?? null,
       });
-      reset();
-      setMessage(!res.approved ? "已提案。請另一位管理員於五分鐘內從獨立管道取得相同證明、核對並簽署。" :
+      if (res.approved || !solo) reset();
+      setMessage(!res.approved ? solo ? "已提案。請在五分鐘內核對摘要，再使用另一把已驗證的 Passkey。"
+        : "已提案。請另一位管理員於五分鐘內從獨立管道取得相同證明、核對並簽署。" :
         res.revision ? "已儲存 v" + res.revision + "，請等程序重啟後重新載入並核對版本。" :
           topic === "deploy" ? "工單已核准，請將匯出檔交給部署人員。" : "已核准，請核對目前開站狀態。");
       setReload(!!res.revision);
@@ -87,7 +96,7 @@ export function Approval({ data, refresh }: { data: Status; refresh: () => Promi
     } catch (e) { setError(errMsg(e)); } finally { setBusy(false); }
   };
 
-  return <Panel title="提案與覆核" className="min-w-0">
+  return <Panel title={solo ? "試辦提案與第二把 Passkey 確認" : "提案與覆核"} className="min-w-0">
     <div className="grid min-w-0 gap-4">
       {!!data.pending.length && <ul className="divide-y divide-line rounded-xl border border-line px-4">
         {data.pending.map(item => <li key={item.id} className="py-3 text-sm">
@@ -114,6 +123,7 @@ export function Approval({ data, refresh }: { data: Status; refresh: () => Promi
         <div><Button variant="secondary" testId="activation-preview" disabled={topic === "directory" ? !keys : !file} busy={busy} onClick={preview}>查核並預覽</Button></div>
         {checked && <div className="grid min-w-0 gap-3">
           <p className="break-all font-medium">{checked.view.summary}</p>
+          {pending && solo && <Notice>提案憑證 {pending.key.slice(0, 10)}… 已排除。再次確認前請核對原因及完整內容摘要。</Notice>}
           <p className="break-all font-mono text-xs text-ink-2">檔案內容摘要 {checked.view.digest}</p>
           <p className="text-sm">證據期限 {date(checked.view.expires)}</p>
           {checked.view.details !== undefined && <details open>
@@ -129,7 +139,7 @@ export function Approval({ data, refresh }: { data: Status; refresh: () => Promi
                   maxLength={120} onChange={e => setReason(e.target.value)} />
               </Field>
               <div><Button testId="activation-approve" busy={busy} disabled={!pending && !reason.trim()} onClick={apply}>
-                {pending ? "以 Passkey 覆核並核准" : "以 Passkey 提案"}
+                {pending ? solo ? "用另一把 Passkey 確認" : "以 Passkey 覆核並核准" : "以 Passkey 提案"}
               </Button></div>
             </>}
         </div>}

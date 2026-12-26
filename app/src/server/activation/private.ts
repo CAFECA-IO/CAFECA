@@ -13,6 +13,7 @@ import type { Store } from "../store";
 import { decisionValid, release, type Decision, type Review } from "./approval";
 import { finalized, hexDigest, loaded, requireLiveContracts, scanComplete } from "./contracts";
 import { keyVersion } from "./directory";
+import { pilotClient, pilotScopes } from "./pilot";
 import { certified, digestPattern, exact, guarded, hashOf, preapprovedKey, requireCondition, station, withinWindow } from "./trust";
 
 export type Party = { id: string; revision: number; origin: string; binding: string };
@@ -20,10 +21,11 @@ export type Acceptance = {
   epoch: number;
   anchor: string; release: string; issuer: string; keys: string; scope: string; parties: [Party, Party]; testers: string[];
   contracts: string | null; issued: number; expires: number; target: string | null; pilot: string | null;
-  report: { version: string; checks: Record<string, number> } | null;
+  report: { version: string; checks: Record<string, number>; run?: string; evidence?: Record<string, string> } | null;
 };
 type Permit = { decision: Decision; keys: string; scope: string; party: string; contracts: string | null;
-  testers: string[]; trial: boolean; expires: number; passed: number };
+  testers: string[]; trial: boolean; expires: number; passed: number; report?: string;
+  counts?: { logins: number[]; cancellations: number } };
 export type PrivacySettings = { epoch: number; permits: Record<string, Permit>; probes: Record<string, Permit> };
 export const testerTag = (id: string) => createHmac("sha256", env.recordSecret()).update(
   JSON.stringify(["cafeca/testing/2", station().origin, id.toLowerCase()])).digest("hex");
@@ -59,20 +61,67 @@ const permission = (client: string, scope: string) => hashOf([client, scope]);
 const day = 86_400_000;
 const scopes = (scope: string) => (loginScopes as readonly string[]).includes(scope);
 
-export function validateChecks(scope: string, report: unknown) {
-  exact(report, "version checks");
+// Info: (20261226 - Luphia) 只在試辦期間累計三個名冊位置的兌換及取消件數。後台只讀合計，不傳出代號、金鑰或帳戶。
+export function recordTrial(s: Store, client: string, scope: string, account?: string) {
+  const key = permission(client, scope);
+  const p = s.activation?.privacy?.probes[key];
+  if (!p?.decision.confirmationKey || p.decision.id !== s.activation?.privacy?.permits[key]?.decision.id) return;
+  const tally = p.counts ??= { logins: [0, 0, 0], cancellations: 0 };
+  if (account === undefined) tally.cancellations++;
+  else {
+    const i = p.testers.indexOf(testerTag(account));
+    ensure(i >= 0 && i < 3, "access_denied", 403);
+    tally.logins[i]++;
+  }
+}
+
+export function trialProgress(p: Permit) {
+  const logins = p.counts?.logins ?? [];
+  const total = logins.reduce((a, b) => a + b, 0);
+  const distinct = logins.filter(n => n > 0).length;
+  const cancelled = p.counts?.cancellations ?? 0;
+  return { total, distinct, cancelled, ready: total >= 4 && distinct === 3 && cancelled > 0 };
+}
+
+export function validateChecks(scope: string, report: unknown, run?: string) {
+  exact(report, run ? "version checks run evidence" : "version checks");
   requireCondition(scopes(scope) && report.version === acceptanceVersion, "ACCEPTANCE_VERSION");
   const fields = requiredChecks(scope);
   exact(report.checks, fields.join(" "));
   requireCondition(Object.values(report.checks).every(v => typeof v === "number" && Number.isSafeInteger(v) && v > 0 && v <= 10_000),
     "ACCEPTANCE_FAILED");
+  if (run) {
+    requireCondition(report.run === run, "PILOT_RUN_CHANGED");
+    exact(report.evidence, fields.join(" "));
+    const evidence = Object.values(report.evidence);
+    requireCondition(evidence.every(x => typeof x === "string" && digestPattern.test(x) && !/^0+$/.test(x)) &&
+      new Set(evidence).size === fields.length, "PILOT_EVIDENCE_REQUIRED");
+    const expected = { issuer: 2, endpoints: 2, currentKey: 2, httpsCallbacks: 2, consent: 8, deny: 2,
+      sameAccount: 2, accountsDistinct: 6, sitesDistinct: 3, claimAllowlist: 8,
+      ...(scope.includes("pairwise_id") ? { samePerson: 2, differentPerson: 2, differentInstitution: 2 } : {}) };
+    const counts = report.checks;
+    requireCondition(Object.entries(expected).every(([key, n]) => counts[key] === n), "PILOT_SDK_COUNTS");
+  }
   return fields.length;
 }
 
-async function chainEvidence(s: Store, scope: string) {
-  if (scope.includes("l2")) return (await requireLiveContracts(s)).evidence;
+async function chainEvidence(s: Store, scope: string, solo = false) {
+  if (solo || scope.includes("l2")) return (await requireLiveContracts(s)).evidence;
   await finalized();
   return null;
+}
+
+// Info: (20261226 - Luphia) 擴大試辦範圍前，兩家機構在同一份合約、名冊及金鑰版本的前一項都必須仍然有效。
+function previousScope(s: Store, m: Acceptance, r: ReturnType<typeof release>) {
+  const previous = pilotScopes[pilotScopes.findIndex(x => x === m.scope) - 1];
+  if (!previous) return;
+  for (const c of m.parties) {
+    const p = s.activation?.privacy?.permits[permission(c.id, previous)];
+    requireCondition(p?.trial && p.passed === requiredChecks(previous).length && p.report &&
+      p.expires > Date.now() && p.keys === m.keys && p.contracts === m.contracts && p.party === c.binding &&
+      hashOf(p.testers) === hashOf(m.testers), "PILOT_PREVIOUS_SCOPE_REQUIRED", 409);
+    decisionValid(s, p.decision, r);
+  }
 }
 
 // Info: (20261225 - Luphia) 名冊只留站內 HMAC 標記，機構不取得帳戶地址。兩個來源必須獨立，每次只核准一家及一個精確範圍。
@@ -87,14 +136,21 @@ export async function privacyReview(s: Store, topic: "pilot" | "private", candid
     new Set(m.testers).size === 3 && m.testers.every(v => typeof v === "string" && digestPattern.test(v)) &&
     Array.isArray(m.parties) && m.parties.length === 2, "TEST_COHORT_INVALID");
   const d = directory(s);
+  if (r.pilot) {
+    requireCondition(r.pilot.scopes.includes(m.scope) && r.pilot.callbacks.length === 2 &&
+      m.expires <= r.expires && (!s.activation.pilotCohort || s.activation.pilotCohort === hashOf([...m.testers].sort())),
+    "PILOT_SCOPE_OR_COHORT", 403);
+  }
   for (const p of m.parties) {
     exact(p, "id revision origin binding");
     const c = liveClient(d, p.id);
+    if (r.pilot) pilotClient(r.pilot, c);
     requireCondition(hashOf(party(c, s, m.scope)) === hashOf(p), "RP_REVISION_CHANGED", 409);
   }
   const [one, two] = m.parties;
   requireCondition(one.id !== two.id && new Set([new URL(one.origin).hostname, new URL(two.origin).hostname, station().rpId]).size === 3,
     "INDEPENDENT_PARTIES_REQUIRED");
+  if (r.pilot) previousScope(s, m, r);
   const previous = s.activation.privacy;
   requireCondition(m.epoch === (previous?.epoch ?? 0), "ACCEPTANCE_CHANGED", 409);
   const prior = m.parties.map(c => previous?.probes[permission(c.id, m.scope)]);
@@ -102,7 +158,8 @@ export async function privacyReview(s: Store, topic: "pilot" | "private", candid
   if (topic === "pilot") {
     requireCondition(m.target === null && m.pilot === null && m.report === null, "INVALID_PILOT");
   } else {
-    passed = validateChecks(m.scope, m.report);
+    if (r.pilot) requireCondition(typeof m.pilot === "string" && m.pilot.length > 0, "PILOT_RUN_REQUIRED");
+    passed = validateChecks(m.scope, m.report, r.pilot ? m.pilot! : undefined);
     const current = previous?.permits[permission(m.target ?? "", m.scope)];
     requireCondition(current?.decision.topic === "pilot" && current.decision.id === m.pilot, "REPEAT_PILOT", 409);
     requireCondition(m.target === one.id || m.target === two.id, "RP_REQUIRED");
@@ -111,9 +168,10 @@ export async function privacyReview(s: Store, topic: "pilot" | "private", candid
         m.issued >= p.decision.approved && Date.now() < p.expires && p.party === m.parties[index].binding &&
         hashOf(p.testers) === hashOf(m.testers) && p.contracts === m.contracts && p.keys === m.keys, "REPEAT_PILOT", 409);
       decisionValid(s, p.decision, r);
+      if (r.pilot) requireCondition(trialProgress(p).ready && m.expires <= p.expires, "PILOT_ACTIVITY_REQUIRED", 409);
     }
   }
-  requireCondition(await chainEvidence(s, m.scope) === m.contracts, "CONTRACT_EVIDENCE_CHANGED", 409);
+  requireCondition(await chainEvidence(s, m.scope, !!r.pilot) === m.contracts, "CONTRACT_EVIDENCE_CHANGED", 409);
   const trial = topic === "pilot" || station().purpose === "pilot" || (m.scope.includes("l2") && BORG_NODE.chainId === 28222);
   const review: Review = { topic, expires: m.expires, evidence: m,
     base: hashOf([previous?.epoch, m.keys, m.parties, m.scope, prior.map(p => p?.decision.id)]),
@@ -136,9 +194,9 @@ export function applyPrivacy(s: Store, data: Awaited<ReturnType<typeof privacyRe
   for (const c of m.parties) if (!m.target || c.id === m.target) {
     const key = permission(c.id, m.scope);
     requireCondition(decision.topic !== "pilot" || !privacy.permits[key], "請先暫停此機構範圍", 409);
-    const expiry = decision.topic === "pilot" ? m.expires : Math.min(release().expires, decision.approved + 90 * day);
+    const expiry = decision.topic === "pilot" || decision.confirmationKey ? m.expires : Math.min(release().expires, decision.approved + 90 * day);
     privacy.permits[key] = { decision, scope: m.scope, keys: m.keys, party: c.binding, contracts: m.contracts,
-      testers: trial ? m.testers : [], trial, expires: expiry, passed };
+      testers: trial ? m.testers : [], trial, expires: expiry, passed, ...(m.report ? { report: hashOf(m.report) } : {}) };
     if (decision.topic === "pilot") privacy.probes[key] = privacy.permits[key];
   }
   privacy.epoch++;
@@ -153,8 +211,14 @@ export async function privatePermission(s: Store, c: Client, scope: string, acco
   ensure(p && p.expires > Date.now() && p.scope === scope && p.party === party(c, s, scope).binding &&
     s.activation?.directory?.installed && s.activation.directory.keys === p.keys &&
     (!p.trial || !account || p.testers.includes(testerTag(account))), "access_denied", 403);
-  decisionValid(s, p.decision, release());
-  ensure(await keyVersion() === p.keys && await chainEvidence(s, scope) === p.contracts && p.expires > Date.now(), "temporarily_unavailable", 503);
+  const r = release();
+  decisionValid(s, p.decision, r);
+  if (r.pilot) {
+    pilotClient(r.pilot, c);
+    ensure(p.trial && r.pilot.scopes.includes(scope) && s.activation?.pilotCohort === hashOf([...p.testers].sort()),
+      "access_denied", 403);
+  }
+  ensure(await keyVersion() === p.keys && await chainEvidence(s, scope, !!r.pilot) === p.contracts && p.expires > Date.now(), "temporarily_unavailable", 503);
   return hashOf([p.decision.id, c.id, p.party, scope, p.keys, p.contracts]);
 }
 
@@ -167,6 +231,12 @@ function trialAllows(s: Store, tag?: string) {
       !s.activation?.directory?.installed || s.activation.directory.keys !== p.keys) return false;
     try {
       decisionValid(s, p.decision, r);
+      if (r.pilot) {
+        pilotClient(r.pilot, c);
+        const current = s.activation.contracts?.current;
+        if (!r.pilot.scopes.includes(scope) || s.activation.pilotCohort !== hashOf([...p.testers].sort()) ||
+          current?.confirmed?.release !== hashOf(r) || current.decision.digest !== p.contracts) return false;
+      }
       return p.party === party(liveClient(d, c.id), s, scope).binding;
     } catch { return false; }
   }));

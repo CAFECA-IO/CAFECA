@@ -1,5 +1,5 @@
 import { lstatSync, readFileSync } from "node:fs";
-import { encodeFunctionData, type Hex } from "viem";
+import type { Hex } from "viem";
 import { verifyAudit } from "../src/server/audit";
 import { BORG_NODE } from "../src/server/borg-node";
 import { read } from "../src/server/store";
@@ -8,11 +8,13 @@ import { controlRecord } from "../src/server/activation/control";
 import { inspectAt, projectReader } from "../src/server/activation/contract-chain";
 import { address, components, deployment, validateRoles, verifyArtifact } from "../src/server/activation/contract-policy";
 import { finalized, hexDigest, verifyOwnerAt } from "../src/server/activation/contracts";
-import { preflight, verifyPlan, type WorkOrder } from "../src/server/activation/deployment";
+import { preflight, verifiedOrder, type WorkOrder } from "../src/server/activation/deployment";
 import { keyVersion } from "../src/server/activation/directory";
+import { pilotOrder, pilotOwner, pilotWallet } from "../src/server/activation/pilot";
 import { testerTags } from "../src/server/activation/private";
-import { executeAbi, program, protocol } from "../src/server/activation/program";
-import { verifyRaw } from "../src/server/activation/transactions";
+import { program, protocol } from "../src/server/activation/program";
+import { reconcile } from "../src/server/activation/reconciliation";
+import { unsignedBatch, verifyRaw } from "../src/server/activation/transactions";
 import { digestPattern, exact, hashOf, requireCondition, station } from "../src/server/activation/trust";
 
 const [cmd, ...args] = process.argv.slice(2);
@@ -43,26 +45,34 @@ async function prepare() {
   const block = head.height, blockHash = head.hash;
   const client = projectReader();
   if (cmd === "contracts") {
-    exact(input, "revision deployment roles");
-    const d = deployment(input.deployment, BORG_NODE.chainId);
+    exact(input, r.pilot ? "revision receipts" : "revision deployment roles");
+    const receipts = r.pilot && await reconcile(client, r.pilot, "wallet", input.receipts, head);
+    const source = r.pilot && receipts ? { ...program(r.pilot.wallet, r.pilot.chainId).wallet,
+      chainId: r.pilot.chainId, genesisHash: r.pilot.genesis, startBlock: receipts.first } : input.deployment;
+    const d = deployment(source, BORG_NODE.chainId);
     requireCondition(d.genesisHash === BORG_NODE.genesis && d.startBlock <= block, "WRONG_CHAIN");
-    const roles = validateRoles(input.roles, d.deployed, !!(d.cafecaAnchor || d.auditAnchor), components(d).map(k => d[k]!));
+    const roles = validateRoles(r.pilot?.wallet.roles ?? input.roles, d.deployed, !!(d.cafecaAnchor || d.auditAnchor), components(d).map(k => d[k]!));
+    if (r.pilot) pilotWallet(r.pilot, d, roles);
     const { code, events, walletVector } = await inspectAt(client, d, roles, BigInt(block), blockHash);
-    return { anchor, release, revision, block, blockHash, issued, expires, deployment: d, roles, code, events, walletVector };
+    return { anchor, release, revision, block, blockHash, issued, expires, deployment: d, roles, code, events, walletVector, ...(receipts && { receipts }) };
   }
   if (cmd === "owner") {
-    exact(input, "revision factory previous");
-    const { factory, previous } = input;
+    exact(input, r.pilot ? "revision receipts previous" : "revision factory previous");
+    const receipts = r.pilot && await reconcile(client, r.pilot, "owner", input.receipts, head);
+    const factory = r.pilot ? program(r.pilot.owner, r.pilot.chainId).ownerFactory : input.factory;
+    const { previous } = input;
     requireCondition(address(factory) && (previous === null || address(previous)));
+    if (r.pilot) pilotOwner(r.pilot, factory);
     const runtime = await client.getCode({ address: factory, blockNumber: BigInt(block) });
     requireCondition(runtime);
     const code = verifyArtifact("CafecaBorgOwnerFactory", runtime, { protocol });
     await verifyOwnerAt({ factory, code }, head);
-    return { anchor, release, revision, block, blockHash, issued, expires, factory, code, protocol, previous };
+    return { anchor, release, revision, block, blockHash, issued, expires, factory, code, protocol, previous, ...(receipts && { receipts }) };
   }
   exact(input, "revision plan completed");
   const { chainId, genesis } = BORG_NODE;
   const built = program(input.plan, chainId);
+  if (r.pilot) pilotOrder(r.pilot, built, revision);
   const { completed } = input;
   requireCondition(Array.isArray(completed) && completed.every(hexDigest) && new Set(completed).size === completed.length &&
     completed.length < built.steps.length, "RECONCILE_RECEIPTS");
@@ -73,25 +83,11 @@ async function prepare() {
 async function signing() {
   const { anchor, r, release } = context();
   const order = file(args[0]) as WorkOrder;
-  const { built, b } = verifyPlan(order.request, r);
-  const d = order.decision;
-  requireCondition(d.topic === "deploy" && d.candidate === hashOf(order.request) && d.release === release &&
-    d.author !== d.approver && d.operator !== d.reviewer && r.operators.includes(d.operator) && r.operators.includes(d.reviewer) &&
-    d.approved <= Date.now() && d.expires > Date.now(), "ORDER_NOT_CURRENT");
+  const { built, b, d } = verifiedOrder(order, r);
   const steps = built.steps.slice(b.completed.length);
   if (cmd === "calls" && args.length === 1) return { order: hashOf(order), digest: built.digest, steps };
   const signed = file(args[1], true);
-  if (cmd === "transactions") {
-    requireCondition(signed && typeof signed === "object" && !Array.isArray(signed) &&
-      Object.keys(signed).length === steps.filter(s => s.council).length, "COUNCIL_SIGNATURES_REQUIRED");
-    return steps.map(s => {
-      const c = s.council;
-      const data = c ? encodeFunctionData({ abi: executeAbi, functionName: "execute",
-        args: [c.target, c.value, c.call, signed[c.digest]] }) : s.data;
-      return { type: "eip1559", chainId: b.chainId, nonce: s.nonce, to: s.to, value: s.value, gas: s.gas, data,
-        maxFeePerGas: b.plan.maxFee, maxPriorityFeePerGas: b.plan.priority };
-    });
-  }
+  if (cmd === "transactions") return unsignedBatch(built, b.completed.length, b.chainId, signed);
   requireCondition(Array.isArray(signed) && signed.length === steps.length, "SIGNED_ORDER_CHANGED");
   const hashes: Hex[] = [];
   for (const [i, raw] of signed.entries()) hashes.push(await verifyRaw(built, b.completed.length + i, b.chainId, raw));
@@ -111,7 +107,7 @@ async function inspect() {
   if (cmd === "keys" && !args.length) return { keys: await keyVersion() };
   if (cmd === "testers" && args.length === 1) {
     const list = file(args[0], true);
-    if (Array.isArray(list) && list.every(address)) return testerTags(list);
+    if (Array.isArray(list) && list.every(address) && !release().pilot) return testerTags(list);
     const state = await read();
     const current = state.activation?.contracts?.current;
     const r = release();

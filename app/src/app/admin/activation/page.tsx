@@ -6,7 +6,9 @@ import { AdminLogin, adminCall, authorizedCall } from "@/components/admin-login"
 import { AdminPage, AdminSection, AdminLoading, AdminStat, useConfirm } from "@/components/admin-ui";
 import { Badge, Button, Notice, Panel, errMsg } from "@/components/ui";
 import type { activationStatus } from "@/server/activation/console";
+import { requiredChecks } from "@/lib/acceptance";
 import { Approval } from "./approval";
+import { DeploymentPanel, PilotPanel, TrialPanel } from "./pilot";
 
 export type Status = Awaited<ReturnType<typeof activationStatus>>;
 const endpoint = "/api/admin/activation";
@@ -27,9 +29,12 @@ function Overview({ data: d }: { data: Status }) {
   const n = d.node.source === "project" ? d.node : null;
   const signed = d.roster.filter(p => p.approved && p.devices >= 2).length;
   const ready = d.stable.ready;
-  const unready = d.roster.length < 2 ? "邀請另一位管理員" : d.roster.filter(p => p.devices >= 2).length < 2 ?
+  const single = d.pilot.eligible && (d.pilot.active || (!d.release && d.roster.length === 1));
+  const unready = single && d.pilot.credentials.length < 2 ? "先在本人名下新增並驗證備援 Passkey" :
+    single && !d.pilot.ready ? "請完成下方單人試辦授權" : !single && d.roster.length < 2 ? "邀請另一位管理員" : !single && d.roster.filter(p => p.devices >= 2).length < 2 ?
     "請兩位管理員各自完成備援裝置驗證" : !d.setupRemoved ? "請維運人員移除已使用的認領碼設定" :
-    !d.release || signed < 2 ? "請保管人核准本版發布紀錄和人員名冊" : !d.directory.installed ?
+    !d.release || signed < (single ? 1 : 2) ? "請保管人核准本版發布紀錄和人員名冊" : !d.directory.installed ?
+      d.directory.retry ? "請以原金鑰版本摘要重新核准未安裝的目錄" :
       d.directory.operation ? "等待停機核對備份並建立目錄" : "備妥私密目錄金鑰的版本摘要" :
       !ready ? "等待專案節點持續同步五分鐘" : d.contracts.status !== "enabled" ?
         "核對合約地址、權限和載入版本" : d.clients.length < 2 ? "登記兩個獨立驗收來源" : "檢視各機構的驗收範圍";
@@ -38,6 +43,7 @@ function Overview({ data: d }: { data: Status }) {
       <div className="flex flex-wrap items-center gap-2">
         <h2 className="break-all text-lg font-semibold">{d.rpId}</h2><Badge tone="brand">{d.environment}</Badge>
         <Badge tone={d.purpose === "pilot" ? "warn" : "neutral"}>{d.purpose === "pilot" ? "隔離試辦" : "正式用途"}</Badge>
+        <Badge>{single ? d.pilot.ready ? "單人雙憑證" : "單人待授權" : "雙人核准"}</Badge>
       </div>
       <p className="mt-2 text-sm leading-6 text-ink-2">{d.purpose === "pilot" && "此來源僅限指定驗收身分，Passkey 綁定目前完整網域。"}{unready}。</p>
       <div className="mt-4 flex flex-wrap gap-x-5 gap-y-2 text-sm font-medium text-brand">
@@ -48,9 +54,10 @@ function Overview({ data: d }: { data: Status }) {
     <div className="grid min-w-0 grid-cols-2 gap-3 lg:grid-cols-4">
       <AdminStat compact label="管理名冊" value={signed + " 人"} sub="已核准並備援" />
       <AdminStat compact label="BORG" value={ready ? "同步正常" : "待確認"} sub={n?.height ? "高度 " + n.height : "缺少專案節點佐證"} />
-      <AdminStat compact label="私密目錄" value={d.directory.installed ? "已載入" : d.directory.operation ? "待安裝" : "未建立"} sub={d.clients.length + " 家登記機構"} />
+      <AdminStat compact label="私密目錄" value={d.directory.installed ? "已載入" : d.directory.retry ? "需重新核准" : d.directory.operation ? "待安裝" : "未建立"} sub={d.clients.length + " 家登記機構"} />
       <AdminStat compact label="合約設定" value={states[d.contracts.status]} sub={"儲存 v" + d.contracts.revision + " · 程序 v" + d.contracts.active} />
     </div>
+    {single && <PilotPanel data={d} />}
     <div className="grid min-w-0 gap-4 lg:grid-cols-2">
       <Panel title="管理員與備援" className="min-w-0">
         <ul className="divide-y divide-line">
@@ -111,7 +118,12 @@ function ClientStatus({ data }: { data: Status }) {
               {c.expired ? "網域已過期" : states[p.status]}
             </Badge>
           </div>
-          {p.expires && <p className="mt-1 text-xs text-ink-2">通過 {p.passed} 項 · 至 {date(p.expires)}</p>}
+          {p.expires && <p className="mt-1 text-xs text-ink-2">通過 {p.passed} / {requiredChecks(p.scope).length} 項 · 至 {date(p.expires)}</p>}
+          {data.pilot.active && p.progress && <p className="mt-2 text-xs leading-5 text-ink-2">
+            兌換 {p.progress.total} / 4 · 身分 {p.progress.distinct} / 3 · 取消 {p.progress.cancelled} / 1
+            {p.progress.ready && " · 流程件數足夠"}
+          </p>}
+          {p.report && <p className="mt-1 break-all font-mono text-xs text-ink-3">報告 {p.report}</p>}
         </li>)}
       </ul>
       <details className="mt-2">
@@ -154,6 +166,7 @@ export default function ActivationPage() {
       {error && <Notice tone="danger">{error}</Notice>}
       {!data.managed ? <Notice>本機開發模式。請使用已核准的託管站台進行開站驗收。</Notice> : <>
         <Overview data={data} />
+        <DeploymentPanel data={data} />
         {data.contracts.status === "loading" && <Notice tone="warn">
           {data.contracts.automatic ? "設定已儲存，等待監督程序重啟。請重新載入整個頁面。" : "設定已儲存。請維運人員重啟單一服務後再重新載入此頁。"}
         </Notice>}
@@ -162,6 +175,10 @@ export default function ActivationPage() {
           <Button busy={busy} onClick={() => verify("readback")}>核對並啟用已批准的設定</Button>
         </Panel>}
         <Approval data={data} refresh={load} />
+        <div id="acceptance" className="scroll-mt-6">
+          {data.pilot.eligible && !data.release && <Notice>取得試辦授權前，雙站登入僅可準備驗收流程。</Notice>}
+          {data.pilot.active && <TrialPanel data={data} />}
+        </div>
         <AdminSection title="私密登入驗收" description="逐機構、逐範圍判定。實名或收據未通過時，原請求會被拒絕。"
           action={data.epoch !== undefined && <Button variant="danger" size="sm" busy={busy} onClick={() => verify("pause")}>緊急停發</Button>}>
           {data.clients.length ? <ClientStatus data={data} /> : <Notice>尚無啟用中的機構。請先建立私密目錄，再登記兩個獨立的 HTTPS 來源。</Notice>}

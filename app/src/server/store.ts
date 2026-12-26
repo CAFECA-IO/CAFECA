@@ -170,6 +170,9 @@ export type Store = {
     pending?: Partial<Record<Topic, Proposal>>;
     privacy?: PrivacySettings;
     order?: WorkOrder;
+    pilotPlans?: string;
+    pilotCohort?: string;
+    pilotClients?: string;
     contracts?: { current: ManagedVersion; previous: ManagedVersion[] };
     owner?: { decision: Decision; factory: string; code: `0x${string}` };
     directory?: { decision: Decision; keys: string; installed?: number; operation?: string };

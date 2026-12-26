@@ -13,7 +13,7 @@ const json = (file: string) => {
   return JSON.parse(readFileSync(file, "utf8"));
 };
 const encode = (v: unknown) => Buffer.from(JSON.stringify(v)).toString("base64url");
-const two = ["claim", "recovery", "release", "directory"];
+const two = ["claim", "recovery", "release", "pilot-release", "directory"];
 const one = ["contracts", "owner", "deployment", "pilot", "private"];
 const binding = "anchor release revision block blockHash issued expires";
 const privacy = "epoch anchor release issuer keys scope parties testers contracts issued expires target pilot report";
@@ -21,6 +21,7 @@ const formats: Record<string, string> = {
   claim: "anchor serial previous issued expires restore verified digest",
   recovery: "anchor snapshot target serial restore verified issued expires digest",
   release: "anchor commit image compose runner restore isolation trust operators issued expires",
+  "pilot-release": "anchor commit image compose runner restore isolation trust operators issued expires pilot",
   directory: "anchor operation snapshot audit restore keys issued expires verified",
   contracts: binding + " deployment roles code events walletVector",
   owner: binding + " factory code protocol previous",
@@ -30,9 +31,9 @@ const formats: Record<string, string> = {
 function requestBody(purpose: string, path: string) {
   const body = json(path);
   requireCondition(Object.hasOwn(formats, purpose));
-  exact(body, formats[purpose]);
+  exact(body, formats[purpose] + (["contracts", "owner"].includes(purpose) && Object.hasOwn(body, "receipts") ? " receipts" : ""));
   const lifetime = purpose === "dispatch" ? 300_000 : purpose === "recovery" ? 900_000 :
-    purpose === "directory" ? 3_600_000 : purpose === "release" ? 30 * 86_400_000 : 86_400_000;
+    purpose === "directory" ? 3_600_000 : ["release", "pilot-release"].includes(purpose) ? 30 * 86_400_000 : 86_400_000;
   const { anchor, issued, expires } = body;
   requireCondition(typeof anchor === "string" && digestPattern.test(anchor) && typeof issued === "number" &&
     typeof expires === "number" && Number.isSafeInteger(issued) && Number.isSafeInteger(expires) &&
@@ -52,7 +53,7 @@ function directory() {
 function save(dir: string, name: string, content: string) {
   writeFileSync(join(dir, name), content + "\n", { mode: 0o600, flag: "wx", flush: true });
 }
-function run() {
+async function run() {
   if (process.env.CALOUD_ENV) throw new Error();
   if (cmd === "keygen" && !args.length) {
     const { publicKey, privateKey } = generateKeyPairSync("ed25519");
@@ -86,15 +87,19 @@ function run() {
     console.log("驗證要求與原碼已分檔保存，僅可交付 request.json 給保管人", dir);
     return;
   }
-  if (cmd === "sign" && args.length === 3 && Object.hasOwn(formats, args[0])) {
+  if (cmd === "sign" && args.length === (args[0] === "pilot-release" ? 4 : 3) && Object.hasOwn(formats, args[0])) {
     const [purpose, request, keyFile] = args;
+    const body = requestBody(purpose, request);
+    if (purpose === "pilot-release") {
+      const { checkPilotRequest } = await import("../src/server/activation/pilot-tools");
+      checkPilotRequest(body, parseStation(json(args[3])));
+    }
     const stat = lstatSync(keyFile);
     const dir = checkRoot(dirname(keyFile));
     requireCondition((stat.mode & 0o077) === 0 && (lstatSync(dir).mode & 0o077) === 0 &&
       stat.uid === process.getuid?.());
     const privateKey = createPrivateKey({ key: json(keyFile), format: "jwk" });
     requireCondition(privateKey.asymmetricKeyType === "ed25519");
-    const body = requestBody(purpose, request);
     console.log(sign(null, signedBytes(purpose, body), privateKey).toString("base64url"));
     return;
   }
@@ -115,11 +120,16 @@ function run() {
   if (cmd === "combine" && args.length === 5 && two.includes(args[0])) {
     const [purpose, file, profile, ...proofs] = args;
     const envelope = { body: requestBody(purpose, file), proofs };
-    certified(purpose, envelope, parseStation(json(profile)).custodians);
+    const site = parseStation(json(profile));
+    if (purpose === "pilot-release") {
+      const { checkPilotRequest } = await import("../src/server/activation/pilot-tools");
+      checkPilotRequest(envelope.body, site);
+    }
+    certified(purpose, envelope, site.custodians);
     const payload = encode(envelope);
     requireCondition(payload.length <= 32768);
     const prefix: Record<string, string> = { claim: "CAFECA_ADMIN_SETUP=v2.", recovery: "CAFECA_ADMIN_RECOVERY=",
-      release: "CAFECA_RELEASE=", directory: "CAFECA_INSTALL_DIRECTORY=" };
+      release: "CAFECA_RELEASE=", "pilot-release": "CAFECA_RELEASE=", directory: "CAFECA_INSTALL_DIRECTORY=" };
     console.log((prefix[purpose] ?? "") + payload);
     return;
   }
@@ -129,11 +139,11 @@ function run() {
     "claim anchor restoreDigest first|previousSerial",
     "recovery anchor restoreDigest snapshotDigest staffId",
     "sign purpose request.json custodian.station-private.json",
+    "sign pilot-release request.json custodian.station-private.json station.json",
     "combine purpose request.json station.json signatureA signatureB",
     "proof purpose request.json publicKey signature",
     "combine dispatch request.json station.json workerPublicKey workerSignature signatureA signatureB",
   ].join("\n"));
   process.exitCode = 2;
 }
-try { run(); }
-catch { console.error("STATION_REQUEST_INVALID 請核對用途、權限、欄位及兩個獨立簽章"); process.exitCode = 1; }
+run().catch(() => { console.error("STATION_REQUEST_INVALID 請核對用途、權限、欄位及兩個獨立簽章"); process.exitCode = 1; });

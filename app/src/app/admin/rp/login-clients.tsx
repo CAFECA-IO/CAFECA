@@ -14,9 +14,11 @@ const empty = { name: "", redirect: "", login: "A", evidence: "", disclosureRp: 
 const errors: Record<string, string> = {
   origin_reserved: "這個來源已有登記。請核對舊機構的歸屬，不會自動轉讓。",
   domain_unverified: "尚未查到指定的 DNS TXT 紀錄。請檢查設定，等候生效後重試。",
+  PILOT_CLIENT_NOT_ALLOWED: "回呼網址須與試辦授權一致，不可附加調閱或其他登入模式。",
   invalid_redirect: "請輸入完整的 HTTPS 回呼網址，只使用固定路徑，不含參數或片段。",
   rp_mismatch: "請確認調閱機構的狀態、DPA 與來源網址。",
   missing_evidence: "請輸入 6 至 80 字的審查編號，限英文、數字、點、底線和連字號。",
+  pilot_second_key_required: "請在同一版授權下，改用另一把已驗證的 Passkey 確認。",
   challenge_expired: "驗證已逾時，請重新產生 TXT 紀錄。",
 };
 
@@ -28,6 +30,8 @@ export function LoginClients() {
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const confirm = useConfirm();
+  const allowed = data?.pilot?.callbacks;
+  const remaining = allowed?.filter(uri => !data?.clients.some(c => c.redirect === uri));
   useEffect(() => {
     adminCall<Data>(endpoint).then(setData).catch(() => setError("無法開啟身分對照，請核對資料卷和機密設定。"));
   }, []);
@@ -60,6 +64,10 @@ export function LoginClients() {
       <div className="space-y-4 text-sm">
         {error && <Notice tone="danger">{error}</Notice>}
         {data?.mode === "off" && <p className="text-ink-2">請先離線初始化加密對照。網站登入與資料調閱分開登記。</p>}
+        {allowed && <Notice>登記前須有有效的發布授權。{allowed.length ?
+          "本次限兩個核准回呼，需分別完成 DNS 驗證，僅開放指定身分驗收。" : "目前沒有可登記的回呼。"}
+          <Link className="ml-2 text-brand underline" href="/admin/activation#acceptance">檢視驗收狀態</Link>
+        </Notice>}
         {result && <Notice tone="ok">
           <p>請透過安全管道交付客戶端代號與密鑰。密鑰只顯示一次。</p>
           <code className="my-2 block break-all">{result.id}<br />{result.secret}</code>
@@ -71,26 +79,33 @@ export function LoginClients() {
             <Link className="text-sm text-brand underline" href="/admin/activation">檢查各登入範圍的驗收結果</Link>
             <p className="break-all font-mono text-xs text-ink-2">{c.redirect}<br />{c.id}</p>
             <div className="flex flex-wrap gap-2">
-              <Button size="sm" variant="secondary" disabled={busy || !!record} onClick={() => act("renew", c.id)}>重新驗證並換鑰</Button>
+              <Button size="sm" variant="secondary" disabled={busy || !!record || (allowed && !allowed.includes(c.redirect))} onClick={() => act("renew", c.id)}>重新驗證並換鑰</Button>
               {c.active && <Button size="sm" variant="danger" disabled={busy} onClick={() => act("disable", c.id)}>停用</Button>}
             </div>
           </div>
         ))}
         {record ? (
           <div className="space-y-3 break-all">
-            <p>請在 30 分鐘內新增下列 DNS TXT 紀錄，生效後再確認。</p>
+            <p>請在 30 分鐘內新增下列 DNS TXT 紀錄，生效後再確認。{allowed && "試辦站須改用另一把已驗證的 Passkey。"}</p>
             <code className="block rounded-lg bg-surface-2 p-3">{record.host}<br />{record.value}</code>
             <Button busy={busy} onClick={() => act("confirm")}>核對網域並換發密鑰</Button>
             <Button variant="ghost" disabled={busy} onClick={() => setRecord(undefined)}>取消</Button>
           </div>
-        ) : data && data.mode !== "off" && !result && (
+        ) : data && data.mode !== "off" && !result && (!remaining || remaining.length > 0) && (
           <details>
             <summary className="cursor-pointer font-medium text-brand">登記網站</summary>
             <div className="mt-4 grid gap-3 sm:grid-cols-2">
               {([["name", "機構名稱"], ["redirect", "完整 HTTPS 回呼網址"], ["evidence", "網域歸屬審查編號"], ["disclosureRp", "調閱機構代號（選填）"]] as const).map(([key, title]) =>
+                allowed && key === "disclosureRp" ? null : remaining && key === "redirect" ?
+                  <Field key={key} label={title}>
+                    <select className={inputCls} value={form.redirect} onChange={e => setForm({ ...form, redirect: e.target.value })}>
+                      <option value="">選擇已核准的回呼</option>
+                      {remaining.map(uri => <option key={uri} value={uri}>{uri}</option>)}
+                    </select>
+                  </Field> :
                 <Field key={key} label={title}><input className={inputCls} value={form[key]} onChange={(e) => setForm({ ...form, [key]: e.target.value })} /></Field>)}
               <p className="text-xs leading-relaxed text-ink-2 sm:col-span-2">登入只提供本站專屬代號。請先核對網域歸屬，登入不授權簽章或付款。</p>
-              <Button busy={busy} onClick={() => act("challenge")}>產生網域驗證紀錄</Button>
+              <Button disabled={!!remaining && !remaining.includes(form.redirect)} busy={busy} onClick={() => act("challenge")}>產生網域驗證紀錄</Button>
             </div>
           </details>
         )}

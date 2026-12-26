@@ -8,7 +8,7 @@ import { jwks } from "../federation/tokens";
 import { directory, initialize, vaultKey } from "../federation/vault";
 import { backendName, disclosureSigner } from "../keys";
 import { read, update, type Store } from "../store";
-import { decisionValid, operatorFingerprint, release, type Review } from "./approval";
+import { decisionValid, operatorFingerprint, release, type Release, type Review } from "./approval";
 import { controlRecord, emptyForOpening } from "./control";
 import { certified, decodeSetting, digestPattern, exact, hashOf, requireCondition, station, withinWindow } from "./trust";
 
@@ -21,25 +21,33 @@ export async function keyVersion() {
     vaultKey().toString("hex"), process.env.CAFECA_RECORD_SECRET]);
 }
 
+export function directoryRetry(s: Store, r?: Release | null) {
+  const prior = s.activation?.directory;
+  return !!r?.pilot && !!prior?.decision.confirmationKey && !prior.installed && !s.federation &&
+    (prior.decision.release !== hashOf(r) || prior.decision.approved + 86_400_000 <= Date.now());
+}
+
 export function directoryReview(s: Store, candidate: unknown): Review {
   exact(candidate, "keys");
   const r = release();
+  const prior = s.activation?.directory;
+  const retry = prior && prior.keys === candidate.keys && directoryRetry(s, r);
   requireCondition(typeof candidate.keys === "string" && digestPattern.test(candidate.keys) &&
-    !s.activation?.directory && !s.federation && emptyForOpening(s, true), "DIRECTORY_NOT_EMPTY", 409);
+    (!prior || retry) && !s.federation && emptyForOpening(s, true), "DIRECTORY_NOT_EMPTY", 409);
   const staff = Object.values(s.staff ?? {});
-  requireCondition(staff.length > 1 && staff.every(st => st.passkeys.length > 0 && st.passkeys.every(k => !!k.publicKey && !!k.verifiedAt)),
-    "請先邀請第二位人員並完成裝置驗證", 409);
+  requireCondition((r.pilot ? staff.length === 1 : staff.length > 1) && staff.every(st => st.passkeys.length > 0 && st.passkeys.every(k => !!k.publicKey && !!k.verifiedAt)),
+    r.pilot ? "請確認試辦名冊和裝置驗證" : "請先邀請第二位人員並完成裝置驗證", 409);
   return {
-    topic: "directory", summary: "保留 " + staff.length + " 名人員與原有權限，首次建立加密私密目錄",
+    topic: "directory", summary: (retry ? "重新核准未安裝的目錄，" : "") + "保留 " + staff.length + " 名人員與原有權限，首次建立加密私密目錄",
     evidence: candidate.keys, expires: r.expires,
-    base: hashOf([r.anchor, r.restore, s.activation?.claimed, s.siteSettings, staff.map(operatorFingerprint), candidate.keys]),
+    base: hashOf([r.anchor, r.restore, s.activation?.claimed, s.siteSettings, staff.map(operatorFingerprint), candidate.keys, ...(retry ? [prior.decision.id] : [])]),
   };
 }
 
 type Install = { anchor: string; operation: string; snapshot: string; audit: string; restore: string;
   keys: string; issued: number; expires: number; verified: "stopped-and-restored" };
 
-// Info: (20261225 - Luphia) 僅於停機後、任何背景工作啟動前執行。外部雙簽核對最新離線備份、稽核尾端及站內兩位覆核者的決議。
+// Info: (20261226 - Luphia) 停機後由保管雙簽核對最新還原、稽核尾端及與當版名冊相符的站內決議。
 export async function installDirectory() {
   const input = process.env.CAFECA_INSTALL_DIRECTORY;
   if (!input || process.env.CALOUD_ENV === "verify") return;

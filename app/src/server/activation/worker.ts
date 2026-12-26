@@ -4,8 +4,9 @@ import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import type { Hex, PublicClient } from "viem";
 import { signedRelease } from "./approval";
+import { planPin } from "./pilot";
 import { hexDigest } from "./contracts";
-import { preflight, verifyPlan, type WorkOrder } from "./deployment";
+import { preflight, verifiedOrder, type WorkOrder } from "./deployment";
 import { finalizedStep, verifyRaw, type Compiled } from "./transactions";
 import { certified, exact, hashOf, preapprovedKey, requireCondition, station, withinWindow } from "./trust";
 
@@ -28,22 +29,13 @@ function claim(dir: string, key: string, digest: string, hash: Hex) {
 export async function dispatchProof(payload: unknown, anchor: string) {
   exact(payload, "order authorization signed");
   const order = payload.order as WorkOrder;
-  exact(order, "request decision");
-  exact(order.decision, "id candidate topic release base digest reason summary author operator key issued expires approver reviewer approved");
   const site = station();
   const r = signedRelease(anchor);
-  const { b, built } = verifyPlan(order.request, r);
-  const d = order.decision;
+  const { b, built, d } = verifiedOrder(order, r);
   const auth = certified<Dispatch>("dispatch", payload.authorization, [preapprovedKey("WORKER"), ...site.custodians]);
   exact(auth, "order anchor release issued expires hashes");
   const raw = payload.signed;
-  requireCondition(d.topic === "deploy" && d.candidate === hashOf(order.request) &&
-    d.digest === hashOf([d.release, d.topic, d.base, d.reason, d.summary, b, order.request]) &&
-    d.release === hashOf(r) && d.author !== d.approver && d.operator !== d.reviewer &&
-    r.operators.includes(d.operator) && r.operators.includes(d.reviewer) &&
-    [d.issued, d.approved, d.expires].every(Number.isSafeInteger) && d.issued >= Math.max(b.issued, r.issued) &&
-    d.issued <= d.approved && d.approved <= auth.issued && d.approved < d.expires && d.expires - d.issued <= 300_000 &&
-    auth.order === hashOf(order) && auth.release === d.release && auth.anchor === anchor &&
+  requireCondition(d.approved <= auth.issued && auth.order === hashOf(order) && auth.release === d.release && auth.anchor === anchor &&
     withinWindow(auth.issued, auth.expires, 300_000) && auth.expires <= Math.min(d.expires, b.expires, r.expires) &&
     Array.isArray(raw) && Array.isArray(auth.hashes) && auth.hashes.length === raw.length &&
     raw.length + b.completed.length === built.steps.length, "DISPATCH_UNVERIFIED");
@@ -53,15 +45,27 @@ export async function dispatchProof(payload: unknown, anchor: string) {
     requireCondition(hexDigest(auth.hashes[i]) && auth.hashes[i] === hash, "SIGNED_ORDER_CHANGED");
     steps.push({ raw: transaction as Hex, hash });
   }
-  return { built, b, steps, expires: auth.expires };
+  return { built, b, steps, expires: auth.expires, pin: r.pilot && planPin(r.pilot) };
 }
 
 export type Delivery = { raw: Hex; hash: Hex };
 
 export async function deliver(client: PublicClient, built: Compiled, chainId: number, prefix: Hex[], steps: Delivery[],
-  dir: string, expires: number, ready: () => Promise<number>, submit: boolean) {
+  dir: string, expires: number, ready: () => Promise<number>, submit: boolean, pin?: string) {
   const stat = lstatSync(dir);
   requireCondition(stat.isDirectory() && stat.uid === process.getuid?.() && (stat.mode & 0o077) === 0, "LEDGER_PRIVATE_REQUIRED");
+  // Info: (20261226 - Luphia) 使用站台專屬的持久日誌保留兩張計畫的共同摘要，換版、逾時或重啟不重設預算。
+  if (pin) {
+    const name = join(dir, "pilot-plan.json");
+    if (lstatSync(name, { throwIfNoEntry: false })) {
+      requireCondition(readFileSync(name, "utf8") === JSON.stringify({ pin }), "PILOT_PLAN_LOCKED");
+    } else if (submit) {
+      requireCondition(Date.now() < expires, "DISPATCH_EXPIRED");
+      writeFileSync(name, JSON.stringify({ pin }), { flag: "wx", mode: 0o600, flush: true });
+      const fd = openSync(dir, "r");
+      try { fsyncSync(fd); } finally { closeSync(fd); }
+    }
+  }
   const done = prefix.slice();
   const height = await ready();
   if (!submit) {

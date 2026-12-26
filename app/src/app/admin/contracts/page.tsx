@@ -69,8 +69,8 @@ export default function ContractsPage() {
       </Notice>}
       {complete && <Notice tone="ok">第 {data?.revision} 版已生效。請重新載入已開啟的錢包頁面。若本次為鏈重置，請前往<Link className="underline" href="/admin/chain">鏈重置復原</Link>檢查待處理項目。</Notice>}
       {data?.managed && <Notice tone="brand">
-        <Link href="/admin/activation" className="font-semibold underline">前往開站檢查</Link>
-        <p className="mt-1">匯入既有合約、建立部署計畫或重新驗證歷史版本。每項操作都需站外簽章及兩位管理員覆核。</p>
+        <Link href="/admin/activation#contracts" className="font-semibold underline">前往開站檢查</Link>
+        <p className="mt-1">核對現有合約或建立部署工單，經站外簽署、收據核對和讀回後生效。正式站採雙人覆核，已授權試辦站採同一人兩把 Passkey。</p>
       </Notice>}
       {data && !data.managed && !target && <Editor key={data.revision} data={data} onSaved={(revision) => { setComplete(false); setTarget(revision); window.scrollTo(0, 0); }} />}
     </AdminPage>

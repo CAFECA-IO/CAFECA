@@ -26,6 +26,8 @@
 
 函式回傳 `checks` 和 `outstanding`。後者列出必須補驗的項目。驗收者獨立核對拒絕、撤權、換鑰、日誌與資格條件後才可簽署完整報告。每一個 client ID 和完整 scope 分開核准。遇拒絕、失效或暫時無法核對時立即停用該次授權。續期和改版均須重新驗收，不能自動降級。
 
+若站台採用[單人試辦](caloud-pilot.md#兩個獨立驗收後端)，每家機構獨立執行 `exerciseInstitution`。在各自的後端驗章，僅傳回本輪摘要，由驗收人員離線 `mergeInstitutions`。最小範圍可用 [openid 範例](../app/examples/private-pilot/site.ts)。登記回呼固定為 HTTPS 來源加 `/callback`，不可交換機構密鑰、登入權杖或原始使用者代號。
+
 ## 串接後端
 
 使用 [Node.js SDK](../app/sdk/cafeca-private.ts) 和 `jose`。`institution` 取自伺服器設定，包含 `issuer`、`clientId`、`secret`、`redirect`。下面的 `attempts` 為機構自己的短期儲存，需綁定發起登入的瀏覽器工作階段。`takeOnce` 要以單一交易讀取並刪除待驗資料。`absoluteCallback` 由已釘選的公開來源和原始回呼路徑組成。

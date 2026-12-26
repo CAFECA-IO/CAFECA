@@ -3,9 +3,10 @@ import type { Hex, PublicClient } from "viem";
 import { BORG_NODE } from "../borg-node";
 import { ownerConfig } from "../borg/config";
 import type { Store } from "../store";
-import { release, type Decision, type Release, type Review } from "./approval";
+import { decisionRoster, release, type Decision, type Release, type Review } from "./approval";
 import { projectReader } from "./contract-chain";
-import { finalized, hexDigest } from "./contracts";
+import { finalized, hexDigest, requireLiveContracts } from "./contracts";
+import { pilotOrder, planPin } from "./pilot";
 import { program, type Program } from "./program";
 import { finalizedStep, remaining, type Compiled } from "./transactions";
 import { certified, exact, hashOf, preapprovedKey, requireCondition, withinWindow, type Certificate } from "./trust";
@@ -26,7 +27,23 @@ export function verifyPlan(candidate: unknown, r: Release) {
   const built = program(b.plan, b.chainId);
   requireCondition(b.digest === built.digest && Array.isArray(b.completed) && b.completed.length < built.steps.length &&
     b.completed.every(hexDigest) && b.completed.length === new Set(b.completed).size, "PLAN_MISMATCH");
+  if (r.pilot) pilotOrder(r.pilot, built, b.revision);
   return { b, built };
+}
+
+export function verifiedOrder(order: WorkOrder, r: Release) {
+  exact(order, "request decision");
+  const d = order.decision;
+  exact(d, "id candidate topic release base digest reason summary author operator key issued expires approver reviewer approved" +
+    (r.pilot ? " confirmationKey" : ""));
+  const { b, built } = verifyPlan(order.request, r);
+  decisionRoster(d, r);
+  requireCondition(d.topic === "deploy" && d.candidate === hashOf(order.request) &&
+    d.digest === hashOf([d.release, d.topic, d.base, d.reason, d.summary, b, order.request]) &&
+    withinWindow(d.issued, d.expires, 300_000) && d.issued >= Math.max(b.issued, r.issued) &&
+    Number.isSafeInteger(d.approved) && d.issued <= d.approved && d.approved <= Date.now() &&
+    d.expires <= Math.min(b.expires, r.expires), "ORDER_NOT_CURRENT");
+  return { built, b, d };
 }
 
 export async function preflight(client: PublicClient, built: Compiled, done: Hex[], height: number, chainId: number) {
@@ -54,12 +71,19 @@ export async function deploymentReview(s: Store, candidate: unknown) {
   const a = s.activation;
   const owner = b.plan.kind === "owner";
   const previous = a?.order;
+  if (r.pilot) {
+    requireCondition(a?.directory?.installed && (!a.pilotPlans || a.pilotPlans === planPin(r.pilot)), "PILOT_PLAN_LOCKED", 409);
+    if (owner) {
+      await requireLiveContracts(s);
+    }
+  }
   requireCondition(b.revision === (a?.contracts?.current.revision ?? 0) &&
     (owner ? (!ownerConfig(s.borgSettings ?? {}).ownerFactory.value && !Object.keys(s.borgOwners ?? {}).length) :
       !a?.contracts && !Object.keys(s.identities ?? {}).length), "USE_EXISTING_DEPLOYMENT", 409);
   if (previous) {
     const prior = previous.request.body;
-    requireCondition(previous.decision.expires <= Date.now() && hashOf(prior) !== hashOf(b) &&
+    const settled = owner && r.pilot && prior.plan.kind === "wallet" && a?.contracts?.current.manifest.body.receipts;
+    requireCondition((previous.decision.expires <= Date.now() || settled) && hashOf(prior) !== hashOf(b) &&
       (prior.plan.kind !== b.plan.kind || (prior.digest === b.digest && b.completed.length >= prior.completed.length &&
         prior.completed.every((hash, i) => hash === b.completed[i]))), "RECONCILE_PREVIOUS_ORDER", 409);
   }

@@ -16,9 +16,9 @@ async function run() {
   const st = lstatSync(file);
   requireCondition(st.isFile() && st.nlink === 1 && st.size <= 2_097_152 && (st.mode & 0o077) === 0 && st.uid === process.getuid?.(),
     "PRIVATE_PACKET_REQUIRED");
-  const { b, built, steps, expires } = await dispatchProof(JSON.parse(readFileSync(file, "utf8")), anchor);
+  const { b, built, steps, expires, pin } = await dispatchProof(JSON.parse(readFileSync(file, "utf8")), anchor);
   const client = projectReader();
-  return deliver(client, built, BORG_NODE.chainId, b.completed, steps, dir, expires, async () => (await finalized()).height, mode === "submit");
+  return deliver(client, built, BORG_NODE.chainId, b.completed, steps, dir, expires, async () => (await finalized()).height, mode === "submit", pin);
 }
 run().then(result => console.log(JSON.stringify(result))).catch(() => {
   console.error("DEPLOYMENT_STOPPED 請核對派送授權、節點、nonce、餘額、日誌與最終收據，結果不明時禁止重送");

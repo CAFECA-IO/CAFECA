@@ -2,7 +2,7 @@
 
 本頁說明新站部署。舊站配對、演練及雙卷切換已[獨立封存](archive/legacy-migration.md)。既有環境若曾啟用移交，請先確認原始掛載與停寫狀態，不可直接套用新設定。
 
-**先確認站台和實際掛載。** 在原專案保留已核准的啟動命令和 `app-data-v2`。新站從[開站操作手冊](caloud-operations.md)開始，先核對備份、卷和站台用途，再由首位與第二位管理員完成 Passkey 和備援。需要私密登入時，在有會員或業務資料之前先核准安裝目錄。禁止用空檔覆蓋原卷。
+**先確認站台和實際掛載。** 在原專案保留已核准的啟動命令和 `app-data-v2`。新站從[開站操作手冊](caloud-operations.md)開始，先核對備份、卷和站台用途，正式用途由兩位管理員各自完成 Passkey 和備援。單人試辦則由原認領人依[專用流程](caloud-pilot.md)完成備援與站外名冊核准。需要私密登入時，在有會員或業務資料之前先核准安裝目錄。禁止用空檔覆蓋原卷。
 
 ## 匯入與驗證
 
@@ -79,22 +79,22 @@ flowchart LR
 | --- | --- |
 | 網址 | 認領時 `CALOUD_ORIGIN`、`PUBLIC_ORIGIN` 與 `CAFECA_STATION` 的 HTTPS 來源須完全一致。暫用 `*.caloud.tw` 只接受 `pilot`。RP ID 使用完整主機名。 |
 | 工作階段與排程 | `SESSION_SECRET` 和 `CRON_SECRET` 各自獨立，亦可由平台產生。設定 `CAFECA_RECORD_SECRET` 後不得以工作階段密鑰替代。換鑰時先離線驗證資料可重開。 |
-| 網路與合約 | 映像預設 `borgchain`，chain ID 為 `28222`。`CAFECA_BORG_NODE=1` 固定內網節點。託管站只載入雙人核准的合約版本，忽略 `CAFECA_DEPLOYMENT` 與本機檔案。 |
+| 網路與合約 | 映像預設 `borgchain`，chain ID 為 `28222`。`CAFECA_BORG_NODE=1` 固定內網節點。託管站只載入經核准的合約版本。正式站維持雙人核准，單人試辦另需固定計畫及完整收據。兩者均忽略 `CAFECA_DEPLOYMENT` 與本機檔案。 |
 | 錢包與存證 | 代送 `OPERATOR_PRIVATE_KEY`、存證 `ANCHOR_PRIVATE_KEY` 須分離，部署者私鑰不進網站。代付、復原分別核對 `PAYMASTER_SIGNER_KEY`、`GUARDIAN_ROOT_KEY` 與 `GUARDIAN_SEED`。 |
 | 發卡、票券與支付 | 只在啟用相應功能時配置專用的 `CARD_ISSUER_KEY`、`MERCHANT_KEY`、`VISA_OPERATOR_KEY`，同樣需要執行期機密隔離。 |
 | 實名與管理 | 原型僅用於開發。正式簽發配置 `PKCS11_KYC_SIGNER_LABEL`。管理者見[註冊首位管理員](#註冊首位管理員)。 |
-| 機構登入 | 預設關閉。有兩位管理員後走[受限初始化](caloud-operations.md#建立私密目錄)。驗收通過前僅核准的三個測試帳戶可以試辦。機構密鑰、站台密鑰與簽章端都要分離。 |
+| 機構登入 | 預設關閉。依名冊類型走[受限初始化](caloud-operations.md#建立私密目錄)。驗收通過前僅核准的三個測試帳戶可以試辦。機構密鑰、站台密鑰與簽章端都要分離。 |
 | 外部服務 | Email 驗證與通知需 `SMTP_URL`、`MAIL_FROM`。聊天可設定 `DROPHERE_URL`，帳號刪除通知需與 DropHere 共用 `DROPHERE_WEBHOOK_SECRET`。 |
 
 ### 註冊首位管理員
 
 1. 依[準備站台](caloud-operations.md#準備站台)取得外部雙簽認領摘要。Caloud 不接受 `admin:setup` 的第一版驗證碼或 `KYC_REVIEW_TOKEN`。已有人員、停寫、錯卷、無法確認新站時停止。
 2. 在 `/admin` 先確認網站名稱和 HTTPS 網址。輸入一次性認領碼。用裝置建立後台專用 Passkey，再以同一把登入以完成認領。取消第二步時可在期限內繼續。首位只有 `admin`。
-3. 移除 `CAFECA_ADMIN_SETUP`，正式模式依手冊設定 `CAFECA_ALLOW_NO_BOOTSTRAP=1`。核對重啟後認領仍關閉，再於 `/admin/staff` 邀請另一位管理員。兩人各完成備援裝置和獨立登入。到 `/admin/activation` 查看指紋及待辦，交保管人分別確認名冊。
+3. 移除 `CAFECA_ADMIN_SETUP`，正式模式依手冊設定 `CAFECA_ALLOW_NO_BOOTSTRAP=1`。核對重啟後認領仍關閉，一般流程再於 `/admin/staff` 邀請另一位管理員。兩人各完成備援裝置和獨立登入。到 `/admin/activation` 查看指紋及待辦，交保管人分別確認名冊。
 
 ### 管理後台設定合約地址
 
-從 `/admin/contracts` 查看現況，使用 `/admin/activation` 匯入簽章清單。先比對版本、同鏈證明、程式、治理及權限。兩位人員各用當次 Passkey 提案及核准，等待應用重新載入、重掃事件，再從瀏覽器讀回確認。原始 JSON、任意 RPC 或單人覆寫不能套用到託管站。主人合約工廠另行核准，詳見[合約流程](caloud-operations.md#核對與套用合約)。
+從 `/admin/contracts` 查看現況，使用 `/admin/activation` 匯入簽章清單。先比對版本、同鏈證明、程式、治理及權限。正式站由兩位人員各用當次 Passkey 提案及核准，等待應用重新載入、重掃事件，再從瀏覽器讀回確認。原始 JSON、任意 RPC 或單人覆寫不能套用到託管站。主人合約工廠另行核准，詳見[合約流程](caloud-operations.md#核對與套用合約)。
 
 ### 已有部署或新建合約
 

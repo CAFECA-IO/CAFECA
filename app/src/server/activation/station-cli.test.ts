@@ -4,6 +4,7 @@ import { chmodSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, wr
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { test } from "node:test";
+import { syntheticPlans, testOrigin } from "@/test/pilot";
 import { grantDigest, type Grant } from "./control";
 import { certified, decodeSetting, hashOf } from "./trust";
 
@@ -11,8 +12,8 @@ test("離線工具原碼不上傳，兩名保管人不可共用簽章，錯用�
   const home = mkdtempSync(join(tmpdir(), "cafeca-station-cli-"));
   t.after(() => rmSync(home, { force: true, recursive: true }));
   const cwd = resolve(import.meta.dirname, "../../..");
-  function run(args: string[], success = true, env = {}) {
-    const result = spawnSync(process.execPath, ["--conditions", "react-server", "--import", "tsx", "scripts/station.mts", ...args],
+  function run(args: string[], success = true, env = {}, script = "station") {
+    const result = spawnSync(process.execPath, ["--conditions", "react-server", "--import", "tsx", "scripts/" + script + ".mts", ...args],
       { cwd, encoding: "utf8", timeout: 20_000, env: { HOME: home, NODE_ENV: "test", PATH: process.env.PATH, ...env } });
     assert.equal(result.status === 0, success, "station " + args[0]);
     return result.stdout.trim();
@@ -56,6 +57,30 @@ test("離線工具原碼不上傳，兩名保管人不可共用簽章，錯用�
   run(["combine", "claim", request, profile, sig, sig], false);
   run(["sign", "release", request, a.key], false);
   run(["keygen"], false, { CALOUD_ENV: "production" });
+  const write = (name: string, value: unknown) => {
+    const file = join(home, name + ".json");
+    writeFileSync(file, JSON.stringify(value), { mode: 0o600 });
+    return file;
+  };
+  const pilotSite = write("pilot", { ...site, origin: testOrigin, rpId: new URL(testOrigin).hostname, environment: "production" });
+  const plans = syntheticPlans();
+  const roster = write("roster", { origin: testOrigin, project: site.project, anchor: hashOf(site), commit: "c".repeat(40),
+    trust: hashOf("authorities"), operators: [hashOf("admin")], credentials: [hashOf(1), hashOf(2)].sort() });
+  const evidence = write("review", { image: hashOf("image"), compose: hashOf("compose"), runner: hashOf("runner"),
+    restore: hashOf("restore"), callbacks: [], scopes: ["openid"], expires: Date.now() + 600_000 });
+  const sources = ["release", pilotSite, roster, evidence, write("wallet", plans.wallet), write("owner", plans.owner)];
+  const policy = JSON.parse(run(sources, true, {}, "pilot"));
+  const input = write("request", policy);
+  assert.equal(JSON.parse(run(["review", pilotSite, input], true, {}, "pilot")).limits.maximum, "22055820050000000");
+  run(sources, false, { CALOUD_ENV: "production" }, "pilot");
+  run(["sign", "pilot-release", input, a.key, profile], false);
+  run(["sign", "release", input, a.key], false);
+  const signPilot = (key: string) => run(["sign", "pilot-release", input, key, pilotSite]);
+  const one = signPilot(a.key), two = signPilot(b.key);
+  const joined = run(["combine", "pilot-release", input, pilotSite, one, two]);
+  assert.ok(joined.startsWith("CAFECA_RELEASE=") && joined.length <= 32768);
+  assert.deepEqual(certified("pilot-release", decodeSetting(joined.split("=")[1]), custodians), policy);
+  run(["combine", "pilot-release", input, pilotSite, one, one], false);
   chmodSync(a.key, 0o644);
   run(["sign", "claim", request, a.key], false);
 });

@@ -1,0 +1,116 @@
+import "server-only";
+import { BORG_NODE } from "@/server/borg-node";
+import type { Staff, Store } from "@/server/store";
+import type { Deployment } from "@/lib/config";
+import type { Release } from "./approval";
+import { components, type Roles } from "./contract-policy";
+import { program, type Program } from "./program";
+import { digestPattern, exact, hashOf, requireCondition, type Station } from "./trust";
+
+// Info: (20261226 - Luphia) 只接受兩位保管金鑰另簽的 Caloud 試辦發布。站台用途、卷和世代仍由原認領指紋決定。
+export const pilotBudget = 23_000_000_000_000_000n;
+export const pilotScopes = ["openid", "openid l2", "openid l2 pairwise_id"] as const;
+export type PilotPolicy = {
+  v: 1; origin: string; project: string; chainId: number; genesis: string; budgetWei: string;
+  credentials: string[]; callbacks: string[]; scopes: string[]; wallet: Program; owner: Program;
+};
+
+function pilotBinding(site: Station) {
+  return site.purpose === "pilot" && site.environment === "production" && site.origin === "https://" + site.rpId &&
+    /^[a-z0-9][a-z0-9-]{0,62}\.caloud\.tw$/.test(site.rpId);
+}
+
+export function pilotSite(site: Station) {
+  return pilotBinding(site) && process.env.CAFECA_MODE !== "production" &&
+    process.env.CAFECA_ENV !== "production" && process.env.CAFECA_BORG_NODE === "1" &&
+    process.env.BORG_CHAIN_ID === String(BORG_NODE.chainId);
+}
+
+export function credentialPins(st: Staff) {
+  return st.passkeys.filter(k => k.verifiedAt && k.publicKey).map(k => hashOf(k.credentialId)).sort();
+}
+
+export function verifySoloRoster(s: Store, r: Release, st: Staff) {
+  const p = r.pilot;
+  requireCondition(p && st.active && !s.activation?.recovery?.active && s.activation?.claimed.staff === st.id &&
+    (!s.activation.pilotPlans || s.activation.pilotPlans === planPin(p)) &&
+    (!s.activation.pilotClients || s.activation.pilotClients === hashOf([...p.callbacks].sort())) &&
+    Object.values(s.staff ?? {}).filter(v => v.active && v.roles.includes("admin")).length === 1 &&
+    st.roles.length === 1 && st.roles[0] === "admin" &&
+    hashOf(credentialPins(st)) === hashOf(p.credentials) &&
+    new Set(st.passkeys.filter(k => k.verifiedAt && k.publicKey).map(k => k.qx.toLowerCase() + k.qy.toLowerCase())).size === p.credentials.length,
+  "PILOT_ROSTER_CHANGED", 403);
+}
+
+// Info: (20261226 - Luphia) 一份政策一次綁定兩張工單及所有 nonce。續接只能扣掉已終局的前綴，換發布不能重新取得另一筆額度。
+export const planPin = (p: PilotPolicy) => hashOf([p.chainId, p.genesis, p.wallet, p.owner]);
+let cached: { pin: string; wallet: ReturnType<typeof program>; owner: ReturnType<typeof program> } | undefined;
+function plans(p: PilotPolicy) {
+  const pin = planPin(p);
+  if (cached?.pin === pin) return cached;
+  const wallet = program(p.wallet, p.chainId), owner = program(p.owner, p.chainId);
+  const a = wallet.plan.roles, b = owner.plan.roles;
+  requireCondition(p.wallet.kind === "wallet" && p.owner.kind === "owner" && a.threshold === 2 && a.members.length === 3 &&
+    wallet.steps.length === 29 && owner.steps.length === 1 &&
+    b.threshold === a.threshold && b.deployer === a.deployer && hashOf(b.members) === hashOf(a.members) &&
+    p.owner.nonce === p.wallet.nonce + wallet.steps.length &&
+    BigInt(p.wallet.maximum) === wallet.ceiling && BigInt(p.owner.maximum) === owner.ceiling &&
+    wallet.ceiling + owner.ceiling <= pilotBudget, "PILOT_BUDGET_OR_COUNCIL");
+  cached = { pin, wallet, owner };
+  return cached;
+}
+
+export function pilotLimits(p: PilotPolicy) {
+  const { wallet, owner } = plans(p);
+  const maximum = wallet.ceiling + owner.ceiling;
+  return {
+    maximum: String(maximum), remaining: String(pilotBudget - maximum), limit: p.budgetWei,
+    deposit: p.wallet.roles.wallet!.deposit, stake: p.wallet.roles.wallet!.stake,
+    orders: [wallet, owner].map(b => ({ kind: b.plan.kind, digest: b.digest, nonce: b.plan.nonce, count: b.steps.length,
+      principal: String(b.principal), fee: String(b.fee), maximum: String(b.ceiling) })),
+  };
+}
+
+export function validatePilot(p: PilotPolicy, site: Station) {
+  exact(p, "v origin project chainId genesis budgetWei credentials callbacks scopes wallet owner");
+  requireCondition(pilotBinding(site) && p.v === 1 && p.origin === site.origin && p.project === site.project &&
+    p.chainId === BORG_NODE.chainId && p.genesis === BORG_NODE.genesis && p.budgetWei === String(pilotBudget),
+  "PILOT_SITE_MISMATCH", 403);
+  requireCondition(Array.isArray(p.credentials) && p.credentials.length >= 2 && p.credentials.length <= 32 &&
+    p.credentials.every((x, i) => typeof x === "string" && digestPattern.test(x) && (!i || x > p.credentials[i - 1])),
+  "PILOT_BACKUP_REQUIRED");
+  requireCondition(Array.isArray(p.scopes) && p.scopes.length >= 1 && p.scopes.length <= pilotScopes.length &&
+    p.scopes.every((v, i) => v === pilotScopes[i]), "PILOT_SCOPE_INVALID");
+  requireCondition(Array.isArray(p.callbacks) && [0, 2].includes(p.callbacks.length), "PILOT_CALLBACKS_REQUIRED");
+  const hosts = new Set([site.rpId]);
+  for (const uri of p.callbacks) {
+    const u = typeof uri === "string" && URL.parse(uri);
+    requireCondition(u && u.protocol === "https:" && !u.port && u.origin + "/callback" === uri && !hosts.has(u.hostname) &&
+      /^(?:[a-z0-9][a-z0-9-]*\.)+[a-z]{2,63}$/.test(u.hostname) && !/\.(?:example|test|invalid|localhost|local)$/.test(u.hostname),
+    "PILOT_CALLBACKS_INVALID");
+    hosts.add(u.hostname);
+  }
+  plans(p);
+}
+
+export function pilotOrder(p: PilotPolicy, b: ReturnType<typeof program>, revision: number) {
+  const expected = plans(p);
+  requireCondition((b.plan.kind === "wallet" && revision === 0 && expected.wallet.digest === b.digest) ||
+    (b.plan.kind === "owner" && revision >= 1 && expected.owner.digest === b.digest), "PILOT_ORDER_CHANGED", 409);
+}
+
+export function pilotClient(p: PilotPolicy, client: { redirect?: unknown; login?: unknown; disclosureRp?: unknown }) {
+  requireCondition(typeof client.redirect === "string" && p.callbacks.includes(client.redirect) &&
+    client.login === "A" && !client.disclosureRp, "PILOT_CLIENT_NOT_ALLOWED", 403);
+}
+
+export function pilotWallet(p: PilotPolicy, d: Deployment, roles: Roles) {
+  const { wallet } = plans(p);
+  const fields = components(wallet.wallet as Deployment);
+  requireCondition(d.deployed && hashOf(roles) === hashOf(p.wallet.roles) && fields.length === components(d).length &&
+    fields.every(k => wallet.wallet[k]?.toLowerCase() === d[k]?.toLowerCase()), "PILOT_WALLET_CHANGED", 409);
+}
+
+export function pilotOwner(p: PilotPolicy, factory: string) {
+  requireCondition(plans(p).owner.ownerFactory?.toLowerCase() === factory.toLowerCase(), "PILOT_FACTORY_CHANGED", 409);
+}

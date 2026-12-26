@@ -31,6 +31,24 @@ async function checkCall(built: Compiled, step: Step, data: Hex) {
   }
 }
 
+// Info: (20261226 - Luphia) 隔離簽署前先核對多簽成員、順序、完整呼叫與交易欄位。這個函式不接受私鑰。
+export async function unsignedBatch(built: Compiled, offset: number, chainId: number, signatures: Record<string, Hex[]>) {
+  const steps = built.steps.slice(offset);
+  requireCondition(Number.isSafeInteger(offset) && offset >= 0 && steps.length && signatures && typeof signatures === "object" &&
+    !Array.isArray(signatures) && Object.keys(signatures).length === steps.filter(s => s.council).length, "COUNCIL_SIGNATURES_REQUIRED");
+  return Promise.all(steps.map(async (step, i) => {
+    const c = step.council;
+    if (c) requireCondition(Array.isArray(signatures[c.digest]) && signatures[c.digest].length === built.plan.roles.threshold,
+      "COUNCIL_SIGNATURES_REQUIRED");
+    const data = c ? encodeFunctionData({ abi: executeAbi, functionName: "execute",
+      args: [c.target, c.value, c.call, signatures[c.digest]] }) : step.data;
+    const tx = { type: "eip1559" as const, chainId, nonce: step.nonce, to: step.to, value: step.value, gas: step.gas, data,
+      maxFeePerGas: BigInt(built.plan.maxFee), maxPriorityFeePerGas: BigInt(built.plan.priority) };
+    await verifyFields(built, offset + i, chainId, { ...tx, from: built.plan.roles.deployer });
+    return tx;
+  }));
+}
+
 type Fields = {
   from: Address; type?: string; chainId?: number; nonce?: number; to?: Address | null; data?: Hex;
   gas?: bigint; value?: bigint; maxFeePerGas?: bigint; maxPriorityFeePerGas?: bigint; accessList?: readonly unknown[];
@@ -56,6 +74,10 @@ export async function verifyRaw(built: Compiled, i: number, chainId: number, raw
 }
 
 export async function finalizedStep(client: PublicClient, built: Compiled, i: number, hash: Hex, chainId: number, finalized: number) {
+  return (await verifiedReceipt(client, built, i, hash, chainId, finalized)).height;
+}
+
+export async function verifiedReceipt(client: PublicClient, built: Compiled, i: number, hash: Hex, chainId: number, finalized: number) {
   const step = built.steps[i];
   const [tx, receipt] = await Promise.all([client.getTransaction({ hash }), client.getTransactionReceipt({ hash })]);
   const block = await client.getBlock({ blockNumber: receipt.blockNumber });
@@ -69,5 +91,5 @@ export async function finalizedStep(client: PublicClient, built: Compiled, i: nu
     requireCondition(code && code.length > 2 && code === await client.getCode({ address: step.created, blockNumber: BigInt(finalized) }),
       "DEPLOYMENT_MISSING", 409);
   }
-  return Number(receipt.blockNumber);
+  return { height: Number(receipt.blockNumber), fee: receipt.gasUsed * receipt.effectiveGasPrice };
 }

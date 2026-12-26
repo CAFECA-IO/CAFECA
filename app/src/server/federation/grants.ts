@@ -1,5 +1,5 @@
 import "server-only";
-import { privatePermission } from "../activation/private";
+import { privatePermission, recordTrial } from "@/server/activation/private";
 import type { DeviceAssertion } from "../passkey-auth/device-login";
 import { accessVersion, closing, recordSecurityEvent } from "../access";
 import { read, update, type Store } from "../store";
@@ -128,7 +128,10 @@ export async function consent(p: {
       writeGrant(s, "code", code, { ...req, who, time: seconds(), version, grantVersion: grantVersion(d, c, who) }, seconds() + 60);
       recordSecurityEvent(s, { address: who.account, keyId: who.keyId }, "federation.login", opaque());
       callback.searchParams.set("code", code);
-    } else callback.searchParams.set("error", "access_denied");
+    } else {
+      recordTrial(s, c.id, req.scope);
+      callback.searchParams.set("error", "access_denied");
+    }
     return { redirect: callback.href };
   });
 }
@@ -186,6 +189,7 @@ export async function redeem(auth: Credentials, p: URLSearchParams, check: Check
       aud: c.id, sub, nonce: req.nonce, auth_time: req.time, exp, access,
       l2: q ? true : undefined, pairwise_id: pair, receipt: release ? proof : undefined,
     });
+    recordTrial(s, c.id, req.scope, req.who.account);
     return { id_token: jwt, token_type: "Bearer", access_token: access, expires_in: exp - at, scope: req.scope };
   });
 }

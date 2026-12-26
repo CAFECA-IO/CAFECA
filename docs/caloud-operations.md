@@ -45,6 +45,10 @@ npm run station -- profile "$STATION_FILE"
 
 首次開站會在業務卷建立 `.cafeca-station`，在部署卷建立 `.cafeca-seed`、`.cafeca-control`。後兩者不對外提供。核對日誌 `STATION_REQUEST` 的環境、指紋及 `first` 或前次流水號。移除準備開關前，連同新紀錄製作並驗證還原副本，核對外部紀錄。已認領或有殘缺紀錄時禁止重跑準備。
 
+## 核准方式
+
+正式站和一般雙人試辦依本頁流程。符合 [Caloud 單人試辦](caloud-pilot.md)條件的站台，認領後由本人新增並驗證備援，不必邀請第二人。只在專用的 `pilot-release` 有效時，以另一把 Passkey 確認站內開站提案。依專頁準備名冊、兩張固定工單、全量收據及兩家機構證據。站外保管、目錄安裝及派送所需的簽章不變。
+
 ## 認領與名冊
 
 站外認領機在可信位置執行下列命令。`RESTORE` 為還原驗證報告的 SHA-256 小寫十六進位摘要。`ANCHOR` 是站台指紋。各保管人僅取得 `request.json`，各自驗證原始證據及簽署，不接觸認領碼。
@@ -58,9 +62,9 @@ npm run --silent station -- combine claim "$REQUEST" "$STATION_FILE" "$SIG_A" "$
 - 只將雙簽結果 `CAFECA_ADMIN_SETUP=v2.…` 交給指定站台。原碼 `one-time-code.txt` 由指定人員經受控管道取得，禁止貼到環境變數、網址、建置或紀錄。產生後最長 24 小時，首次有效載入後最長 15 分鐘，取較早期限。重啟不展延。
 - 移除 `CAFECA_PREPARE_STATION`，帶入認領設定並重啟。指定人員在 `/admin` 核對來源，送出認領碼，再依序完成 Passkey 建立與重新登入。確認重啟後首次認領仍關閉。清除原碼及 `CAFECA_ADMIN_SETUP`。正式模式只在確認已有管理員後設定 `CAFECA_ALLOW_NO_BOOTSTRAP=1`。
 - 未認領而需換發時，先移除舊摘要並重啟以撤銷。尚未認領的正式模式此時使用準備開關並保留兩卷，確認 `STATION_REQUEST` 回報原流水號。確認無舊保留寫入後，用該號替代 `first`。不要透過刪檔重開。
-- 在 `/admin/staff` 邀請第二人。邀請碼 15 分鐘內於 `/admin/join` 使用一次。各人另為自己新增一把專用備援 Passkey，分開驗證。同步到多台裝置的同一把 Passkey 仍只算一把。角色、裝置與邀請異動需新簽章。首位只有 `admin`，不自動取得實名審核及資料調閱權。
+- 使用雙人流程時在 `/admin/staff` 邀請第二人。邀請碼 15 分鐘內於 `/admin/join` 使用一次。各人另為自己新增一把專用備援 Passkey，分開驗證。同步到多台裝置的同一把 Passkey 仍只算一把。角色、裝置與邀請異動需新簽章。首位只有 `admin`，不自動取得實名審核及資料調閱權。
 
-核准名冊前，雙方獨立核對 `/admin/activation` 的站台、信任摘要及管理人員指紋。保管人建立 [Release](../app/src/server/activation/approval.ts) 請求，同樣以 `sign release` 及 `combine release` 取得 `CAFECA_RELEASE`，重新載入同一核准版本。
+核准一般雙人名冊前，雙方獨立核對 `/admin/activation` 的站台、信任摘要及管理人員指紋。保管人建立 [Release](../app/src/server/activation/approval.ts) 請求，同樣以 `sign release` 及 `combine release` 取得 `CAFECA_RELEASE`，重新載入同一核准版本。
 
 | 欄位 | 來源 |
 | --- | --- |
@@ -71,18 +75,20 @@ npm run --silent station -- combine claim "$REQUEST" "$STATION_FILE" "$SIG_A" "$
 
 站外簽章涵蓋 UTF-8 `JSON.stringify(["CAFECA/activation/2", purpose, body])`，不可排序或更改欄位。簽章為無填充 base64url。兩把保管人金鑰按照站台清單順序排列。所有用途、欄位與期限見 [station.mts](../app/scripts/station.mts)。維運者須獨立查核真實證據，應用只驗證簽章、摘要及當前可觀測條件。
 
-開站頁各項提案必須由名冊上的不同管理員各使用新的 Passkey 挑戰。核對同一份公開資料、理由與目前版本，五分鐘內覆核。提案人不可自行核准。變更版本、名冊、來源或簽署設定時，重新取得發布證據並重新核准受影響的清單及試辦。到期時停用受影響的操作，不能繼續沿用舊證據。
+使用 `release` 的開站提案必須由名冊上的不同管理員各使用新的 Passkey 挑戰。核對同一份公開資料、理由與目前版本，五分鐘內覆核。提案人不可自行核准。變更版本、名冊、來源或簽署設定時，重新取得發布證據並重新核准受影響的清單及試辦。到期時停用受影響的操作，不能繼續沿用舊證據。
 
 ## 建立私密目錄
 
-先建立兩名管理員並驗證備援。在會員、機構或其他業務資料寫入前完成。所有未用邀請須先結清。若不需要機構登入，保持停用，不要建立空目錄。
+雙人流程先建立兩名管理員並驗證備援。符合[單人資格](caloud-pilot.md#先安裝私密目錄)時僅保留原認領人與備援憑證。在會員、機構或其他業務資料寫入前完成。所有未用邀請須先結清。若不需要機構登入，保持停用，不要建立空目錄。
 
 1. 在隔離維護環境準備同一站台資料和預計使用的獨立密鑰。設定 `CAFECA_MAINTENANCE_REVIEW=1`、`CAFECA_KEY_VERSION` 及[簽發與加密設定](identity-services.md#首次啟用)。執行 `npm run --silent station:evidence -- keys`，只交付版本摘要。禁止在執行中的網站或驗證容器做這一步。
-2. 在開站頁選首次建立目錄，兩人核准相同摘要。停止網站、排程與所有寫入者。確認稽核已送達，完整還原後在相同布局的隔離副本執行 `npm run --silent station:evidence -- snapshot`。比對站外紀錄，確認 `anchor`、`snapshot`、`audit`、`count`、`operation`、`keys`。保留兩卷原件，別改 `store.json`。
+2. 在開站頁選首次建立目錄，依核准方式確認相同摘要。停止網站、排程與所有寫入者。確認稽核已送達，完整還原後在相同布局的隔離副本執行 `npm run --silent station:evidence -- snapshot`。比對站外紀錄，確認 `anchor`、`snapshot`、`audit`、`count`、`operation`、`keys`。保留兩卷原件，別改 `store.json`。
 3. 準備 `directory` 請求，使用 `anchor, operation, snapshot, audit, restore, keys, issued, expires, verified`。不含 `count`。`restore` 核對本次還原，`verified` 固定 `stopped-and-restored`，核准後一天內簽發，效期一小時內。以 `sign directory`、`combine directory` 取得 `CAFECA_INSTALL_DIRECTORY`。
-4. 維持相同提交、設定、控制卷與業務卷，帶入安裝憑據、`CAFECA_FEDERATION=private`、核准版本和對應機密，單一程序重啟。在背景工作前核對快照、稽核和授權，保留原管理員及金鑰。確認目錄已載入、兩人皆可登入且稽核完整，移除安裝憑據並驗證重啟。任何不符請維持停寫並核對操作 ID 和還原副本。
+4. 維持相同提交、設定、控制卷與業務卷，帶入安裝憑據、`CAFECA_FEDERATION=private`、核准版本和對應機密，單一程序重啟。在背景工作前核對快照、稽核和授權，保留原管理員及金鑰。確認目錄已載入、核准名冊所有管理員皆可登入且稽核完整，移除安裝憑據並驗證重啟。任何不符請維持停寫並核對操作 ID 和還原副本。
 
 ## 核對與套用合約
+
+以下列出一般雙人流程。單人試辦只收[原計畫的交易雜湊](caloud-pilot.md#borg-工單續作及讀回)，由工具重建地址及角色。
 
 託管站預設只查既有部署。以 `GET /api/rpc/health`、[唯讀觀察](../deploy/caloud/observe.mjs)及自有節點日誌，確認完整歷史和至少五分鐘連續同高核對。暫時落後、錯鏈、重新載入、後端金鑰重掃未完成都要等。不要調低條件或改用外部 RPC。
 
@@ -119,6 +125,8 @@ npm run --silent station:evidence -- dispatch "$ORDER" "$SIGNED" > "$REQUEST"
 6. 網路中斷、收據未知或逾期時停止，保留日誌。查 nonce、原雜湊、最終收據、實際程式碼與餘額。先核對所有已完成的連續前綴，在原計畫 `completed` 按順序填入其雜湊，再核准剩餘步驟。禁止刪日誌重送。全部完成後重走獨立的 `contracts` 或 `owner` 匯入與讀回程序。
 
 ## 雙機構驗收
+
+本節為雙人流程。單人試辦須依[兩個獨立驗收後端](caloud-pilot.md#兩個獨立驗收後端)操作。所有範圍均綁定已讀回的錢包證據，結果須含本輪代號、證據摘要和實際站內活動。
 
 1. 在 `/admin/rp` 核對歸屬、精確 HTTPS 回呼、DNS 與 DPA。每家機構各自持有一次顯示的密鑰。選兩家不同主機的驗收後端，不可使用本站主機。先用最小 `openid`，第二階段才考慮實名、同人識別或收據。
 2. 在隔離維護環境使用 `npm run --silent station:evidence -- testers "$TEST_KEYS"`。新站先由測試人員在該 RP ID 備妥三把獨立驗收 Passkey，將三組 `{qx,qy}` 公開座標以陣列放入 0600 的私有檔，座標為 32 位元組小寫 `0x` 十六進位。須有已確認的錢包版本。也能輸入三個事先核對的專用測試帳戶地址。工具只輸出站內 HMAC 標記。不得使用真實會員或後台 Passkey。

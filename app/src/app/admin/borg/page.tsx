@@ -136,8 +136,8 @@ export default function AdminBorgPage() {
       width="wide"
     >
       {data?.managed && <Panel title="託管站台">
-        <p className="text-sm leading-6 text-ink-2">請由維運人員管理金鑰與節點。主人合約工廠的部署及匯入須由兩位管理員分別核准。</p>
-        <Link className="mt-2 inline-block text-sm font-medium text-brand" href="/admin/activation">前往開站檢查 →</Link>
+        <p className="text-sm leading-6 text-ink-2">請由維運人員管理金鑰與節點。正式站的主人合約工廠須雙人核准。已授權試辦站須先讀回錢包，再以兩把 Passkey 確認工廠工單和匯入。</p>
+        <Link className="mt-2 inline-block text-sm font-medium text-brand" href="/admin/activation#contracts">前往開站檢查 →</Link>
       </Panel>}
       {data && (
         <div className="rounded-2xl border border-line bg-surface p-4">

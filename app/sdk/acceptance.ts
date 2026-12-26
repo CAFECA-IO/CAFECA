@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { calculateJwkThumbprint } from "jose";
 import { acceptanceVersion, loginScopes, requiredChecks } from "../src/lib/acceptance";
 import { beginLogin, currentL2, currentLogin, finishLogin, type Attempt, type Institution } from "./cafeca-private";
@@ -81,6 +82,34 @@ export function comparePilot(scope: string, rows: Matrix) {
     ...(pairs.size ? { samePerson: 2, differentPerson: 2, differentInstitution: 2 } : {}) };
 }
 
+async function exerciseStation({ institution: c, authorize }: Runner, scope: string) {
+  const want = { pairwise: scope.includes("pairwise_id"), l2: scope.includes("l2"), receipt: scope.includes("receipt") };
+  const samples: Sample[] = [];
+  for (const account of [...schedule, "deny"] as const) {
+    const { attempt, url } = await beginLogin(c, want);
+    requireTest(attempt.scope === scope && attempt.state !== attempt.nonce);
+    const callback = await authorize(url, account === "deny" ? "A" : account, account !== "deny", structuredClone(attempt));
+    let used = false;
+    const take = async (state: string) => {
+      if (used || state !== attempt.state) return null;
+      used = true;
+      return attempt;
+    };
+    if (account === "deny") {
+      requireTest(new URL(callback).searchParams.get("error") === "access_denied");
+      const rejected = await finishLogin(c, callback, take).then(() => false, () => true);
+      requireTest(rejected && used);
+      continue;
+    }
+    const login = await finishLogin(c, callback, take);
+    requireTest(used && login.l2 === want.l2 && await currentLogin(c, login.sub, login.access));
+    if (want.l2) requireTest(await currentL2(c, login.sub, login.access));
+    requireTest(await finishLogin(c, callback, take).then(() => false, () => true));
+    samples.push({ sub: login.sub, pair: login.pairwise_id, receipt: login.receipt });
+  }
+  return samples;
+}
+
 // Info: (20261225 - Luphia) authorize 由兩家驗收後端各自實作，負責持有短期工作階段並使用真實瀏覽器及 Passkey，禁止模擬正式資格。
 export async function exerciseLogin(runners: [Runner, Runner], scope: string) {
   const [a, b] = runners.map(r => r.institution);
@@ -88,34 +117,59 @@ export async function exerciseLogin(runners: [Runner, Runner], scope: string) {
     .map(url => new URL(url).hostname)).size === 3 && (loginScopes as readonly string[]).includes(scope));
   const kid = await verifyDiscovery(a.issuer);
   const rows: Matrix = [];
-  const want = { pairwise: scope.includes("pairwise_id"), l2: scope.includes("l2"), receipt: scope.includes("receipt") };
-  for (const { institution: c, authorize } of runners) {
-    const samples: Sample[] = [];
-    for (const account of [...schedule, "deny"] as const) {
-      const { attempt, url } = await beginLogin(c, want);
-      requireTest(attempt.scope === scope && attempt.state !== attempt.nonce);
-      const callback = await authorize(url, account === "deny" ? "A" : account, account !== "deny", structuredClone(attempt));
-      let used = false;
-      const take = async (state: string) => {
-        if (used || state !== attempt.state) return null;
-        used = true;
-        return attempt;
-      };
-      if (account === "deny") {
-        requireTest(new URL(callback).searchParams.get("error") === "access_denied");
-        const rejected = await finishLogin(c, callback, take).then(() => false, () => true);
-        requireTest(rejected && used);
-        continue;
-      }
-      const login = await finishLogin(c, callback, take);
-      requireTest(used && login.l2 === want.l2 && await currentLogin(c, login.sub, login.access));
-      if (want.l2) requireTest(await currentL2(c, login.sub, login.access));
-      requireTest(await finishLogin(c, callback, take).then(() => false, () => true));
-      samples.push({ sub: login.sub, pair: login.pairwise_id, receipt: login.receipt });
-    }
-    rows.push(samples);
-  }
+  for (const runner of runners) rows.push(await exerciseStation(runner, scope));
   requireTest(kid === await verifyDiscovery(a.issuer));
   const checks = { ...comparePilot(scope, rows), issuer: 2, endpoints: 2, currentKey: 2, httpsCallbacks: 2, consent: 8, deny: 2 };
   return { version: acceptanceVersion, checks, outstanding: requiredChecks(scope).filter(k => !Object.hasOwn(checks, k)) };
+}
+
+const runHash = (run: string, field: string, value: unknown) =>
+  createHash("sha256").update(JSON.stringify(["cafeca/private-pilot/1", run, field, value])).digest();
+type StationSample = { version: string; run: string; scope: string; source: string; kid: string; tags: Sample[] };
+type Reference = { issuer: string; scope: string; pilot: string | null; parties: { id: string; origin: string }[] };
+const source = (run: string, issuer: string, client: string, redirect: string) =>
+  runHash(run, "source", [issuer, client, redirect]).toString("hex");
+const pilotScope = (scope: string) => ["openid", "openid l2", "openid l2 pairwise_id"].includes(scope);
+
+// Info: (20261226 - Luphia) 兩個機構各自保管客戶端密鑰。跨站比對只傳本輪合成身分的摘要，原始 sub、實名代號及票據不離開該後端。
+export async function exerciseInstitution(runner: Runner, scope: string, run: string): Promise<StationSample> {
+  const { issuer, clientId, redirect } = runner.institution;
+  const url = new URL(redirect);
+  requireTest(opaque(run) && pilotScope(scope) && url.protocol === "https:" && !url.port &&
+    url.origin + "/callback" === redirect && url.hostname !== new URL(issuer).hostname);
+  const kid = await verifyDiscovery(issuer);
+  const samples = await exerciseStation(runner, scope);
+  requireTest(kid === await verifyDiscovery(issuer));
+  const tags = samples.map(s => {
+    requireTest(opaque(s.sub) && !s.receipt && (scope.includes("pairwise_id") ?
+      s.pair && /^0x[0-9a-f]{64}$/i.test(s.pair) && !/^0x0+$/.test(s.pair) : !s.pair));
+    return { sub: runHash(run, "sub", s.sub).toString("base64url"),
+      ...(s.pair ? { pair: "0x" + runHash(run, "pair", s.pair.toLowerCase()).toString("hex") } : {}) };
+  });
+  requireTest(tags[0].sub === tags[3].sub && new Set(tags.map(s => s.sub)).size === 3);
+  return { version: acceptanceVersion, run, scope, source: source(run, issuer, clientId, redirect), kid, tags };
+}
+
+export function resultContext({ issuer, pilot: run, scope, parties }: Reference) {
+  requireTest(run && opaque(run) && pilotScope(scope));
+  const expected = parties.map(p => source(run, issuer, p.id, p.origin + "/callback")).sort();
+  return runHash(run, "context", [scope, expected]).toString("hex");
+}
+
+export function mergeInstitutions(reference: Reference, reports: StationSample[]) {
+  const { issuer, pilot: run, scope, parties } = reference;
+  requireTest(run && opaque(run) && pilotScope(scope) && parties.length === 2 && reports.length === 2 &&
+    parties[0].id !== parties[1].id && new Set([issuer, ...parties.map(p => p.origin)].map(url => new URL(url).hostname)).size === 3);
+  const expected = parties.map(p => source(run, issuer, p.id, p.origin + "/callback")).sort();
+  for (const r of reports) {
+    exact(r, ["version", "run", "scope", "source", "kid", "tags"]);
+    requireTest(r.run === run && r.scope === scope && r.version === acceptanceVersion && Array.isArray(r.tags) &&
+      opaque(r.kid) && r.kid === reports[0].kid && expected.includes(r.source));
+  }
+  requireTest(reports[0].source !== reports[1].source);
+  const checks = { ...comparePilot(scope, reports.map(r => r.tags)), issuer: 2, endpoints: 2, currentKey: 2,
+    httpsCallbacks: 2, consent: 8, deny: 2 };
+  const context = resultContext(reference);
+  return { version: acceptanceVersion, checks, outstanding: requiredChecks(scope).filter(k => !Object.hasOwn(checks, k)),
+    run, context };
 }

@@ -1,17 +1,20 @@
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
-import { constants, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
+import { constants, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { test } from "node:test";
 import { chromium } from "playwright-core";
+import { preparePilot } from "../../app/src/server/activation/pilot-tools.ts";
+import { syntheticPlans, testOrigin } from "../../app/src/test/pilot.ts";
 import { authority, encode } from "../../app/src/test/station.ts";
 import { controlRecord, grantDigest } from "../../app/src/server/activation/control.ts";
 import { hashOf } from "../../app/src/server/activation/trust.ts";
 import { install, localPort, runServer } from "./browser-fixtures.mjs";
 
 const hex = () => randomBytes(32).toString("hex");
-const issuer = "https://pilot.example";
+const solo = process.argv[2] === "pilot";
+const issuer = solo ? testOrigin : "https://pilot.example";
 const api = "/api/admin/session";
 const id = (page, name) => page.getByTestId(name);
 const go = (page, path) => page.goto(issuer + path, { waitUntil: "domcontentloaded" });
@@ -98,7 +101,7 @@ async function approve(page, keys) {
   return (await response.json()).approved;
 }
 
-test("託管站台首次認領、雙人邀請及備援、重啟與目錄提案在不同裝置完成", async t => {
+test(solo ? "試辦站一人雙 Passkey 與分次確認" : "託管站台首次認領、雙人邀請及備援、重啟與目錄提案在不同裝置完成", { timeout: 140_000 }, async t => {
   const original = process.cwd();
   assert(existsSync(".next/standalone/server.js"), "請先以 CAFECA_STANDALONE=1 建置");
   const root = mkdtempSync(join(tmpdir(), "cafeca-activation-"));
@@ -121,6 +124,10 @@ test("託管站台首次認領、雙人邀請及備援、重啟與目錄提案�
     CAFECA_STATION: encode(profile), CAFECA_PREPARE_STATION: "1", SESSION_SECRET: hex(), BORG_ENABLED: "0", KEY_BACKEND: "local",
     CAFECA_CONTRACT_SIGNER: authority().x, CAFECA_ACCEPTANCE_SIGNER: authority().x, CAFECA_WORKER_SIGNER: authority().x,
   };
+  if (solo) {
+    writeFileSync(join(root, "offline.cjs"), "globalThis.fetch = async () => { throw Error('TEST_NETWORK_OFF') };");
+    Object.assign(env, { CAFECA_BORG_NODE: "1", BORG_CHAIN_ID: "28222", NODE_OPTIONS: "--require ./offline.cjs" });
+  }
   process.chdir(root);
   Object.assign(process.env, env);
   const verify = { ...env, CALOUD_ENV: "verify", CAFECA_ADMIN_SETUP: "v2.invalid", KYC_REVIEW_TOKEN: hex(),
@@ -158,11 +165,22 @@ test("託管站台首次認領、雙人邀請及備援、重啟與目錄提案�
   await runServer(root, env, async () => {
     const first = await enroll(one, code, "站台測試甲");
     assert.equal(first.passkeys.length, 1);
+    if (solo) {
+      const before = await status(one);
+      assert.equal(before.pilot.credentials.length, 1);
+      assert.ok(before.pilot.eligible && !before.pilot.active && !before.pilot.request);
+      await id(one, "pilot-progress").waitFor();
+      assert.equal(await id(one, "pilot-export").count(), 0);
+    }
     const again = await enroll(backup, await invite(one));
     assert.equal(again.id, first.id);
     assert.equal(again.passkeys.length, 2);
     assert.equal((await session(one)).staff, null);
     await login(one);
+    if (solo) {
+      for (const p of [one, backup]) await p.goto("about:blank");
+      return;
+    }
     const second = await enroll(two, await invite(one, "站台測試乙"));
     assert.notEqual(first.id, second.id);
     assert.equal((await enroll(extra, await invite(two))).id, second.id);
@@ -178,17 +196,46 @@ test("託管站台首次認領、雙人邀請及備援、重啟與目錄提案�
     for (const p of [one, backup, two, extra]) await p.goto("about:blank");
   });
   delete env.CAFECA_ADMIN_SETUP;
+  if (solo) await runServer(root, env, async () => {
+    await go(one, "/admin/activation");
+    const exported = one.waitForEvent("download");
+    await id(one, "pilot-export").click();
+    const roster = JSON.parse(readFileSync(await (await exported).path(), "utf8"));
+    const statusNow = await status(one);
+    assert.equal(statusNow.release, null);
+    assert.equal(await id(one, "activation-preview").count(), 0);
+    assert.deepEqual(roster, statusNow.pilot.request);
+    assert.equal(roster.credentials.length, 2);
+    assert.equal(roster.operators.length, 1);
+    assert.equal(roster.anchor, anchor);
+    const evidence = { image: hashOf("image"), compose: hashOf("compose"), runner: hashOf("runner"), restore: hashOf("restore"),
+      scopes: ["openid"], callbacks: [], expires: Date.now() + 3_600_000 };
+    const plans = syntheticPlans();
+    env.CAFECA_RELEASE = signed("pilot-release", preparePilot(profile, roster, evidence, plans.wallet, plans.owner));
+    await one.goto("about:blank");
+  });
   await runServer(root, env, async () => {
     assert.equal(await approve(one, hashOf("test-keys")), false);
-    assert.equal(await approve(two, hashOf("test-keys")), true);
-    const ready = await status(two);
+    if (solo) {
+      await button(one, "用另一把 Passkey 確認").waitFor();
+      const pending = await status(one);
+      assert.equal(pending.pilot.limits.maximum, "22055820050000000");
+      assert.deepEqual(pending.pilot.callbacks, []);
+      assert.equal(pending.pending.length, 1);
+      assert.equal(pending.roster.length, 1);
+      await one.getByText(/尚無獲准的 HTTPS 回呼/).waitFor();
+      assert.equal(await one.getByRole("button", { name: /匯出雙站測試/ }).count(), 0);
+    }
+    const reviewer = solo ? backup : two;
+    assert.equal(await approve(reviewer, hashOf("test-keys")), true);
+    const ready = await status(reviewer);
     assert.ok(ready.directory.operation && !ready.directory.installed && ready.audit.ok);
     assert.equal(ready.pending.length, 0);
     assert.equal((await session(one)).bootstrap, false);
-    for (const page of [one, two]) {
+    for (const page of [one, reviewer]) {
       assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1));
       if (process.env.ACTIVATION_SCREENSHOTS) await page.screenshot({
-        path: join(process.env.ACTIVATION_SCREENSHOTS, "activation-" + page.viewportSize().width + ".png"),
+        path: join(process.env.ACTIVATION_SCREENSHOTS, (solo ? "pilot-" : "activation-") + page.viewportSize().width + ".png"),
       });
     }
     assert.deepEqual(leaks, []);
