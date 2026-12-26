@@ -7,7 +7,7 @@ import type { Address } from "viem";
 import { DEPLOYMENT, NETWORK } from "@/lib/config";
 import { knownIdentities, loginWithDevicePasskey, registerIdentity, saveWallet } from "@/lib/client";
 import { registerPasskey, type PasskeyInfo } from "@/lib/webauthn";
-import { CardFront } from "@/components/cafeca-card";
+import { CardPreviewTrigger } from "@/components/card-preview";
 import { PasskeyIcon } from "@/components/icons";
 import { CafecaMarkGradient } from "@/components/cafeca-logo";
 import { useWallet } from "@/components/wallet-provider";
@@ -127,9 +127,7 @@ export default function Onboarding({ mode }: { mode: "open" | "pilot" | "closed"
         </p>
       </div>
 
-      <div className="relative mx-auto mb-8 w-full max-w-[340px]">
-        <CardFront className="-rotate-3" />
-      </div>
+      <CardPreviewTrigger disabled={!!busy} />
 
       {mode === "closed" && (
         <div className="mb-4">

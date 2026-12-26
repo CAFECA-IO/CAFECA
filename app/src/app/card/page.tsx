@@ -10,7 +10,7 @@ import { createCard, getCard, type CardInfo } from "@/lib/card-sim";
 import { runOp } from "@/lib/actions";
 import { execCall } from "@/lib/userop";
 import { AppShell } from "@/components/app-shell";
-import { CardBack, CardFront } from "@/components/cafeca-card";
+import { CardPreview } from "@/components/card-preview";
 import { useCardConfirm } from "@/components/card-provider";
 import { useWallet } from "@/components/wallet-provider";
 import { Badge, Button, Notice, Panel, TxLink, errMsg, useToast } from "@/components/ui";
@@ -109,7 +109,7 @@ function CardBody() {
     });
 
   const status = bound ? (
-    <Badge tone="ok">已綁定 · 實體金鑰</Badge>
+    <Badge tone="ok">已綁定 · 模擬卡</Badge>
   ) : boundCards.length > 0 ? (
     <Badge tone="brand">已綁定（卡片不在此裝置）</Badge>
   ) : (
@@ -118,31 +118,28 @@ function CardBody() {
 
   return (
     <>
-      <div className="grid grid-cols-1 gap-3">
-        <CardFront />
-        {card && <CardBack holder={card.holder} cardNo={card.cardNo} />}
-      </div>
+      <CardPreview />
 
       <Notice tone="warn">
-        目前以瀏覽器內的「卡片模擬器」代替實體卡：金鑰是不可匯出的 P-256，簽章格式與 CTXD 協定和實體卡相同。
+        上方是卡片外觀體驗。下方的申請與綁定會使用瀏覽器內的模擬卡，綁定會變更帳戶金鑰。請保留此瀏覽器的網站資料。
       </Notice>
 
       {chain.level < 2 ? (
-        <Panel title="申請 CAFECA 實體卡" action={<Badge>需先實名</Badge>}>
+        <Panel title="申請 CAFECA 模擬卡" action={<Badge>需先實名</Badge>}>
           <p className="mb-3 text-sm text-ink-2">
-            實體卡是一把等級較高、不能被其他金鑰移除的硬體金鑰，只提供給完成實名驗證（證件＋臉部影像）的身分。
+            模擬卡可作為主金鑰，只提供給完成實名驗證（證件與臉部影像）的身分。
           </p>
           <Link href="/kyc" className="block"><Button className="w-full">先完成實名驗證</Button></Link>
         </Panel>
       ) : (
-        <Panel title="CAFECA 實體卡" action={status}>
+        <Panel title="CAFECA 模擬卡" action={status}>
           {bound && !replacing ? (
             <p className="text-sm text-ink-2">
-              新增或移除裝置、取消升級恢復等高風險操作，都需要這張卡在螢幕上確認。你的裝置金鑰無法移除這張卡；手機遺失時，用卡片可以立即把新裝置加回身分。
+              新增或移除裝置、取消升級恢復等高風險操作，需要用模擬卡核對內容並簽署。請使用綁定時的瀏覽器，裝置金鑰無法移除這張卡。
             </p>
           ) : boundCards.length > 0 && !replacing ? (
             <>
-              <p className="mb-3 text-sm text-ink-2">這個身分已綁定實體卡，但卡片（模擬器）不在此瀏覽器。實體卡以 NFC 感應即可使用。</p>
+              <p className="mb-3 text-sm text-ink-2">這個身分已綁定模擬卡，請回到綁定時的瀏覽器使用。</p>
               <Button variant="secondary" className="w-full" onClick={() => setReplacing(true)}>卡片遺失？掛失補發</Button>
             </>
           ) : (
@@ -151,17 +148,17 @@ function CardBody() {
                 <Notice tone="warn">掛失補發：新卡綁定時，舊卡會同時被註銷。這是唯一不需要舊卡本身就能移除卡片的方式，因此需要重新申請並由發卡方確認本人。</Notice>
               )}
               <ul className="space-y-1 text-sm text-ink-2">
-                <li>・電子紙螢幕：簽署前顯示真正要簽的內容（所見即所簽）</li>
-                <li>・指紋感應：私鑰不離開卡片晶片</li>
-                <li>・NFC 感應登入與恢復身分</li>
+                <li>・綁定後，請在卡背核對每一筆操作。</li>
+                <li>・按右側指紋鍵會使用瀏覽器金鑰簽署，不做生物辨識。</li>
+                <li>・簽署前可按左側取消鍵退出。</li>
               </ul>
               {!pendingOrder ? (
                 <Button className="w-full" onClick={apply} busy={busy === "apply"} disabled={!orders}>
-                  {replacing ? "申請補發" : "申請實體卡"}
+                  {replacing ? "申請補發" : "申請模擬卡"}
                 </Button>
               ) : (
                 <>
-                  <Notice tone="ok">申請已受理，卡片已寄達（模擬）。請把卡片靠近手機完成綁定。</Notice>
+                  <Notice tone="ok">申請已受理。請在要保存模擬卡的瀏覽器完成綁定。</Notice>
                   <Button className="w-full" onClick={issueAndBind} busy={busy === "card"}>
                     {replacing ? "綁定新卡並註銷舊卡" : "綁定這張卡"}
                   </Button>

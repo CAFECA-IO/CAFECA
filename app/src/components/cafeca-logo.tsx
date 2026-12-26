@@ -7,9 +7,9 @@ const MARK_VIEWBOX = "272 364.5 1235 1235";
 const TILE_VIEWBOX = "69.5 162 1640 1640";
 
 /** Info: (20260927 - Luphia) 單色標誌：顏色跟隨 currentColor（放在漸層底上用白色） */
-export function CafecaMark({ className, title }: { className?: string; title?: string }) {
+export function CafecaMark({ className, title, fill = "currentColor" }: { className?: string; title?: string; fill?: string }) {
   return (
-    <svg className={className} viewBox={MARK_VIEWBOX} fill="currentColor" role={title ? "img" : undefined} aria-hidden={title ? undefined : true}>
+    <svg className={className} viewBox={MARK_VIEWBOX} fill={fill} role={title ? "img" : undefined} aria-hidden={title ? undefined : true}>
       {title && <title>{title}</title>}
       <g transform="translate(0 1830) scale(0.1 -0.1)">
         <path d={D} />

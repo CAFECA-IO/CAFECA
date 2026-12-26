@@ -166,7 +166,7 @@ Boltchain 測試網：EntryPoint v0.8 ＋ CAFECA 合約（../contracts）
 | 項目 | 測試網做法 | 正式版 |
 | --- | --- | --- |
 | 身分建立防濫用 | 每 IP 每日 10 個身分（`MAX_IDENTITIES_PER_IP_PER_DAY`） | 裝置認證（App Attest／Play Integrity）＋Redis |
-| CAFECA 卡 | 瀏覽器卡片模擬器 | 實體卡（安全晶片驅動電子紙） |
+| CAFECA 卡 | `/start` 與 `/card` 提供[直式卡片體驗](../docs/physical-card.md)。在 `/card` 另行綁定的模擬卡可呼叫瀏覽器金鑰簽署，不驗指紋 | 卡內核對請求與指紋，電子紙顯示操作，獨立取消鍵終止尚未簽署的請求 |
 | KYC 擷取 | 證件即時拍攝（引導框偵測、自動拍攝、裝置端浮水印）＋6 動作活體（MediaPipe 臉部特徵點）；上傳只有浮水印版 | 同左，並加原生 App 裝置認證 |
 | KYC 後台 | 自建驗證已接上（OCR、活體重檢、語音、人臉比對、證號重複）；自動通過預設關閉，全部轉人工複核 `/admin/kyc` | 以真實樣本校準門檻後開啟 `KYC_AUTO_APPROVE=1`；補翻拍／深偽分類器、ISO 30107-3 送測、領補換查詢 |
 | 平台備援金鑰 | 由 `GUARDIAN_SEED`＋帳戶地址衍生 | 每帳戶於 HSM 內產生、不可匯出，簽署需雙人覆核 |

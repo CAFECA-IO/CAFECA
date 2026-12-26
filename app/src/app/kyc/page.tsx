@@ -237,8 +237,8 @@ function KycBody() {
         </Panel>
 
         <Panel title="下一步">
-          <p className="mb-3 text-sm text-ink-2">完成實名的身分可以購買 CAFECA 實體卡：卡片是另一把等級更高、不能被其他金鑰移除的實體金鑰，大額交易要在卡片螢幕上確認。</p>
-          <Link href="/card" className="block"><Button className="w-full" variant="secondary">購買 CAFECA 實體卡</Button></Link>
+          <p className="mb-3 text-sm text-ink-2">先翻到卡背試按確認與取消。完成實名後可另行申請瀏覽器模擬卡，綁定後用它核准高風險操作。</p>
+          <Link href="/card" className="block"><Button className="w-full" variant="secondary">體驗 CAFECA 卡</Button></Link>
         </Panel>
       </>
     );

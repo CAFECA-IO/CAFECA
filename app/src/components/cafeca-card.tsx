@@ -1,66 +1,89 @@
 "use client";
 
-import type { ReactNode } from "react";
+import { useId, type ReactNode } from "react";
 import { CafecaMark } from "./cafeca-logo";
-import { cx } from "./ui";
-
-/** Info: (20261207 - Luphia) 卡片正面：依設計概念（紫→橘漸層、指紋感應器、感應標誌、CAFECA MEMBER 標示；卡面不使用任何卡組織商標） */
-export function CardFront({ className }: { className?: string }) {
-  return (
-    <div
-      className={cx(
-        "brand-gradient relative aspect-[1.586] w-full overflow-hidden rounded-[18px] text-white shadow-xl",
-        className,
-      )}
-    >
-      <svg className="absolute inset-0 size-full opacity-25" viewBox="0 0 320 200" aria-hidden>
-        {[0, 1, 2, 3, 4].map((i) => (
-          <rect key={i} x={20 + i * 60} y={-20 + (i % 2) * 40} width="34" height="180" rx="17" fill="none" stroke="white" strokeWidth="1.2" transform={`rotate(35 ${37 + i * 60} 90)`} />
-        ))}
-      </svg>
-      <div className="absolute right-4 top-3.5 flex items-center gap-1.5">
-        <CafecaMark className="size-5" />
-        <span className="text-[15px] font-semibold tracking-[0.18em]">CAFECA</span>
-      </div>
-      <Contactless className="absolute right-5 top-1/2 size-5 -translate-y-1/2 opacity-90" />
-      <div className="absolute bottom-4 left-4">
-        <span className="text-[13px] font-semibold uppercase leading-none tracking-[0.14em]">CAFECA MEMBER</span>
-      </div>
-      <div className="absolute bottom-4 right-5 grid size-10 place-items-center rounded-full border border-[#f7c27a]/70">
-        <div className="size-5 rounded-[5px] bg-[#1c1420]/90" />
-      </div>
-    </div>
-  );
-}
-
-/** Info: (20260927 - Luphia) 卡片背面：電子紙螢幕＋電源鍵（依設計概念，卡片具電池與螢幕） */
-export function CardBack({ children, className, holder, cardNo }: { children?: ReactNode; className?: string; holder?: string; cardNo?: string }) {
-  return (
-    <div className={cx("relative aspect-[1.586] w-full overflow-hidden rounded-[18px] bg-white text-[#222] shadow-xl", className)}>
-      <div className="absolute right-6 top-0 h-2 w-12 rounded-b-md bg-[#8e3fa0]" />
-      <div className="absolute inset-x-4 top-5 bottom-12 overflow-hidden rounded-lg bg-epaper p-3 font-mono text-epaper-ink shadow-inner">
-        {children ?? (
-          <div className="text-xs leading-relaxed">
-            <div className="font-semibold uppercase tracking-wide">{holder ?? "CAFECA MEMBER"}</div>
-            {cardNo && <div className="mt-1 tracking-[0.2em]">{cardNo.replace(/(\d{4})/g, "$1 ").trim()}</div>}
-          </div>
-        )}
-      </div>
-      <div className="absolute bottom-3 left-4 text-[10px] text-[#8e3fa0]">0800-080-080</div>
-      <svg className="absolute bottom-2.5 right-4 size-7 text-[#8e3fa0]" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" aria-hidden>
-        <path d="M17.7 6.3a8 8 0 1 1-11.4 0" />
-        <path d="M12 2.5v8" />
-      </svg>
-    </div>
-  );
-}
+import { XIcon } from "./icons";
+import styles from "./cafeca-card.module.css";
 
 export function Contactless({ className }: { className?: string }) {
   return (
-    <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden>
-      <path d="M8.5 8a6 6 0 0 1 0 8" />
-      <path d="M12 5.5a10 10 0 0 1 0 13" />
-      <path d="M15.5 3a14 14 0 0 1 0 18" />
+    <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.85" strokeLinecap="round" aria-hidden>
+      <path d="M4 9.2a5.5 5.5 0 0 1 0 5.6M7.8 7.2a9.5 9.5 0 0 1 0 9.6M11.6 5.2a13.5 13.5 0 0 1 0 13.6M15.4 3.2a17.5 17.5 0 0 1 0 17.6" />
     </svg>
+  );
+}
+
+export type CardFinish = "graphite" | "pearl";
+
+/** Info: (20261226 - Luphia) 品牌顏色集中在卡面下方的細線。標誌的金屬光澤與沿邊紋理使用各張卡獨立的漸層。 */
+export function CardFront({ className = "", finish = "graphite" }: { className?: string; finish?: CardFinish }) {
+  const id = useId();
+  return (
+    <span className={[styles.face, styles.front, className].join(" ")} data-finish={finish} role="img" aria-label="CAFECA 直式會員卡正面">
+      <svg className={styles.lines} viewBox="0 0 270 428" fill="none" aria-hidden>
+        <defs>
+          <linearGradient id={id + "foil"} x1="0" y1="1" x2="1" y2="0">
+            <stop stopColor="var(--foil)" />
+            <stop offset=".32" stopColor="var(--shine)" />
+            <stop offset=".54" stopColor="var(--foil)" />
+            <stop offset=".78" stopColor="var(--sheen)" />
+            <stop offset="1" stopColor="var(--foil)" />
+          </linearGradient>
+          <linearGradient id={id + "arc"} x1="0" y1="0" x2="1" y2="0">
+            <stop stopColor="#8374d6" />
+            <stop offset=".29" stopColor="#c279f5" />
+            <stop offset=".57" stopColor="#f385be" />
+            <stop offset=".82" stopColor="#ffa373" />
+            <stop offset="1" stopColor="#ffd39e" />
+          </linearGradient>
+        </defs>
+        <g stroke={"url(#" + id + "arc)"}>
+          {Array.from({ length: 31 }, (_, i) => (
+            <path key={i} strokeWidth={i === 0 ? 1.4 : .76} opacity={1 - i * .029}
+              d={["M-10", 236 + 5.1 * i, "C90", 370 - 1.85 * i, 215 + 1.6 * i, 265 + 5.1 * i, 290, 100 + 7.7 * i].join(" ")} />
+          ))}
+        </g>
+      </svg>
+      <span className={styles.wordmark}>CAFECA</span>
+      <Contactless className={styles.nfc} />
+      <CafecaMark className={styles.emblem} fill={"url(#" + id + "foil)"} />
+      <span className={styles.member}>MEMBER</span>
+      <span className={styles.register} aria-hidden />
+    </span>
+  );
+}
+
+type CardBackProps = {
+  children: ReactNode;
+  className?: string;
+  finish?: CardFinish;
+  onCancel?: () => void;
+  onConfirm?: () => void;
+};
+
+/** Info: (20261226 - Luphia) 卡背依實體位置固定左側取消、右側指紋確認。語系和卡面材質均不改變鍵位。 */
+export function CardBack({ children, className = "", finish = "graphite", onCancel, onConfirm }: CardBackProps) {
+  return (
+    <div className={[styles.face, styles.back, className].join(" ")} data-finish={finish} role="group" aria-label="CAFECA 卡背面">
+      <div className={styles.engraving}><CafecaMark /> CAFECA</div>
+      <span className={styles.light} data-lit={!!onConfirm} aria-hidden />
+      <div className={styles.paper} role="status" aria-atomic="true">{children}</div>
+      <div className={styles.controls} dir="ltr">
+        <button type="button" className={styles.cancel} disabled={!onCancel} onClick={onCancel}>
+          <span><XIcon /></span>
+          取消
+        </button>
+        <button type="button" className={styles.confirm} disabled={!onConfirm} onClick={onConfirm} aria-label="按指紋確認">
+          <span aria-hidden>
+            <svg viewBox="0 0 32 32" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round">
+              <path d="M7 6.4a13.9 13.9 0 0 1 18 0M4 15.7a12 12 0 0 1 24 .1v3" />
+              <path d="M3.8 19.4c0 1-.3 2-.7 2.7m3.2 3.1c1.2-2.7 1.3-5.7 1.3-9.3a8.4 8.4 0 0 1 16.8 0c0 3.9 0 6.6-.9 10.1" />
+              <path d="M9.6 27.6c.6-1.5 1.1-3 1.3-4.8m.4-3.6v-3.3a4.7 4.7 0 1 1 9.4 0c0 5.4-.3 9.3-1.6 13M16 15.9c0 5.8-.6 9.4-2.1 13.1" />
+            </svg>
+          </span>
+          指紋確認
+        </button>
+      </div>
+    </div>
   );
 }

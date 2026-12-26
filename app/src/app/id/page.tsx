@@ -40,7 +40,7 @@ function IdBody() {
   const checks = [
     { ok: chain.level >= 2, label: "實名驗證（證件＋臉部影像）", href: "/kyc" },
     { ok: !!chain.guardian, label: "平臺備援金鑰", href: "/kyc" },
-    { ok: chain.masterMode || (keys?.cards ?? 0) > 0, label: "CAFECA 實體卡", href: "/card" },
+    { ok: chain.masterMode || (keys?.cards ?? 0) > 0, label: "CAFECA 卡", href: "/card" },
     { ok: (keys?.devices ?? 0) >= 2, label: `裝置金鑰 ${keys ? keys.devices : "—"} 把（建議至少 2 台）`, href: "/security" },
   ];
 

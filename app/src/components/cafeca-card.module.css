@@ -1,0 +1,246 @@
+/* Info: (20261226 - Luphia) 卡面顏色代表材質，與 App 的淺色與深色外觀分開。短邊是所有零件的比例尺。 */
+.face {
+  --foil: #a6a2ba;
+  --shine: #fffaf4;
+  --sheen: #e3d8ef;
+  --rim: #6a6872;
+  --letter: #e5e3e9;
+  --seat: #141419;
+  --key: #38383f;
+  --key-edge: #25252b;
+  --surface-glint: #fff3;
+  --epaper: #e9e8e2;
+  --epaper-ink: #1e1f1e;
+  position: relative;
+  display: block;
+  width: 100%;
+  aspect-ratio: 53.98 / 85.6;
+  container-type: inline-size;
+  border-radius: 6% / 3.784%;
+  overflow: hidden;
+  color: var(--letter);
+  box-shadow: 0 1px 0 var(--rim), 0 2px 0 var(--seat), 0 6px 7px -4px #07041159, 0 22px 38px -12px #1c122b45;
+  font-family: "PingFang TC", "Noto Sans TC", system-ui, sans-serif;
+  isolation: isolate;
+  line-height: 1;
+}
+
+.face[data-finish="pearl"] {
+  --foil: #494257;
+  --shine: #221932;
+  --sheen: #76677e;
+  --rim: #c3c1c0;
+  --letter: #39353f;
+  --seat: #98969d;
+  --key: #faf9f8;
+  --key-edge: #d6d3d5;
+  --surface-glint: #fffd;
+}
+
+.face::before, .face::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+}
+
+.face::before {
+  background: repeating-linear-gradient(111deg, transparent 0 1px, #fff 1.2px 1.5px, transparent 1.75px 3px);
+  opacity: .035;
+}
+
+.face::after {
+  box-shadow: inset 0 1px 1px #fffd, inset 1px 0 1px #ffffff59, inset 0 -1px 1px #11111b66, inset 0 0 0 1px #35304b42;
+}
+
+.front {
+  background:
+    radial-gradient(ellipse 58% 36% at 104% 63%, #f9815959, transparent 86%),
+    radial-gradient(ellipse 98% 39% at 37% 72%, #b247963b, transparent 96%),
+    linear-gradient(133deg, #494655, #242231 34%, #14131f 72%, #211d2e);
+}
+
+.front[data-finish="pearl"] {
+  background:
+    radial-gradient(ellipse 58% 35% at 104% 55%, #ffac7269, transparent 94%),
+    radial-gradient(ellipse 93% 38% at 39% 74%, #ce90d454, transparent 94%),
+    linear-gradient(133deg, #fcfbf8, #e0dee7 45%, #faf9f7 89%);
+}
+
+.lines {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.wordmark, .member, .engraving {
+  position: absolute;
+  left: 8.5%;
+  letter-spacing: .23em;
+  font-family: Arial, sans-serif;
+  font-weight: 600;
+}
+
+.wordmark {
+  top: 6.05%;
+  font-size: 6.05cqw;
+  background: linear-gradient(115deg, var(--shine), var(--foil) 83%, var(--sheen));
+  color: transparent;
+  background-clip: text;
+}
+
+.nfc {
+  position: absolute;
+  width: 10.1%;
+  right: 7%;
+  top: 4.8%;
+}
+
+.emblem {
+  position: absolute;
+  width: 33%;
+  top: 30.1%;
+  left: 33.5%;
+  filter: drop-shadow(0 1px .5px #16102098);
+}
+
+.member {
+  bottom: 6.1%;
+  font-size: 4cqw;
+  letter-spacing: .34em;
+  color: var(--sheen);
+}
+
+.register {
+  position: absolute;
+  width: 9%;
+  height: 2.6%;
+  right: 8.7%;
+  bottom: 6%;
+  transform: skew(-22deg);
+  background: linear-gradient(105deg, #a58cec, #ed93bd, #ffbd7c);
+  mask: repeating-linear-gradient(90deg, #000 0 1.5cqw, transparent 1.5cqw 3.7cqw);
+}
+
+.back {
+  background: linear-gradient(128deg, #474751, #272631 38%, #1c1b24 66%, #303039);
+}
+
+.back[data-finish="pearl"] { background: linear-gradient(128deg, #f7f6f6, #dedde0 45%, #faf9f7 86%); }
+
+.engraving {
+  top: 3.5%;
+  display: flex;
+  align-items: center;
+  gap: 2.6cqw;
+  font-size: 4.35cqw;
+  color: var(--sheen);
+}
+
+.engraving svg { width: 7.4cqw; }
+.light {
+  position: absolute;
+  top: 5.05%;
+  right: 8.8%;
+  width: 2.5%;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background: var(--seat);
+  box-shadow: inset 0 1px 2px #221a2f6b, 0 1px 1px var(--surface-glint);
+}
+
+.light[data-lit="true"] {
+  background: #edd3ff;
+  box-shadow: inset 0 0 2px #c174ff, 0 0 0 1px #9655c0, 0 0 8px 2px #bf69ff96;
+}
+
+.paper {
+  position: absolute;
+  inset: 11.6% 7% 38.2%;
+  display: flex;
+  flex-direction: column;
+  padding: 4.5cqw;
+  border-radius: 4cqw;
+  color: var(--epaper-ink);
+  background: radial-gradient(#2422190c .55px, transparent .75px) 0 0 / 3px 3px, var(--epaper);
+  border: 1.45cqw solid #121216;
+  box-shadow: inset 0 1px 4px #25232240, 0 0 0 1px #141318a1, 0 1px 1px 1px var(--surface-glint);
+  line-height: 1.36;
+  text-align: left;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+  font-size: max(12px, 5.25cqw);
+}
+
+.controls {
+  position: absolute;
+  inset: 65.4% 5% 5.2%;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  column-gap: 10cqw;
+}
+
+.controls button {
+  display: grid;
+  justify-items: center;
+  grid-template-rows: 1fr auto;
+  align-items: center;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0;
+  border: 0;
+  border-radius: 4cqw;
+  background: transparent;
+  color: inherit;
+  font-size: max(12px, 4.85cqw);
+  font-weight: 500;
+  letter-spacing: .09em;
+  font-family: inherit;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.controls button:focus-visible { outline: 3px solid var(--shine); }
+.controls button:disabled { cursor: default; }
+.controls button:disabled span { filter: saturate(.4) brightness(.82); }
+.controls button:enabled:active span { filter: brightness(.83); }
+.controls span { display: grid; place-items: center; }
+
+.cancel span {
+  width: 24cqw;
+  height: 14cqw;
+  border-radius: 10cqw;
+  border: .65cqw solid transparent;
+  background:
+    linear-gradient(165deg, var(--key), var(--key-edge)) padding-box,
+    linear-gradient(164deg, var(--foil), var(--seat) 64%, var(--rim)) border-box;
+  box-shadow: inset 0 1px 1px var(--surface-glint), 0 1px 4px 1px #09060e70, 0 0 0 1px var(--seat);
+}
+
+.cancel svg { width: 9.3cqw; }
+
+/* Info: (20261226 - Luphia) 兩種材質共用深色圓鍵及白色指紋，和左側的橢圓取消鍵區分。 */
+.confirm span {
+  width: 25cqw;
+  aspect-ratio: 1;
+  border: .85cqw solid transparent;
+  border-radius: 50%;
+  color: #fff;
+  background:
+    linear-gradient(145deg, #484553, #242330 57%, #191821) padding-box,
+    linear-gradient(145deg, #faf7ff, #9b97ae 34%, #605c75 56%, #e6e2f3) border-box;
+  box-shadow: inset 0 0 0 .9cqw #15131e, inset 0 0 2cqw #100f1573, 0 1px 4px #08060e80, 0 0 0 1px var(--seat);
+}
+
+.confirm svg { width: 14.6cqw; }
+.confirm:enabled:hover span { filter: brightness(1.14); }
+.cancel:enabled:hover span { box-shadow: 0 0 0 2px var(--foil); }
+
+@media (forced-colors: active) {
+  .wordmark { color: CanvasText; }
+  .emblem { fill: CanvasText; }
+  .controls span { border: 2px solid ButtonText; }
+  .confirm span { color: ButtonText; }
+}

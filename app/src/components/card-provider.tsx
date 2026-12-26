@@ -1,20 +1,16 @@
 "use client";
 
-import { AlertIcon } from "./icons";
-import { createContext, useCallback, useContext, useRef, useState, type ReactNode } from "react";
-import { formatUnits, zeroAddress, type Hex } from "viem";
-import { OP_KIND_LABEL, NETWORK } from "@/lib/config";
+import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { cardSign, getCard } from "@/lib/card-sim";
+import { reviewPages, type ReviewPage } from "@/lib/card-review";
 import { ctxdOf, type CardConfirm } from "@/lib/client";
-import type { TxSummary } from "@/lib/userop";
 import { CardBack, Contactless } from "./cafeca-card";
-import { CafecaMarkGradient } from "./cafeca-logo";
-import { Button, cx, short } from "./ui";
+import { AlertIcon } from "./icons";
+import { Button } from "./ui";
 
-type Pending = {
-  summaries: TxSummary[];
-  challenge: Hex;
-  title?: string;
+type Pending = Parameters<CardConfirm>[0] & {
+  id: number;
+  pages: ReviewPage[];
   resolve: (v: Awaited<ReturnType<CardConfirm>>) => void;
   reject: (e: Error) => void;
 };
@@ -27,168 +23,152 @@ export function useCardConfirm() {
   return useContext(Ctx);
 }
 
-function amountText(token: string, amount: bigint) {
-  if (amount === 2n ** 256n - 1n) return "無上限";
-  if (token === zeroAddress) return `${formatUnits(amount, 18)} ${NETWORK.native.symbol}`;
-  return `${amount.toString()} @${short(token)}`;
-}
-
-/** Info: (20260927 - Luphia) 卡片螢幕上的一行：把 TxSummary 轉成人看得懂的文字 */
-export function summaryLine(s: TxSummary): { title: string; detail: string; warn?: boolean } {
-  const label = OP_KIND_LABEL[s.kind] ?? `操作 ${s.kind}`;
-  switch (s.kind) {
-    case 1:
-      return { title: `${label} ${amountText(s.token, s.token === zeroAddress ? s.amount : s.amount)}`, detail: `→ ${short(s.counterparty, 6)}` };
-    case 2:
-      return { title: `${label} ${amountText(s.token, s.amount)}`, detail: `給 ${short(s.counterparty, 6)}`, warn: true };
-    case 3:
-    case 4:
-    case 5:
-      return { title: label, detail: `金鑰指紋 ${s.extra.slice(2, 10).toUpperCase()}` };
-    case 10:
-      return { title: label, detail: `單筆 ${amountText(s.token, s.amount)}／每日 ${amountText(s.token, BigInt(s.extra))}` };
-    case 11:
-      return { title: label, detail: `每日上限 ${amountText(s.token, s.amount)}，操作者 ${short(s.counterparty)}` };
-    case 12:
-      return { title: label, detail: `通道 ${short(s.counterparty)}` };
-    case 14:
-      return { title: `${label} #${BigInt(s.extra)}`, detail: `${amountText(s.token, s.amount)} → ${short(s.counterparty, 6)}` };
-    case 15:
-      return { title: label, detail: "安裝或移除帳戶模組", warn: true };
-    case 18:
-      return { title: label, detail: `新裝置金鑰 ${s.extra.slice(2, 10).toUpperCase()}` };
-    case 19:
-      return { title: label, detail: `備援金鑰 ${short(s.counterparty, 6)}` };
-    case 0:
-      return { title: label, detail: `合約 ${short(s.counterparty, 6)}`, warn: true };
-    default:
-      return { title: label, detail: s.amount > 0n ? amountText(s.token, s.amount) : "" };
-  }
-}
-
 export function CardProvider({ children }: { children: ReactNode }) {
   const [pending, setPending] = useState<Pending | null>(null);
-  const [phase, setPhase] = useState<"tap" | "confirm" | "signing">("tap");
-  const [err, setErr] = useState<string | null>(null);
-  const pendingRef = useRef<Pending | null>(null);
-
+  const request = useRef<Pending | null>(null);
+  const sequence = useRef(0);
   const confirm = useCallback<CardConfirm>(
     ({ summaries, challenge, title }) =>
       new Promise((resolve, reject) => {
-        const p = { summaries, challenge, title, resolve, reject };
-        pendingRef.current = p;
-        setErr(null);
-        setPhase("tap");
+        if (request.current) return reject(new Error("請先完成目前的卡片操作"));
+        // Info: (20261226 - Luphia) 畫面與 ctxd 共用同一份請求快照，避免等候期間被呼叫端改寫。
+        const snapshot = summaries.map((s) => ({ ...s }));
+        const pages = reviewPages(snapshot);
+        if (!pages.length) return reject(new Error("沒有可供卡片核對的操作"));
+        const p = { id: ++sequence.current, summaries: snapshot, pages, challenge, title, resolve, reject };
+        request.current = p;
         setPending(p);
       }),
     [],
   );
 
-  const close = (e?: Error) => {
-    const p = pendingRef.current;
-    pendingRef.current = null;
-    setPending(null);
-    if (e && p) p.reject(e);
-  };
-
-  const tap = async () => {
-    const card = await getCard();
-    if (!card) {
-      setErr("這個瀏覽器沒有 CAFECA 卡（模擬器）。請到「卡片」頁申請，或在綁卡的瀏覽器操作。");
-      return;
-    }
-    setPhase("confirm");
-  };
-
-  const fingerprint = async () => {
-    const p = pendingRef.current;
-    if (!p) return;
-    setPhase("signing");
-    try {
-      // Info: (20260927 - Luphia) 卡片自行由螢幕顯示的內容計算 ctxd
-      const ctxd = ctxdOf(p.summaries);
-      const res = await cardSign(p.challenge, ctxd);
-      pendingRef.current = null;
-      setPending(null);
-      p.resolve(res);
-    } catch (e) {
-      setErr(e instanceof Error ? e.message : String(e));
-      setPhase("confirm");
-    }
-  };
+  useEffect(() => () => {
+    request.current?.reject(new Error("已離開卡片確認畫面"));
+    request.current = null;
+  }, []);
 
   return (
     <Ctx.Provider value={confirm}>
       {children}
       {pending && (
-        <div className="fixed inset-0 z-[90] flex items-end justify-center bg-black/50 p-4 backdrop-blur-sm sm:items-center">
-          <div className="rise w-full max-w-sm rounded-3xl bg-surface p-5 shadow-2xl">
-            <div className="mb-1 flex items-center justify-between">
-              <h3 className="text-base font-semibold">{pending.title ?? "需要 CAFECA 卡確認"}</h3>
-              <span className="rounded-full bg-warn-bg px-2 py-0.5 text-[11px] font-medium text-warn">卡片模擬器</span>
-            </div>
-            <p className="mb-4 text-sm text-ink-2">這是高風險操作。請核對卡片螢幕上的內容，確認無誤再按指紋。</p>
-
-            <CardBack className="mx-auto max-w-[330px]">
-              {phase === "tap" ? (
-                <div className="grid h-full place-items-center text-center text-xs">
-                  <div>
-                    <Contactless className="mx-auto mb-1 size-6" />
-                    等待感應…
-                  </div>
-                </div>
-              ) : (
-                <div className="flex h-full flex-col text-[11px] leading-snug">
-                  <div className="mb-1 flex justify-between border-b border-black/20 pb-1 font-semibold">
-                    <span>請確認 {pending.summaries.length} 筆操作</span>
-                    <span>{NETWORK.name}</span>
-                  </div>
-                  <div className="flex-1 space-y-1 overflow-auto">
-                    {pending.summaries.map((s, i) => {
-                      const l = summaryLine(s);
-                      return (
-                        <div key={i}>
-                          <div className={cx("flex items-center gap-1 font-semibold", l.warn && "underline")}>{l.warn && <AlertIcon className="size-4 shrink-0" />}{l.title}</div>
-                          {l.detail && <div>{l.detail}</div>}
-                        </div>
-                      );
-                    })}
-                  </div>
-                </div>
-              )}
-            </CardBack>
-
-            {err && <p className="mt-3 text-sm text-danger">{err}</p>}
-
-            <div className="mt-5 flex flex-col items-center gap-3">
-              {phase === "tap" && (
-                <Button className="w-full" onClick={tap}>
-                  <Contactless className="size-5" /> 將卡片靠近手機
-                </Button>
-              )}
-              {phase !== "tap" && (
-                <button
-                  onClick={fingerprint}
-                  disabled={phase === "signing"}
-                  className={cx(
-                    "grid size-20 place-items-center rounded-full border-2 border-brand-3 text-brand transition",
-                    phase === "confirm" && "pulse-ring",
-                    phase === "signing" && "opacity-60",
-                  )}
-                  aria-label="按指紋確認"
-                >
-                  <CafecaMarkGradient className="size-11" />
-                </button>
-              )}
-              {phase === "confirm" && <span className="text-sm text-ink-2">內容正確？按下指紋感應器確認</span>}
-              {phase === "signing" && <span className="text-sm text-ink-2">卡片簽署中…</span>}
-              <button className="text-sm text-ink-3 hover:text-ink" onClick={() => close(new Error("已在卡片上取消"))}>
-                取消
-              </button>
-            </div>
-          </div>
-        </div>
+        <CardDialog key={pending.id} pending={pending} close={() => {
+          if (request.current !== pending) return;
+          request.current = null;
+          setPending(null);
+        }} />
       )}
     </Ctx.Provider>
+  );
+}
+
+function CardDialog({ pending, close }: { pending: Pending; close: () => void }) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const [phase, setPhase] = useState<"tap" | "reading" | "confirm" | "signing">("tap");
+  const [index, setIndex] = useState(0);
+  const [err, setErr] = useState<string | null>(null);
+  const signing = useRef(false);
+  const page = pending.pages[index];
+  const last = index === pending.pages.length - 1;
+  const ready = phase === "confirm" && last;
+
+  useEffect(() => {
+    const el = dialog.current!;
+    el.showModal();
+    return () => el.close();
+  }, []);
+
+  const cancel = () => {
+    if (signing.current) return;
+    close();
+    pending.reject(new Error("已在卡片上取消"));
+  };
+
+  const tap = async () => {
+    if (phase !== "tap") return;
+    setErr(null);
+    setPhase("reading");
+    try {
+      const card = await getCard();
+      if (!card) throw new Error("找不到模擬卡，請使用綁定時的瀏覽器或到「卡片」頁申請。");
+      setPhase("confirm");
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : "無法讀取模擬卡");
+      setPhase("tap");
+    }
+  };
+
+  const fingerprint = async () => {
+    if (!ready || signing.current) return;
+    signing.current = true;
+    setErr(null);
+    setPhase("signing");
+    try {
+      const result = await cardSign(pending.challenge, ctxdOf(pending.summaries));
+      close();
+      pending.resolve(result);
+    } catch (e) {
+      signing.current = false;
+      setErr(e instanceof Error ? e.message : "簽署失敗");
+      setPhase("confirm");
+    }
+  };
+
+  return (
+    <dialog
+      ref={dialog}
+      aria-labelledby="card-title"
+      aria-describedby="card-notice"
+      onCancel={(event) => { event.preventDefault(); cancel(); }}
+      className="m-auto max-h-[96dvh] w-[94vw] max-w-sm overflow-y-auto overscroll-contain rounded-3xl bg-surface p-3 text-ink shadow-2xl backdrop:bg-black/60"
+    >
+      <h3 id="card-title" className="text-center text-base font-semibold">{pending.title ?? "請核對卡片操作"}</h3>
+      <p id="card-notice" className="mb-3 mt-1 text-center text-sm text-ink-2">
+        模擬卡按鍵會簽署 {pending.summaries.length} 筆，不讀取指紋。
+      </p>
+      <CardBack
+        className="mx-auto max-w-[clamp(218px,60dvh-116px,252px)]"
+        onCancel={phase === "signing" ? undefined : cancel}
+        onConfirm={ready ? fingerprint : undefined}
+      >
+        {phase === "tap" || phase === "reading" ? (
+          <div className="grid h-full place-content-center justify-items-center gap-2">
+            <Contactless className="size-10" />
+            <strong className="text-base">{phase === "reading" ? "讀取模擬卡…" : "等待感應"}</strong>
+          </div>
+        ) : phase === "signing" ? (
+          <strong className="grid h-full place-content-center text-base">卡片簽署中…</strong>
+        ) : (
+          <div key={index} className="flex h-full min-h-0 flex-col gap-1 overflow-auto">
+            <div className="flex flex-wrap justify-between border-b pb-1 text-[clamp(11px,5cqw,12px)] font-semibold">
+              <span>第 {page.operation}／{pending.summaries.length} 筆</span>
+              <span>{page.network}</span>
+            </div>
+            <strong className="flex items-center gap-1 text-base">
+              {page.warn && <AlertIcon className="size-4 shrink-0" />}{page.title}
+            </strong>
+            <span className="text-xs">{page.field}</span>
+            <span className="font-mono text-[clamp(12px,5.2cqw,14px)] leading-[1.28]">{page.value}</span>
+          </div>
+        )}
+      </CardBack>
+      {err && <p role="alert" className="mt-3 text-sm text-danger">{err}</p>}
+      {(phase === "tap" || phase === "reading") && (
+        <Button className="mt-4 w-full" onClick={tap} busy={phase === "reading"}>
+          <Contactless className="size-5" /> 將卡片靠近手機（模擬）
+        </Button>
+      )}
+      {phase === "confirm" && (
+        <div className="mt-3">
+          {pending.pages.length > 1 && (
+            <div className="flex items-center justify-between gap-1">
+              <Button variant="secondary" disabled={index === 0} onClick={() => setIndex(index - 1)}>上一頁</Button>
+              <span aria-live="polite" className="text-sm tabular-nums">{index + 1} / {pending.pages.length}</span>
+              <Button variant="secondary" disabled={last} onClick={() => setIndex(index + 1)}>下一頁</Button>
+            </div>
+          )}
+          <p className="mt-2 text-center text-sm text-ink-2">{last ? "核對無誤後，按右側指紋鍵簽署。" : "請逐頁核對，最後一頁才可簽署。"}</p>
+        </div>
+      )}
+    </dialog>
   );
 }

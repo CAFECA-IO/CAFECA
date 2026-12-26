@@ -1,0 +1,113 @@
+.preview {
+  text-align: center;
+  color: var(--ink);
+  padding-top: 6px;
+}
+
+.stage {
+  position: relative;
+  width: min(100%, 240px);
+  margin: 0 auto;
+}
+
+/* Info: (20261226 - Luphia) 開戶頁的體驗視窗要保留標題、翻面與情境選單的空間。橫向或文字放大時仍可捲動。 */
+dialog .stage {
+  max-width: clamp(194px, 60dvh - 148px, 240px);
+}
+
+.stage > div:first-child { aspect-ratio: 53.98 / 85.6; }
+
+.tools, .swatches { display: flex; align-items: center; }
+.tools { justify-content: space-between; height: 64px; }
+.swatches button { display: grid; place-items: center; width: 44px; height: 44px; cursor: pointer; }
+.swatches button::after {
+  content: "";
+  width: 21px;
+  height: 21px;
+  border: 1px solid #888494;
+  border-radius: 50%;
+  background: linear-gradient(135deg,#535059,#14131f);
+}
+.swatches button:last-child::after { background: linear-gradient(135deg,#fff,#d3ced8); }
+.swatches button[aria-pressed="true"]::after { outline: 2px solid var(--ink); outline-offset: 3px; }
+
+.flip, .scenes button, .again {
+  padding: 0;
+  font: inherit;
+  font-size: 14px;
+  font-weight: 550;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  min-height: 44px;
+  cursor: pointer;
+  border-radius: 10px;
+  touch-action: manipulation;
+}
+
+.flip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 12px;
+}
+
+.flip svg { width: 19px; }
+.flip[aria-pressed="false"]::before {
+  position: absolute;
+  content: "";
+  inset: 0 0 64px;
+  border-radius: 6% / 3.784%;
+}
+
+.scenes {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  margin: auto;
+  max-width: 328px;
+  padding: 3px;
+  background: var(--surface-2);
+  border-radius: 13px;
+  border: 1px solid var(--line);
+}
+
+.scenes button { color: var(--ink-2); }
+.scenes button[aria-pressed="true"] {
+  background: var(--surface);
+  color: var(--ink);
+  font-weight: 700;
+  box-shadow: 0 1px 4px #21173524;
+}
+
+.scenes button:hover, .flip:hover, .again:hover { text-decoration: underline; }
+.again { padding-inline: 12px; text-decoration: underline; }
+.note {
+  min-height: 44px;
+  display: grid;
+  place-items: center;
+  font-size: 13px;
+  color: var(--ink-2);
+  margin: 0;
+}
+
+.sample, .center, .intent { display: flex; flex-direction: column; }
+.sample, .center { height: 100%; }
+.center, .intent { justify-content: center; gap: 2.6cqw; }
+.center { align-items: center; }
+.center svg { width: 18cqw; }
+.center strong, .intent strong { font-size: 9.25cqw; font-weight: 700; line-height: 1.3; }
+
+.heading {
+  display: flex;
+  align-items: center;
+  gap: 1.6cqw;
+  padding-bottom: 2.45cqw;
+  border-bottom: 1px solid;
+  font-weight: 650;
+}
+
+.heading svg { width: 6.3cqw; }
+.heading span { margin-left: auto; font-size: max(11px, 4.75cqw); font-weight: 500; }
+
+.intent { flex: 1; font-size: 5.75cqw; font-weight: 500; }
+.effect { border-top: 1px dashed; padding-top: 2.45cqw; font-weight: 600; }

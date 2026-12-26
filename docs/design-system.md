@@ -77,7 +77,7 @@ Light 的 `ok`、`warn`、`danger` 文字色已從 v0.x 加深，讓「淡底＋
 
 | Token／class | 定義 | 用途 |
 |---|---|---|
-| `.brand-gradient` | `linear-gradient(200deg, var(--brand-3) 0%, var(--brand-2) 45%, var(--brand) 100%)` | 實體卡、禮物卡、Hero 區塊（大字或無字） |
+| `.brand-gradient` | `linear-gradient(200deg, var(--brand-3) 0%, var(--brand-2) 45%, var(--brand) 100%)` | 禮物卡、Hero 區塊（大字或無字） |
 | `.logo-gradient` | `linear-gradient(135deg, #f18344 0%, #e0608a 50%, #d537a6 100%)` | 標誌與 App 圖示，不用在其他地方 |
 | `.text-gradient` | `linear-gradient(90deg, var(--brand), var(--brand-2) 60%, var(--brand-3))` | 官網大標題（≥ 32px） |
 | `.btn-primary`（Light／Dark） | `linear-gradient(90deg, #c7357a 0%, #b83a99 55%, #8e3fa0 100%)` | 主要按鈕 |
@@ -91,7 +91,7 @@ Light 的 `ok`、`warn`、`danger` 文字色已從 v0.x 加深，讓「淡底＋
 
 | Token | 值 | 用途 |
 |---|---|---|
-| `--epaper` / `--epaper-ink` | `#e9e8e2` / `#232323`（Night `#dcdbd3` / `#1b1b1b`） | 實體卡背面電子紙螢幕 |
+| `--epaper` / `--epaper-ink` | 卡面內固定為 `#e9e8e2` / `#1e1f1e` | 電子紙維持紙白墨黑，獨立於 App 主題 |
 | `--qr-bg` / `--qr-ink` | `#ffffff` / `#000000`（所有主題固定） | QR code 區塊，確保掃描器可讀 |
 | `--scrim` | `rgba(10, 6, 20, 0.6)` | 對話框遮罩 |
 
@@ -145,7 +145,7 @@ Light 的 `ok`、`warn`、`danger` 文字色已從 v0.x 加深，讓「淡底＋
 | `--radius-sm` | 8px | 小按鈕、標籤、縮圖 |
 | `--radius-md` | 12px | 按鈕、輸入框、Notice（v0.x `rounded-xl`） |
 | `--radius-lg` | 16px | 面板、清單卡片（v0.x `rounded-2xl`） |
-| `--radius-card` | 18px | 實體卡、禮物卡、票券（ISO/IEC 7810 卡片比例 1.586:1） |
+| `--radius-card` | 18px | 橫式禮物卡、票券。直式實體卡的圓角按短邊 6% 縮放 |
 | `--radius-full` | 9999px | Badge、Pill、頭像 |
 
 ### 5.3 陰影
@@ -275,7 +275,7 @@ Apple Pay 付款                          NT$950
 
 ### 7.11 GiftCard 與 FulfilmentPicker（新增）
 
-- **GiftCard**：與實體卡相同比例（1.586:1）與 `--radius-card`，可翻面（`.flip`）。
+- **GiftCard** 保留橫式比例（寬為高的 1.586 倍）與 `--radius-card`，可翻面（`.flip`）。
   - **正面**：SVG 插圖（禮盒、緞帶、花束等，2–3 色，以品牌漸層為底），左上 CAFECA 字標，左下「禮物卡」，右下送禮者名稱；正面**不顯示商品**。
   - **背面**：商品圖片、名稱與規格、「含運」標示與狀態 Badge（未領取 `neutral`、已領取 `brand`、待自取 `info`、已出貨 `info`、已送達／已提貨 `ok`、已撤回 `neutral`）。
   - 購買者用 `CardArtPicker`（插圖縮圖橫向清單，選中時 `--brand` 外框）選卡面；收禮者領取前只看得到正面與祝福訊息，領取後點擊卡片翻面揭曉禮物（700ms，減少動態時直接切換）。
@@ -284,12 +284,13 @@ Apple Pay 付款                          NT$950
 - **FulfilmentPicker**：收禮者選擇提貨方式的單選卡片清單：現場自取（據點名稱、地址、營業時間，選後顯示入場式動態 QR）、宅配（收件人、電話、地址）、超商取貨（開啟門市地圖選擇）；每張卡片說明「運費已含」與預計到貨時間。
 - 物流狀態以 StatusTimeline 呈現：已建立 → 已出貨 → 已到店／配送中 → 已送達。
 
-### 7.12 MemberCard（既有 `cafeca-card.tsx`，調整）
+### 7.12 MemberCard 直式身分卡
 
-實體卡畫面元件。
+兩面均以 53.98 × 85.60 mm 的直式外形繪製。詳見[握持與電子紙設計](physical-card.md)。
 
-- **正面**：`.brand-gradient`、斜向膠囊紋路（白 25%）、右上 CAFECA 標誌與字標、右側感應標誌、右下指紋感應器；左下**只顯示「CAFECA MEMBER」**（`micro` 600、字距 0.14em、大寫）。正面不顯示持卡人姓名，也不顯示任何卡組織商標或「Payment Protocol」字樣。
-- **背面**：白底、電子紙螢幕（`--epaper`）顯示持卡人姓名與卡號、電源鍵與客服電話。
+- **正面**採石墨黑或珍珠白。左上為 CAFECA 字標，右上為感應標記。中央是金屬色品牌標誌，下緣保留紫紅至琥珀色細線和 MEMBER 字樣。無姓名、卡號、地址或固定 QR。
+- **背面**上方為黑白電子紙。左下固定橢圓取消鍵，右下固定圓形指紋確認鍵。銀色圓框內為深色鍵面與白色指紋圖案，文字標在下方。狀態燈只輔助辨認。等待感應時停用確認鍵。
+- **互動**由卡面或翻面鍵切換。隱藏面的按鍵退出鍵盤順序，使用者選擇減少動態時立即換面。體驗僅使用範例。實際模擬卡的核對視窗獨立開啟，逐頁核對後才可簽署。
 
 ### 7.13 KycLevelBadge 與 KycStepper（新增）
 
@@ -426,7 +427,7 @@ KycStepper 帶領每一步；相機頁沿用 v0.x `doc-capture` 與 `face-livene
 | 字級 tokens | 任意值 `text-[15px]`、`text-[11px]`、`text-[10px]` | 在 `@theme` 定義 `--text-*`，逐步取代任意值 |
 | `.btn-primary` | 同名 class | 改用 3.4 的新漸層 |
 | `Button`、`Field`、`Badge`、`Notice`、`Panel`、`Switch`、`Toast` | `components/ui.tsx` | 搬到 `components/ui/`，新增 `lg`、`block`、`info` |
-| `MemberCard` | `components/cafeca-card.tsx` | 正面只保留「CAFECA MEMBER」（已於 2026-11-10 調整） |
+| `MemberCard` | `components/cafeca-card.tsx`、`components/card-preview.tsx`、`components/card-provider.tsx` | 直式雙面，將體驗與模擬卡簽署分開 |
 | `TicketCard`、`.flip`、`.ticket-perf` | `globals.css` 已有翻面與撕線樣式 | 包成元件 |
 | `ProofCard`、`VerifyResult` | `TxLink`、v0.x 稽核上鏈頁 | 新增；驗證邏輯共用 `app/sdk/cafeca-audit-verify.ts` |
 | 新增元件 | — | 依第 7 節實作，並在 `/dev/ui` 路由放元件總覽頁供 QA 檢查 |

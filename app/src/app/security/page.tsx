@@ -300,7 +300,7 @@ function SecurityBody() {
           </li>
           {!keys.some((k) => k.keyClass === KeyClass.MASTER) && (
             <li className="py-2.5 text-xs text-ink-3">
-              尚未持有實體卡。<Link href="/card" className="text-brand">了解 CAFECA 卡</Link>
+              尚未綁定模擬卡。<Link href="/card" className="text-brand">體驗 CAFECA 卡</Link>
             </li>
           )}
         </ul>
