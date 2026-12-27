@@ -1,4 +1,5 @@
 import "server-only";
+import { directoryValue } from "@/server/activation/directory-material";
 import { createCipheriv, createDecipheriv, createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import type { Hex } from "viem";
 import { env } from "../env";
@@ -65,7 +66,7 @@ export function issuer() {
 export const indexTag = (secret: string) =>
   createHmac("sha256", secret + ":kyc-record").update("CAFECA/identity-index/v1").digest("hex");
 
-export function vaultKey(hex = process.env.CAFECA_IDENTITY_VAULT_KEY): Buffer {
+export function vaultKey(hex = directoryValue("CAFECA_IDENTITY_VAULT_KEY")): Buffer {
   ensure(hex && /^[a-f0-9]{64}$/i.test(hex) && !/^0+$/.test(hex), "vault_unavailable", 503);
   return Buffer.from(hex, "hex");
 }
@@ -207,7 +208,7 @@ export async function initialize(s: Store, mode: "private") {
   ensure(!hasLegacyPairwiseKey(), "legacy_key_retired", 409);
   ensure(!Object.keys(s.borgDrones ?? {}).length, "borg_reference_unverified", 409);
   const key = vaultKey();
-  ensure(![env.recordSecret(), env.sessionSecret(), process.env.LOGIN_SIGNING_KEY, process.env.DISCLOSURE_SIGNING_KEY]
+  ensure(![env.recordSecret(), env.sessionSecret(), directoryValue("LOGIN_SIGNING_KEY"), process.env.DISCLOSURE_SIGNING_KEY]
     .some((v) => v?.toLowerCase().replace(/^0x/, "") === key.toString("hex")), "key_reused", 409);
   const d: Directory = {
     issuer: issuer(), mode, indexTag: indexTag(env.recordSecret()),

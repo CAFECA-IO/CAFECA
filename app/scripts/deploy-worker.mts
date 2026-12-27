@@ -3,7 +3,7 @@ import { BORG_NODE } from "../src/server/borg-node";
 import { projectReader } from "../src/server/activation/contract-chain";
 import { finalized } from "../src/server/activation/contracts";
 import { deliver, dispatchProof } from "../src/server/activation/worker";
-import { digestPattern, requireCondition } from "../src/server/activation/trust";
+import { digestPattern, publicWorkerEnvironment, requireCondition } from "../src/server/activation/trust";
 
 // Info: (20261225 - Luphia) 獨立工作程序。預設僅核對，無 HTTP 收件端、任意 RPC、伺服器簽章、改設定或自動重試功能。
 async function run() {
@@ -11,7 +11,7 @@ async function run() {
   const anchor = process.env.CAFECA_WORKER_ANCHOR;
   requireCondition(process.argv.length === 5 && ["check", "submit"].includes(mode) && process.env.CAFECA_DEPLOY_WORKER === "1" &&
     anchor && digestPattern.test(anchor) && process.env.CAFECA_BORG_NODE === "1" &&
-    !Object.entries(process.env).some(([k, v]) => v && /PRIVATE_KEY|SIGNING_KEY|SESSION_SECRET|VAULT_KEY|PKCS11|SIGNER_KEY|CRON_SECRET/.test(k)),
+    publicWorkerEnvironment(),
   "ISOLATION_REQUIRED");
   const st = lstatSync(file);
   requireCondition(st.isFile() && st.nlink === 1 && st.size <= 2_097_152 && (st.mode & 0o077) === 0 && st.uid === process.getuid?.(),

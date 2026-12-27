@@ -1,0 +1,176 @@
+import "server-only";
+import { hkdfSync } from "node:crypto";
+import { lstatSync } from "node:fs";
+import { join } from "node:path";
+import { verifyAudit } from "@/server/audit";
+import { dataRoot, frozen } from "@/server/data-root";
+import { checkFederation } from "@/server/federation/startup";
+import { initialize, open, seal } from "@/server/federation/vault";
+import { read, type Store } from "@/server/store";
+import { operatorFingerprint, signedRelease, type Release } from "./approval";
+import { controlRecord } from "./control";
+import { confirmDirectory, installDirectory, keyVersion } from "./directory";
+import { clearDirectoryMaterial, materialNames, type Materials, publishDirectoryMaterial, withDirectoryMaterial } from "./directory-material";
+import { flushEnrollmentAudit } from "./enrollment";
+import { pilotSite, verifySoloRoster } from "./pilot";
+import { type Box, hasSupplyFile, parseSupply, readSupply, saveSupply, type Supply } from "./pilot-file";
+import { materials } from "./pilot-transfer";
+import { decodeSetting, digestPattern, hashOf, requireCondition, station } from "./trust";
+
+// Info: (20261227 - Luphia) 只允許已認領的 Caloud production 試辦站。一般部署、正式 HSM 站及舊容器設定不可混入。
+export function supplyEnvironment() {
+  const e = process.env;
+  requireCondition(e.CALOUD_ENV === "production" && e.CAFECA_PILOT_SUPPLY === "sealed-v1" &&
+    pilotSite(station()) && !frozen() && (e.KEY_BACKEND ?? "local") === "local", "PILOT_ENVIRONMENT_REQUIRED", 503);
+  const incompatible = [...materialNames, "NEXT_LOGIN_SIGNING_KEY", "DISCLOSURE_SIGNING_KEY", "NEXT_IDENTITY_VAULT_KEY",
+    "NEXT_RECORD_SECRET", "KEY_BACKEND_NEXT", "PKCS11_LOGIN_LABEL", "PKCS11_NEXT_LOGIN_LABEL", "PKCS11_DISCLOSURE_LABEL",
+    "CAFECA_KEY_VERSION", "CAFECA_FEDERATION", "CAFECA_INSTALL_DIRECTORY", "CAFECA_RELEASE",
+    "CAFECA_PREPARE_STATION", "CAFECA_ADMIN_SETUP", "CAFECA_DEPLOY_WORKER", "CAFECA_WORKER_ANCHOR", "DEPLOYER_PRIVATE_KEY"];
+  requireCondition(incompatible.every(k => !e[k]), "PILOT_MIXED_SETTINGS", 503);
+}
+
+export function checkSupplyMode() {
+  const e = process.env;
+  if (!e.CAFECA_PILOT_SUPPLY && !e.CAFECA_PILOT_WRAP_KEY && !hasSupplyFile()) return false;
+  supplyEnvironment();
+  wrappingSecret();
+  return true;
+}
+
+export function wrappingSecret() {
+  const e = process.env, key = e.CAFECA_PILOT_WRAP_KEY;
+  requireCondition(key && /^[a-zA-Z0-9]{32}$/.test(key) && !/^(.)\1+$/.test(key) &&
+    !Object.entries(e).some(([name, value]) => name !== "CAFECA_PILOT_WRAP_KEY" && key === value),
+  "PILOT_WRAPPING_KEY_REQUIRED", 503);
+  return key;
+}
+
+export function checkVolumes(s: Store) {
+  const c = controlRecord();
+  const a = s.activation;
+  requireCondition(!lstatSync(join(dataRoot(), "store.json.tmp"), { throwIfNoEntry: false }) &&
+    c.claimed && a && c.head === hashOf(s) && a.claimed.serial === c.serial &&
+    !!s.federation === !!a.directory?.installed && (!s.federation || a.directory?.supply === "sealed-v1"),
+  "PILOT_STATE_MISMATCH", 503);
+  return { c, a };
+}
+
+export function validateRelease(s: Store, encoded: string) {
+  const { c, a } = checkVolumes(s);
+  requireCondition(!a.recovery?.active, "PILOT_RECOVERY_PENDING", 503);
+  const r = signedRelease(c.anchor, encoded);
+  const staff = s.staff?.[a.claimed.staff];
+  requireCondition(Buffer.from(JSON.stringify(decodeSetting(encoded))).toString("base64url") === encoded,
+    "PILOT_RELEASE_ENCODING", 503);
+  requireCondition(r.pilot && r.pilot.scopes.length === 1 && r.pilot.scopes[0] === "openid" &&
+    staff && operatorFingerprint(staff) === r.operators[0], "PILOT_ROSTER_CHANGED", 503);
+  verifySoloRoster(s, r, staff);
+  return r;
+}
+
+// Info: (20261227 - Luphia) 沿用既有 AES-GCM 封裝。站台錨包括專案、用途、世代與兩卷標記。變更已簽署的發布或版本時須重新封裝。
+function bound<T>(secret: string, anchor: string, grant: string, box: Pick<Box, "keys" | "version">,
+  action: (context: string, key: Buffer) => T) {
+  const key = Buffer.from(hkdfSync("sha256", secret, Buffer.from(anchor, "hex"), "CAFECA/pilot-supply/v1", 32));
+  const context = JSON.stringify(["pilot-supply", 1, anchor, hashOf(grant), box.version, box.keys]);
+  try { return action(context, key); } finally { key.fill(0); }
+}
+
+export function wrap(secret: string, anchor: string, grant: string, version: string, keys: string, value: Materials): Box {
+  const ciphertext = bound(secret, anchor, grant, { keys, version }, (context, key) => seal(materials(value), context, key));
+  return { keys, version, ciphertext };
+}
+
+export function unwrap(secret: string, anchor: string, packet: Supply) {
+  const { box } = packet;
+  requireCondition(box, "PILOT_MATERIAL_MISSING", 503);
+  return bound(secret, anchor, packet.release, box, (context, key) => materials(open(box.ciphertext, context, key)));
+}
+
+// Info: (20261227 - Luphia) 安裝前只在副本試讀。已安裝時僅解開原目錄，不能產生空目錄或替換人員。
+export async function verifyMaterial(s: Store, box: Box, value: Materials) {
+  const d = s.activation?.directory;
+  requireCondition(d && d.keys === box.keys && !!d.installed === !!s.federation, "PILOT_VERSION_CHANGED", 503);
+  const source = Object.freeze({ ...value, CAFECA_KEY_VERSION: box.version });
+  const old = process.env.CAFECA_FEDERATION;
+  try {
+    process.env.CAFECA_FEDERATION = "private";
+    await withDirectoryMaterial(source, async () => {
+      requireCondition(await keyVersion() === box.keys, "PILOT_VERSION_CHANGED", 503);
+      const copy = structuredClone(s);
+      if (!d.installed) await initialize(copy, "private");
+      await checkFederation(copy);
+      // Info: (20261227 - Luphia) 已核發的授權與目錄使用同一把保管庫金鑰。復原時逐筆核對來源和期限綁定，不能丟棄失敗項目。
+      for (const [id, row] of Object.entries(copy.federationGrants ?? {})) {
+        const [exp, encrypted, extra] = row.split(".");
+        requireCondition(digestPattern.test(id) && /^[1-9]\d{0,14}$/.test(exp) && encrypted && extra === undefined,
+          "PILOT_GRANT_INVALID", 503);
+        open(encrypted, id + "." + exp);
+      }
+    });
+    return source;
+  } finally {
+    if (old === undefined) delete process.env.CAFECA_FEDERATION;
+    else process.env.CAFECA_FEDERATION = old;
+  }
+}
+
+export async function checkSupplyAudit() {
+  const a = await verifyAudit();
+  requireCondition(a.ok && a.count, "AUDIT_CHANGED", 503);
+  return a;
+}
+
+// Info: (20261227 - Luphia) 先檢查雙簽與冷啟動的原卷，讀回成功後才提供材料。首次安裝票只在同一操作完成且稽核落盤後移除。
+async function activate(s: Store, r: Release, packet: Supply, previous: string, secret: string) {
+  const { box, ticket } = packet;
+  const installed = !!s.activation?.directory?.installed;
+  requireCondition(box || (!installed && !ticket), "PILOT_MATERIAL_MISSING", 503);
+  const source = box && await verifyMaterial(s, box, unwrap(secret, r.anchor, packet));
+  requireCondition(readSupply().previous === previous && r.expires > Date.now(), "PILOT_FILE_CHANGED", 503);
+  process.env.CAFECA_RELEASE = packet.release;
+  if (!installed && !ticket) return;
+  requireCondition(source, "PILOT_MATERIAL_MISSING", 503);
+  process.env.CAFECA_FEDERATION = "private";
+  await withDirectoryMaterial(source, async () => {
+    if (ticket) await installDirectory(ticket);
+    await confirmDirectory(await read());
+    await flushEnrollmentAudit();
+    const actual = await read();
+    validateRelease(actual, packet.release);
+    await checkFederation(actual);
+    await checkSupplyAudit();
+  });
+  if (ticket) saveSupply({ ...packet, ticket: null }, previous);
+  else requireCondition(readSupply().previous === previous, "PILOT_FILE_CHANGED", 503);
+  publishDirectoryMaterial(source, r.expires);
+}
+
+export async function startPilotSupply() {
+  const e = process.env;
+  clearDirectoryMaterial();
+  try {
+    if (!checkSupplyMode()) return "standard";
+    const secret = wrappingSecret();
+    const s = await read();
+    checkVolumes(s);
+    const { data, previous } = readSupply();
+    if (s.activation?.recovery?.active) return "recovery";
+    requireCondition(!e.CAFECA_ADMIN_RECOVERY, "PILOT_RECOVERY_PENDING", 503);
+    if (!data) {
+      requireCondition(!s.activation?.directory && !s.federation, "PILOT_MATERIAL_MISSING", 503);
+      return "waiting";
+    }
+    const packet = parseSupply(data);
+    const r = validateRelease(s, packet.release);
+    await checkSupplyAudit();
+    await activate(s, r, packet, previous!, secret);
+    return s.federation || packet.ticket ? "ready" : "waiting";
+  } catch (error) {
+    clearDirectoryMaterial();
+    delete e.CAFECA_FEDERATION;
+    delete e.CAFECA_RELEASE;
+    e.CAFECA_STORAGE_LOCKED = "1";
+    throw error;
+  } finally { delete e.CAFECA_PILOT_WRAP_KEY; }
+}

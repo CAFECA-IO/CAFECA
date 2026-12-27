@@ -10,15 +10,17 @@ import { backendName, disclosureSigner } from "../keys";
 import { read, update, type Store } from "../store";
 import { decisionValid, operatorFingerprint, release, type Release, type Review } from "./approval";
 import { controlRecord, emptyForOpening } from "./control";
+import { directoryValue } from "./directory-material";
 import { certified, decodeSetting, digestPattern, exact, hashOf, requireCondition, station, withinWindow } from "./trust";
 
 export async function keyVersion() {
   const keys = await jwks();
   const disclosure = await disclosureSigner()?.publicXY();
-  const version = process.env.CAFECA_KEY_VERSION;
-  requireCondition(version && /^[\w.-]{1,80}$/.test(version) && process.env.CAFECA_RECORD_SECRET, "KEY_VERSION_REQUIRED", 503);
+  const version = directoryValue("CAFECA_KEY_VERSION");
+  const record = directoryValue("CAFECA_RECORD_SECRET");
+  requireCondition(version && /^[\w.-]{1,80}$/.test(version) && record, "KEY_VERSION_REQUIRED", 503);
   return hashOf(["private", version, backendName(), keys, disclosure ? [Array.from(disclosure.x), Array.from(disclosure.y)] : null,
-    vaultKey().toString("hex"), process.env.CAFECA_RECORD_SECRET]);
+    vaultKey().toString("hex"), record]);
 }
 
 export function directoryRetry(s: Store, r?: Release | null) {
@@ -48,24 +50,32 @@ type Install = { anchor: string; operation: string; snapshot: string; audit: str
   keys: string; issued: number; expires: number; verified: "stopped-and-restored" };
 
 // Info: (20261226 - Luphia) 停機後由保管雙簽核對最新還原、稽核尾端及與當版名冊相符的站內決議。
-export async function installDirectory() {
-  const input = process.env.CAFECA_INSTALL_DIRECTORY;
-  if (!input || process.env.CALOUD_ENV === "verify") return;
+export async function checkInstallation(s: Store, input: string, r?: Release) {
   const site = station();
   const t = certified<Install>("directory", decodeSetting(input), site.custodians);
   exact(t, "anchor operation snapshot audit restore keys issued expires verified");
-  const s = await read();
   const d = s.activation?.directory;
-  if (d?.installed && d.operation === hashOf(t)) return;
+  requireCondition(!d?.supply || d.supply === process.env.CAFECA_PILOT_SUPPLY, "DIRECTORY_SUPPLY_CHANGED", 503);
+  if (d?.installed && d.operation === hashOf(t)) return null;
   requireCondition(d && !d.installed && controlRecord().anchor === t.anchor && d.decision.id === t.operation &&
-    t.verified === "stopped-and-restored" && t.snapshot === hashOf(s) && t.keys === d.keys && digestPattern.test(t.restore) &&
+    t.verified === "stopped-and-restored" && t.snapshot === hashOf(s) && t.keys === d.keys &&
+    typeof t.restore === "string" && digestPattern.test(t.restore) && !/^0+$/.test(t.restore) &&
     !s.activation?.audit?.length && !s.activation?.recovery?.active && emptyForOpening(s, true) && !s.federation &&
     t.issued >= d.decision.approved && t.issued - d.decision.approved < 86_400_000 &&
     withinWindow(t.issued, t.expires, 3_600_000), "MAINTENANCE_UNVERIFIED", 503);
-  decisionValid(s, d.decision, release());
-  requireCondition(process.env.CAFECA_FEDERATION === "private" && t.keys === await keyVersion(), "KEY_VERSION_CHANGED", 503);
+  decisionValid(s, d.decision, r ?? release());
   const audit = await verifyAudit();
   requireCondition(audit.ok && audit.count && audit.head === t.audit, "AUDIT_CHANGED", 503);
+  return { t, d, site };
+}
+
+export async function installDirectory(input = process.env.CAFECA_INSTALL_DIRECTORY) {
+  if (!input || process.env.CALOUD_ENV === "verify") return;
+  const s = await read();
+  const checked = await checkInstallation(s, input);
+  if (!checked) return;
+  const { t, d, site } = checked;
+  requireCondition(process.env.CAFECA_FEDERATION === "private" && t.keys === await keyVersion(), "KEY_VERSION_CHANGED", 503);
   const preview = structuredClone(s);
   await initialize(preview, "private");
   await checkFederation(preview);
@@ -85,6 +95,7 @@ export async function installDirectory() {
       const record = current.activation!.directory!;
       record.installed = now;
       record.operation = hashOf(t);
+      if (process.env.CAFECA_PILOT_SUPPLY === "sealed-v1") record.supply = "sealed-v1";
       current.activation!.audit = [{ operation: t.operation + ".installed", staff: d.decision.approver,
         action: "directory.initialized", at: now }];
     });
@@ -102,6 +113,10 @@ export async function confirmDirectory(s: Store) {
   if (!process.env.CAFECA_STATION) return;
   const installed = s.activation?.directory?.installed;
   requireCondition(!!installed === !!s.federation, "RECOVER_EXISTING_DIRECTORY", 503);
+  if (installed || s.activation?.directory?.supply) {
+    requireCondition(s.activation!.directory!.supply === (process.env.CAFECA_PILOT_SUPPLY || undefined),
+      "DIRECTORY_SUPPLY_CHANGED", 503);
+  }
   if (installed) {
     requireCondition(s.activation!.directory!.keys === await keyVersion() && directory(s).issuer === station().origin,
       "RECHECK_KEY_VERSION", 503);

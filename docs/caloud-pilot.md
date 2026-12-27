@@ -43,6 +43,8 @@ sequenceDiagram
 
 ## 準備單人名冊
 
+Caloud production 的試辦站可採用[私密目錄隔離供應與復原](caloud-pilot-supply.md)。選用 `sealed-v1` 後請依該流程使用 `grant`、`provision`、`check`、`arm`。請勿把發布憑據、安裝票或三份材料另放入一般專案變數。
+
 1. 保留已核實的兩卷、站台設定、稽核、認領及可還原備份。已認領者到 `/admin/staff` 為自己新增備援，完成試登入，再登入 `/admin/activation`。不新增假帳戶。先移除已用的認領或復原設定，確認沒有待復原或停寫狀態。
 2. 由維運端獨立核對合約、派送、驗收三把不同的 Ed25519 公鑰，分別設定 `CAFECA_CONTRACT_SIGNER`、`CAFECA_WORKER_SIGNER`、`CAFECA_ACCEPTANCE_SIGNER`。不得與兩把站台保管鑰重用。不要把任何私鑰、原始簽署交易、機構密鑰放入網站或共用驗證變數。確認 `CAFECA_BORG_NODE=1`、`BORG_CHAIN_ID=28222`，`CAFECA_MODE` 與 `CAFECA_ENV` 均不可為 `production`。
 3. 在「單人試辦」匯出 `roster.json`，核對站台來源、專案、指紋、提交、信任摘要、唯一操作人及已驗證的憑證摘要。保管人另查映像、實際解析設定、Runner 身分和最近一次還原。應用只能核對簽章、摘要和執行時可見的條件，無法替管理員確認站外證據真實性。
@@ -59,11 +61,11 @@ npm run --silent station -- sign pilot-release request.json "$MY_CUSTODIAN_FILE"
 npm run --silent station -- combine pilot-release request.json station.json "$SIG_A" "$SIG_B"
 ```
 
-只將組合後的 `CAFECA_RELEASE` 放到核對過的站台。重新啟動後確認顯示「單人雙憑證」、正確的提交、截止時間及兩張工單。每次先預覽，再以一把 Passkey 提案，五分鐘內用另一把確認同一份證據、理由及版本。站外角色或任一憑證變更、管理員增加、恢復帳號、換版、授權到期都要重驗。一般發布憑據不接受單一操作人，無法以環境開關降低門檻。
+將組合後的發布憑據交付給核對過的站台。`sealed-v1` 使用 `grant` 載入等號後的完整內容，其他模式沿用 `CAFECA_RELEASE`。重新啟動後確認顯示「單人雙憑證」、正確的提交、截止時間及兩張工單。每次先預覽，再以一把 Passkey 提案，五分鐘內用另一把確認同一份證據、理由及版本。站外角色或任一憑證變更、管理員增加、恢復帳號、換版、授權到期都要重驗。一般發布憑據不接受單一操作人，無法以環境開關降低門檻。
 
 ## 先安裝私密目錄
 
-開放會員、機構或業務寫入前執行[目錄安裝的四個步驟](caloud-operations.md#建立私密目錄)。單人流程限原認領人的人員紀錄。先以兩把 Passkey 核准同一版本摘要，再停寫、還原試驗、核對當次快照、稽核與操作 ID，由兩位保管鑰持有人簽署 `directory`。只在隔離機密就緒後安裝。首次核准後超過一天或更換發布憑據，尚未安裝的單人決議只能以相同金鑰摘要重新提出。已安裝的目錄不可重建。保留兩卷及原人員紀錄，讀回後移除一次性安裝設定。
+開放會員、機構或業務寫入前，`sealed-v1` 請執行[隔離安裝及還原驗證](caloud-pilot-supply.md#安裝順序)。其他模式請執行[目錄安裝的四個步驟](caloud-operations.md#建立私密目錄)。單人流程限原認領人的人員紀錄。先以兩把 Passkey 核准同一版本摘要，再停寫、還原試驗、核對當次快照、稽核與操作 ID，由兩位保管鑰持有人簽署 `directory`。只在隔離機密就緒後安裝。首次核准後超過一天或更換發布憑據，尚未安裝的單人決議只能以相同金鑰摘要重新提出。已安裝的目錄不可重建。保留兩卷及原人員紀錄，讀回後移除一次性安裝設定。
 
 ## BORG 工單、續作及讀回
 
@@ -129,5 +131,7 @@ npm run --silent station -- proof private result-request.json "$ACCEPTANCE_PUBLI
 (cd app && npm test && npm run test:pilot-chain)
 (cd experiments/identity-browser && npm run test:pilot && npm run test:activation && npm run test:acceptance)
 ```
+
+完成獨立建置後，`npm run test:pilot-supply` 會測試合成名冊、金鑰交接、唯讀檢查、雙簽安裝、重啟及復原，詳細條件見[本機合成驗證](caloud-pilot-supply.md#本機合成驗證)。
 
 `test:pilot-chain` 檢查兩張工單、交易、收據、讀回、兩個機構處理器及逐站驗收。測試內使用合成的節點監督紀錄、DNS 驗證及補查證據。瀏覽器檢查單人與雙人開站的差異。真實 DNS、機構獨立性、硬體金鑰、BORG 終局性、保管與站外證據仍須向實際部署取證。

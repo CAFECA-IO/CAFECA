@@ -1,0 +1,6 @@
+# Info: (20261227 - Luphia) 選用片段。只將兩個設定合併到已認領試辦站的 app，保留現有兩卷、服務與網域。請參閱 docs/caloud-pilot-supply.md。
+services:
+  app:
+    environment:
+      CAFECA_PILOT_SUPPLY: "sealed-v1"
+      CAFECA_PILOT_WRAP_KEY: ${CALOUD_GEN_CAFECA_PILOT_WRAP_KEY}

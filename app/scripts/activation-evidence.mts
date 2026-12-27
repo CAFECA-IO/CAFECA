@@ -15,7 +15,7 @@ import { testerTags } from "../src/server/activation/private";
 import { program, protocol } from "../src/server/activation/program";
 import { reconcile } from "../src/server/activation/reconciliation";
 import { unsignedBatch, verifyRaw } from "../src/server/activation/transactions";
-import { digestPattern, exact, hashOf, requireCondition, station } from "../src/server/activation/trust";
+import { digestPattern, exact, hashOf, publicWorkerEnvironment, requireCondition, station } from "../src/server/activation/trust";
 
 const [cmd, ...args] = process.argv.slice(2);
 function file(path: string, confidential = false) {
@@ -29,7 +29,7 @@ function file(path: string, confidential = false) {
 function context() {
   const anchor = process.env.CAFECA_WORKER_ANCHOR;
   requireCondition(anchor && digestPattern.test(anchor) && process.env.CAFECA_BORG_NODE === "1" &&
-    !Object.entries(process.env).some(([k, v]) => v && /PRIVATE_KEY|SIGNING_KEY|SESSION_SECRET|VAULT_KEY|PKCS11|SIGNER_KEY|CRON_SECRET/.test(k)),
+    publicWorkerEnvironment(),
   "READ_ONLY_ENV_REQUIRED");
   const r = signedRelease(anchor);
   return { anchor, r, release: hashOf(r) };
@@ -104,9 +104,19 @@ async function inspect() {
     return signing();
   requireCondition(process.env.CAFECA_MAINTENANCE_REVIEW === "1", "MAINTENANCE_ONLY");
   station();
-  if (cmd === "keys" && !args.length) return { keys: await keyVersion() };
+  if (cmd === "keys" && !args.length) {
+    if (process.env.CAFECA_PILOT_SUPPLY) {
+      const { checkPilotCopy } = await import("../src/server/activation/pilot-provision");
+      return { keys: (await checkPilotCopy()).keys };
+    }
+    return { keys: await keyVersion() };
+  }
   if (cmd === "testers" && args.length === 1) {
     const list = file(args[0], true);
+    if (process.env.CAFECA_PILOT_SUPPLY) {
+      const { sealedTesters } = await import("../src/server/activation/pilot-provision");
+      return sealedTesters(list);
+    }
     if (Array.isArray(list) && list.every(address) && !release().pilot) return testerTags(list);
     const state = await read();
     const current = state.activation?.contracts?.current;

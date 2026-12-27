@@ -8,6 +8,10 @@ export const signedBytes = (purpose: string, body: unknown) =>
   Buffer.from(JSON.stringify(["CAFECA/activation/2", purpose, body]));
 export const guarded = () => !!(process.env.CALOUD_ENV || process.env.CAFECA_STATION || process.env.CAFECA_MODE === "production");
 
+// Info: (20261227 - Luphia) 工單與公開鏈上查核只用公開材料。避免工作容器取得網站、紀錄或目錄包裝金鑰。
+export const publicWorkerEnvironment = () => !Object.entries(process.env).some(([name, value]) =>
+  value && /PRIVATE_KEY|SIGNING_KEY|SESSION_SECRET|VAULT_KEY|PKCS11|SIGNER_KEY|CRON_SECRET|RECORD_SECRET|PILOT_WRAP_KEY/.test(name));
+
 export function requireCondition(ok: unknown, message = "ACTIVATION_INVALID", status = 422): asserts ok {
   if (!ok) throw new HttpError(status, message);
 }

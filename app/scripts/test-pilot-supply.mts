@@ -1,0 +1,155 @@
+import assert from "node:assert/strict";
+import { spawn, spawnSync } from "node:child_process";
+import { once } from "node:events";
+import { copyFileSync, mkdtempSync, rmSync, symlinkSync } from "node:fs";
+import { createServer } from "node:net";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { createInterface } from "node:readline";
+import { test } from "node:test";
+import { setTimeout as wait } from "node:timers/promises";
+import { read } from "../src/server/store";
+import { verifyAudit } from "../src/server/audit";
+import { startPilotSupply } from "../src/server/activation/pilot-supply";
+import { previous, randomWrapper, sealedFixture } from "../src/test/pilot-supply";
+
+const base = resolve(import.meta.dirname, "..");
+const image = join(base, ".next/standalone");
+const host = "127.0.0.1";
+const empty: NodeJS.ProcessEnv = { PATH: process.env.PATH, NODE_ENV: "production", NEXT_TELEMETRY_DISABLED: "1" };
+
+// Info: (20261227 - Luphia) 以臨時卷啟動實際的 standalone 與網站監督程序。所有測試只對回環位址發送 HTTP，停用節點、背景任務及對外回呼。
+async function launch(state: "off" | "locked" | "ready", environment: NodeJS.ProcessEnv) {
+  const listener = createServer();
+  listener.listen(0, host);
+  await once(listener, "listening");
+  const address = listener.address();
+  assert(address && typeof address !== "string");
+  const port = address.port;
+  listener.close();
+  await once(listener, "close");
+  const child = spawn(process.execPath, [join(base, "scripts/serve.mjs")], { env: {
+    ...environment, ...empty, HOSTNAME: host, PORT: String(port), CAFECA_BACKGROUND_JOBS: "off", BORG_BOOTNODE: "disabled",
+  }, stdio: ["ignore", "pipe", "pipe"] });
+  const stopped = once(child, "exit");
+  let logs = "";
+  child.stdout.on("data", data => { logs += data; });
+  child.stderr.on("data", data => { logs += data; });
+  const get = (path: string) => fetch("http://" + host + ":" + port + path, { redirect: "error", signal: AbortSignal.timeout(5000) });
+  try {
+    let response: Response | undefined;
+    for (let i = 0; i < 120 && child.exitCode === null; i++) {
+      try { response = await get("/.well-known/cafeca-configuration"); break; }
+      catch { await wait(100); }
+    }
+    assert(response, "STANDALONE_START_FAILED");
+    assert.equal(response.status, state === "locked" ? 503 : 200);
+    const data = await response.json();
+    const keys = await get("/api/federation/jwks");
+    const metadata = await get("/.well-known/openid-configuration");
+    if (state === "locked") {
+      assert.equal(keys.status, 503);
+      assert.equal(metadata.status, 503);
+      assert(logs.includes("STATION_RECOVERY_REQUIRED"));
+    } else {
+      assert.equal(data.enabled, state === "ready");
+      assert.equal(keys.status, state === "ready" ? 200 : 503);
+      assert.equal(metadata.status, keys.status);
+    }
+    const text = await keys.text();
+    if (state === "ready") {
+      assert.equal((await metadata.json()).issuer, environment.PUBLIC_ORIGIN);
+      assert.equal(JSON.parse(text).keys.length, 1);
+    }
+    assert(!logs.includes(environment.CAFECA_PILOT_WRAP_KEY!));
+    return text;
+  } finally {
+    if (child.exitCode === null) child.kill("SIGTERM");
+    await stopped;
+  }
+}
+
+test("實際交付的 CLI 與全新網站程序可跨重啟核對登入公鑰，復原不會覆寫站台", { timeout: 155_000 }, async t => {
+  assert(!Object.keys(process.env).some(k => /^(CAFECA_|CALOUD_|BORG_|PKCS11_|SESSION_SECRET$|LOGIN_SIGNING_KEY$)/.test(k)));
+  // Info: (20261227 - Luphia) 另開一個沒有 node_modules 的目錄執行工具，避免誤用上層開發套件。
+  const isolated = mkdtempSync(join(tmpdir(), "cafeca-standalone-cli-"));
+  t.after(() => rmSync(isolated, { recursive: true, force: true }));
+  const cli = join(isolated, "pilot-supply.cjs");
+  copyFileSync(join(image, "scripts/pilot-supply.cjs"), cli);
+  const f = await sealedFixture();
+  copyFileSync(join(image, "server.js"), "server.js");
+  for (const name of [".next", "node_modules"]) symlinkSync(join(image, name), name, "dir");
+  const command = (name: string, input?: unknown, env: NodeJS.ProcessEnv = process.env, ok = true) => {
+    const result = spawnSync(process.execPath, [cli, name], {
+      encoding: "utf8", timeout: 20_000, input: input === undefined ? "" : JSON.stringify(input) + "\n", env: { ...env, ...empty },
+    });
+    assert.equal(result.status, ok ? 0 : 2, "CLI_" + name.toUpperCase() + "_FAILED");
+    for (const secret of [f.wrapper, ...Object.values(f.values)]) assert(![result.stderr, result.stdout].join("").includes(secret));
+    if (!ok) {
+      assert.match(result.stderr, /^HOLD [A-Z_0-9]+\n$/);
+      assert.equal(result.stdout, "");
+    }
+    return name === "seal" && ok ? result.stdout.trim() : JSON.parse(result.stdout || "{}");
+  };
+  const exchange = async (action: "provision" | "recover") => {
+    const child = spawn(process.execPath, [cli, action], { env: { ...process.env, ...empty }, timeout: 25_000 });
+    const done = once(child, "exit");
+    try {
+      child.stdin.write(JSON.stringify(f.request()) + "\n");
+      const response = createInterface({ input: child.stdout })[Symbol.asyncIterator]();
+      const next = async () => {
+        const reply = await response.next();
+        assert(!reply.done, "CLI_RESPONSE_REQUIRED");
+        return JSON.parse(reply.value);
+      };
+      const request = await next();
+      const input = { ...request, expected: f.delivery(action), materials: f.values };
+      const sealed = command("seal", input, empty);
+      child.stdin.end(sealed + "\n");
+      assert.equal((await next()).status, "SEALED");
+      assert.equal((await done)[0], 0);
+    } finally {
+      if (child.exitCode === null) child.kill();
+    }
+  };
+  assert.equal(command("status").status, "ABSENT");
+  command("roster", undefined, process.env, false);
+  assert.deepEqual(command("roster", undefined, { ...process.env, CAFECA_MAINTENANCE_REVIEW: "1" }), f.f.roster);
+  assert.deepEqual(command("digest", { version: f.version, materials: f.values }, empty), { version: f.version, keys: f.keys });
+  command("seal", { materials: f.values }, process.env, false);
+  command("grant", { materials: f.values }, process.env, false);
+  command("status", undefined, { ...process.env, CALOUD_ENV: "staging" }, false);
+  assert.equal(command("grant", { previous: null, release: f.release }).status, "GRANT_STAGED");
+  await launch("off", process.env);
+  assert.equal(await startPilotSupply(), "waiting");
+  await f.f.approve("directory", { keys: f.keys });
+  f.reset();
+  await exchange("provision");
+  const checked = command("check");
+  assert.equal(checked.status, "MATERIAL_CHECKED");
+  assert(!checked.armed && !checked.installed);
+  assert.equal(checked.previous, previous());
+  await launch("off", process.env);
+  const before = await read();
+  const arm = { previous: previous(), ticket: await f.ticket() };
+  const publicOnly = { ...process.env };
+  delete publicOnly.CAFECA_PILOT_WRAP_KEY;
+  assert.equal(command("arm", arm, publicOnly).status, "TICKET_STAGED");
+  assert.equal(command("check").armed, true);
+  assert.deepEqual(await read(), before);
+  const keys = await launch("ready", process.env);
+  const installed = await read(), audit = await verifyAudit();
+  assert(!!installed.federation && installed.activation?.directory?.installed);
+  assert.deepEqual(installed.staff, before.staff);
+  assert.equal(command("status").armed, false);
+  assert.equal(command("check").installed, true);
+  assert.equal(await launch("ready", process.env), keys);
+  f.reset(randomWrapper());
+  command("check", undefined, process.env, false);
+  await launch("locked", process.env);
+  assert.deepEqual(await read(), installed);
+  await exchange("recover");
+  assert.equal(await launch("ready", process.env), keys);
+  assert.deepEqual(await read(), installed);
+  assert.deepEqual(await verifyAudit(), audit);
+});

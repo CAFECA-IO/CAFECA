@@ -175,7 +175,7 @@ export type Store = {
     pilotClients?: string;
     contracts?: { current: ManagedVersion; previous: ManagedVersion[] };
     owner?: { decision: Decision; factory: string; code: `0x${string}` };
-    directory?: { decision: Decision; keys: string; installed?: number; operation?: string };
+    directory?: { decision: Decision; keys: string; installed?: number; operation?: string; supply?: "sealed-v1" };
     recovery?: { serial: string; target: string; active: boolean };
     audit?: { operation: string; staff: string; action: string; at: number }[];
   };

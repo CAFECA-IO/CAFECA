@@ -6,19 +6,32 @@
 export async function register() {
   if (process.env.NEXT_RUNTIME === "nodejs") {
     (await import("./instrumentation-node")).checkLaunchGate();
-    if ((await import("./server/data-root")).startupLocked()) return;
+    if (process.env.CALOUD_ENV === "verify") delete process.env.CAFECA_PILOT_WRAP_KEY;
+    if ((await import("./server/data-root")).startupLocked()) {
+      delete process.env.CAFECA_PILOT_WRAP_KEY;
+      return;
+    }
     if (process.env.CALOUD_ENV !== "verify") {
       try {
-        await (await import("./server/activation/control")).startStation((await import("./server/store")).read);
+        const { checkSupplyMode, startPilotSupply } = await import("./server/activation/pilot-supply");
+        checkSupplyMode();
+        const { read } = await import("./server/store");
+        await (await import("./server/activation/control")).startStation(read);
         await (await import("./server/activation/recovery")).startRecovery();
+        const mode = await startPilotSupply();
         if (process.env.CAFECA_STATION) {
-          const { installDirectory, confirmDirectory } = await import("./server/activation/directory");
-          await installDirectory();
-          await confirmDirectory(await (await import("./server/store")).read());
+          if (mode === "standard") {
+            const { installDirectory, confirmDirectory } = await import("./server/activation/directory");
+            await installDirectory();
+            await confirmDirectory(await read());
+          }
           await (await import("./server/activation/enrollment")).flushEnrollmentAudit();
+          if (mode === "recovery") return;
         }
       } catch {
         process.env.CAFECA_STORAGE_LOCKED = "1";
+        delete process.env.CAFECA_PILOT_WRAP_KEY;
+        (await import("./server/activation/directory-material")).clearDirectoryMaterial();
         console.error("[CAFECA] STATION_RECOVERY_REQUIRED");
         return;
       }

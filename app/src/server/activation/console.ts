@@ -7,7 +7,7 @@ import { directory } from "../federation/vault";
 import { frozen } from "../data-root";
 import { HttpError } from "../http-error";
 import { read, update, type Staff, type Store } from "../store";
-import { decide, decisionValid, operatorFingerprint, release, trustDigest, type Release, type Decision, type Review, type Topic } from "./approval";
+import { decide, decisionValid, operatorFingerprint, pilotRequestState, release, trustDigest, type Release, type Decision, type Review, type Topic } from "./approval";
 import { controlRecord } from "./control";
 import { contractReview, loaded, ownerReview, scanComplete, storeContracts, verifyReadback } from "./contracts";
 import { deploymentReview, type WorkOrder } from "./deployment";
@@ -15,9 +15,9 @@ import { directoryRetry, directoryReview } from "./directory";
 import { flushEnrollmentAudit } from "./enrollment";
 import { currentApprover, type StaffIntent } from "./intent";
 import { randomToken } from "./passkey";
-import { credentialPins, pilotLimits, pilotSite, planPin, verifySoloRoster } from "./pilot";
+import { pilotLimits, planPin, verifySoloRoster } from "./pilot";
 import { applyPrivacy, party, privacyReview, trialProgress } from "./private";
-import { exact, guarded, hashOf, preapprovedKey, requireCondition, station } from "./trust";
+import { exact, guarded, hashOf, requireCondition, station } from "./trust";
 
 function optional<T>(get: () => T) {
   try { return get(); } catch { return null; }
@@ -39,15 +39,8 @@ export async function activationStatus(me: Staff) {
     id: x.id, label: x.name, devices: x.passkeys.filter(k => k.verifiedAt).length, fingerprint: operatorFingerprint(x),
     approved: !!r?.operators.includes(operatorFingerprint(x)),
   }));
-  const eligible = !!site && pilotSite(site);
+  const { eligible, signers, verified, canRequest, request } = pilotRequestState(s, me, site, record, audit.ok);
   const solo = r?.pilot;
-  const signers = (["CONTRACT", "WORKER", "ACCEPTANCE"] as const).every(key => !!optional(() => preapprovedKey(key)));
-  const verified = eligible ? credentialPins(me) : [];
-  const canRequest = eligible && !!record?.claimed && !!a && a.claimed.staff === me.id && !a.recovery?.active &&
-    roster.length === 1 && me.roles.length === 1 && me.roles[0] === "admin" && me.active &&
-    audit.ok && !frozen() && !process.env.CAFECA_ADMIN_SETUP && !process.env.CAFECA_ADMIN_RECOVERY &&
-    !process.env.DEPLOYER_PRIVATE_KEY && verified.length >= 2 && verified.length === me.passkeys.length &&
-    new Set(me.passkeys.map(k => k.qx.toLowerCase() + k.qy.toLowerCase())).size === verified.length && signers;
   const soloReady = !!solo && !!r && r.operators.includes(operatorFingerprint(me)) &&
     !!optional(() => { verifySoloRoster(s, r, me); return true; });
   const clients = (s.federation ? directory(s).clients : []).filter(c => c.active).map(c => {
@@ -73,8 +66,7 @@ export async function activationStatus(me: Staff) {
       eligible, active: !!solo, ready: soloReady, callbacks: solo?.callbacks ?? [], scopes: solo?.scopes ?? [],
       deadline: r && solo ? Math.min(r.expires, Date.now() + 86_400_000) : null,
       credentials: verified, signers, canRequest, cohort: !!a?.pilotCohort, limits: solo && pilotLimits(solo),
-      request: canRequest && site && record ? { origin: site.origin, project: site.project, anchor: record.anchor,
-        commit: process.env.CALOUD_COMMIT, trust: trustDigest(), operators: [operatorFingerprint(me)], credentials: verified } : null,
+      request,
     },
     managed: guarded(), me: me.id, origin: site?.origin, rpId: site?.rpId, project: site?.project,
     environment: site?.environment, purpose: site?.purpose, generation: site?.generation, volume: site?.volume,
@@ -110,7 +102,10 @@ async function evaluate(s: Store, topic: unknown, input: unknown): Promise<Evalu
   if (r.pilot) requireCondition(!a.pilotPlans || a.pilotPlans === planPin(r.pilot), "PILOT_PLAN_LOCKED", 409);
   if (topic === "directory") {
     const review = directoryReview(s, input);
-    return { review, apply(decision) { a.directory = { keys: (input as { keys: string }).keys, decision }; } };
+    return { review, apply(decision) {
+      a.directory = { keys: (input as { keys: string }).keys, decision };
+      if (process.env.CAFECA_PILOT_SUPPLY === "sealed-v1") a.directory.supply = "sealed-v1";
+    } };
   }
   if (topic === "import") {
     const { review, changes, d, height, receipts } = await contractReview(s, input);

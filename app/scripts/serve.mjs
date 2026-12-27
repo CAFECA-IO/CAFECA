@@ -3,6 +3,9 @@ import { bootstrapNode } from "./borg-prefetch.mjs";
 import { startBorgPeer } from "./borg-peer.mjs";
 import { watchBorg } from "./borg-watch.mjs";
 
+// Info: (20261227 - Luphia) 包裝金鑰只交給 production 的網站子程序。節點監看、同步和其他環境都不需要。
+const pilotWrap = process.env.CALOUD_ENV === "production" ? process.env.CAFECA_PILOT_WRAP_KEY : undefined;
+delete process.env.CAFECA_PILOT_WRAP_KEY;
 const peer = startBorgPeer(process.env);
 const monitor = new AbortController();
 void watchBorg(process.env, peer, monitor.signal).catch(() => {
@@ -14,7 +17,9 @@ void bootstrapNode(process.env).catch((err) => console.error("[BORG] 初始化�
 let child;
 let stopping = false;
 function start() {
-  child = fork("./server.js", [], { env: { ...process.env, CAFECA_SUPERVISED: "1", CAFECA_PEER_PROOF: peer?.proofFile } });
+  const env = { ...process.env, CAFECA_SUPERVISED: "1", CAFECA_PEER_PROOF: peer?.proofFile,
+    ...(pilotWrap ? { CAFECA_PILOT_WRAP_KEY: pilotWrap } : {}) };
+  child = fork("./server.js", [], { env });
   let reload = false;
   child.on("message", (message) => {
     if (message === "cafeca:reload-contracts" && !stopping && !reload) {

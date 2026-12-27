@@ -16,7 +16,8 @@ RUN npm ci --no-audit --no-fund && node -e "require('pkcs11js')"
 COPY . .
 ARG CAFECA_NETWORK=borgchain
 ENV CAFECA_NETWORK=${CAFECA_NETWORK}
-RUN CAFECA_STANDALONE=1 npm run build && test -s .next/standalone/server.js
+RUN CAFECA_STANDALONE=1 npm run build && test -s .next/standalone/server.js \
+  && test -s .next/standalone/scripts/pilot-supply.cjs
 
 FROM node:${NODE_VERSION}-bookworm-slim AS runtime
 # Info: (20261207 - Luphia) KYC 影音處理需要 ffmpeg

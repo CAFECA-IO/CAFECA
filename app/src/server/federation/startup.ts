@@ -1,4 +1,5 @@
 import "server-only";
+import { directoryValue } from "@/server/activation/directory-material";
 import { storageKey } from "../document-storage";
 import { env } from "../env";
 import { backendName } from "../keys";
@@ -11,7 +12,7 @@ import { directory, ensure, hasLegacyPairwiseKey, localDemo, vaultKey } from "./
 export async function checkFederation(s?: Store) {
   const store = s ?? await read();
   if (!store.federation && (!process.env.CAFECA_FEDERATION || localDemo())) {
-    ensure(!process.env.CAFECA_IDENTITY_VAULT_KEY && !Object.keys(store.federationGrants ?? {}).length, "vault_unavailable", 503);
+    ensure(!directoryValue("CAFECA_IDENTITY_VAULT_KEY") && !Object.keys(store.federationGrants ?? {}).length, "vault_unavailable", 503);
     return;
   }
   const d = directory(store);
@@ -20,7 +21,7 @@ export async function checkFederation(s?: Store) {
   const labels = [e.PKCS11_LOGIN_LABEL, e.PKCS11_NEXT_LOGIN_LABEL, e.PKCS11_DISCLOSURE_LABEL, e.PKCS11_KYC_SIGNER_LABEL,
     e.PKCS11_NEXT_KYC_SIGNER_LABEL, e.PKCS11_BORG_ISSUER_LABEL, e.PKCS11_BORG_RELAYER_LABEL, e.PKCS11_BORG_MAC_LABEL].filter(Boolean);
   ensure(new Set(labels).size === labels.length, "key_reused", 503);
-  const raw = [env.recordSecret(), vaultKey().toString("hex"), e.SESSION_SECRET, e.LOGIN_SIGNING_KEY,
+  const raw = [env.recordSecret(), vaultKey().toString("hex"), e.SESSION_SECRET, directoryValue("LOGIN_SIGNING_KEY"),
     e.NEXT_LOGIN_SIGNING_KEY, e.DISCLOSURE_SIGNING_KEY, e.KYC_SIGNER_KEY, e.BORG_SECRET, e.CRON_SECRET, e.GUARDIAN_SEED, e.CARD_ISSUER_KEY, e.GUARDIAN_ROOT_KEY, e.NEXT_KYC_SIGNER_KEY, e.BORG_ISSUER_KEY, e.BORG_RELAYER_KEY,
     e.DEPLOYER_PRIVATE_KEY, e.OPERATOR_PRIVATE_KEY, e.ANCHOR_PRIVATE_KEY, e.PAYMASTER_SIGNER_KEY, e.VISA_OPERATOR_KEY, e.MERCHANT_KEY,
     e.NEXT_IDENTITY_VAULT_KEY, e.NEXT_RECORD_SECRET, e.NEXT_SESSION_SECRET,

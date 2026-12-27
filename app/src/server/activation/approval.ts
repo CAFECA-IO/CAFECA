@@ -1,9 +1,10 @@
 import "server-only";
 import { controlRecord } from "./control";
 import { currentApprover, type StaffIntent } from "./intent";
-import { pilotClient, pilotSite, validatePilot, verifySoloRoster, type PilotPolicy } from "./pilot";
+import { credentialPins, pilotClient, pilotSite, validatePilot, verifySoloRoster, type PilotPolicy } from "./pilot";
 import { randomToken } from "./passkey";
-import { certified, decodeSetting, digestPattern, exact, hashOf, preapprovedKey, requireCondition, station, withinWindow } from "./trust";
+import { certified, decodeSetting, digestPattern, exact, hashOf, preapprovedKey, requireCondition, station, withinWindow, type Station } from "./trust";
+import { frozen } from "../data-root";
 import type { Staff, Store } from "../store";
 
 export type Release = {
@@ -29,14 +30,33 @@ export function trustDigest() {
     e.CAFECA_MODE, e.CAFECA_ENV, e.CAFECA_NETWORK, e.CAFECA_BORG_NODE, e.BORG_CHAIN_ID]);
 }
 
+// Info: (20261227 - Luphia) 換版時舊授權可能已不能啟動網站。隔離維護端與管理頁共用同一套名冊限制，只匯出公開摘要供重新核准。
+export function pilotRequestState(s: Store, me: Staff, site: Station | null, record: { claimed: boolean; anchor: string } | null, auditOk: boolean) {
+  const eligible = !!site && pilotSite(site);
+  const signers = (["CONTRACT", "WORKER", "ACCEPTANCE"] as const).every(key => {
+    try { return !!preapprovedKey(key); } catch { return false; }
+  });
+  const verified = eligible ? credentialPins(me) : [];
+  const admins = Object.values(s.staff ?? {}).filter(st => st.active && st.roles.includes("admin"));
+  const canRequest = eligible && !!record?.claimed && s.activation?.claimed.staff === me.id && !s.activation.recovery?.active &&
+    admins.length === 1 && admins[0].id === me.id && me.roles.length === 1 && me.roles[0] === "admin" && me.active &&
+    auditOk && !frozen() && !process.env.CAFECA_ADMIN_SETUP && !process.env.CAFECA_ADMIN_RECOVERY &&
+    !process.env.DEPLOYER_PRIVATE_KEY && verified.length >= 2 && verified.length === me.passkeys.length &&
+    new Set(verified).size === verified.length &&
+    new Set(me.passkeys.map(k => k.qx.toLowerCase() + k.qy.toLowerCase())).size === verified.length && signers;
+  const request = canRequest && site && record ? { origin: site.origin, project: site.project, anchor: record.anchor,
+    commit: process.env.CALOUD_COMMIT, trust: trustDigest(), operators: [operatorFingerprint(me)], credentials: verified } : null;
+  return { eligible, signers, verified, canRequest, request };
+}
+
 // Info: (20261225 - Luphia) 映像、Runner 與機密隔離由站外保管人核實後簽署。以人員與已驗證裝置指紋綁名冊，禁止自邀別名核准。
 export function release() {
   return signedRelease(controlRecord().anchor);
 }
 
-export function signedRelease(anchor: string) {
+export function signedRelease(anchor: string, setting = process.env.CAFECA_RELEASE) {
   const site = station();
-  const envelope = decodeSetting(process.env.CAFECA_RELEASE);
+  const envelope = decodeSetting(setting);
   const body = (envelope as { body?: unknown } | null)?.body;
   const solo = !!body && Object.hasOwn(body, "pilot");
   const r = certified<Release>(solo ? "pilot-release" : "release", envelope, site.custodians);

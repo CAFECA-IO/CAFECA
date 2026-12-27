@@ -1,4 +1,5 @@
 import "server-only";
+import { directoryValue } from "@/server/activation/directory-material";
 import { createHmac } from "crypto";
 import { secp256k1 } from "@noble/curves/secp256k1";
 import { p256 } from "@noble/curves/p256";
@@ -121,7 +122,8 @@ export function loginSigner(next = false) {
     return process.env[label] ? pkcs11P256(label) : null;
   }
   if (backendName() !== "local" || process.env.CAFECA_MODE === "production") return null;
-  return localP256(next ? "NEXT_LOGIN_SIGNING_KEY" : "LOGIN_SIGNING_KEY");
+  return next ? localP256("NEXT_LOGIN_SIGNING_KEY") :
+    localP256("LOGIN_SIGNING_KEY", { LOGIN_SIGNING_KEY: directoryValue("LOGIN_SIGNING_KEY") });
 }
 export const pairwiseMac = (slot: "current" | "next" = "current") => backend(slot).pairwiseMac(slot);
 export const borgIssuer = () => backend().borgIssuer();
