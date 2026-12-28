@@ -22,6 +22,8 @@ services:
       - app-data-3:/app/models
       - borg-bootstrap:/app/borg-bootstrap
       - borg-history-init:/app/borg-history-init
+      - cafeca-orders:/app/deployment-inbox:ro
+      - cafeca-reward-status:/app/funding-ledger:ro
 
   # Info: (20261220 - Luphia) Borg c054，無驗證者金鑰。RPC、監控和 P2P 均限專案內網。
   borg-node:
@@ -171,3 +173,5 @@ volumes:
   borg-bootstrap:
   borg-history:
   borg-history-init:
+  cafeca-orders:
+  cafeca-reward-status:

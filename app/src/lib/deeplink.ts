@@ -233,12 +233,17 @@ export function pairingCode(qx: Hex, qy: Hex, session: string): string {
  * 解析掃描到的「收款人」QR：支援 CAFECA 深連結（pay／id／recover）、EIP-681（ethereum:0x…）、純地址與 @代稱。
  * 回傳收款人與（若有）金額最小單位；無法辨識時丟出 DeeplinkError。
  */
-export function parseRecipient(text: string, expectedOrigin?: string): { to: string; amount?: bigint } {
+export function parseRecipient(text: string, expectedOrigin?: string, expectedChain?: number): { to: string; amount?: bigint } {
   const raw = text.trim();
   if (isAddress(raw)) return { to: getAddress(raw) };
   if (/^@?[a-z0-9_]{3,20}$/i.test(raw) && !/^0x/i.test(raw)) return { to: raw.startsWith("@") ? raw : `@${raw}` };
-  const eip681 = raw.match(/^ethereum:(?:pay-)?(0x[0-9a-fA-F]{40})/);
-  if (eip681) return { to: getAddress(eip681[1]) };
+  if (raw.startsWith("ethereum:")) {
+    const eip = raw.match(/^ethereum:(?:pay-)?(0x[0-9a-fA-F]{40})(?:@([1-9][0-9]{0,15}))?(?:\?value=([1-9][0-9]{0,77}))?$/);
+    if (!eip || !isAddress(eip[1]) || (eip[3] && BigInt(eip[3]) >= 1n << 256n)) throw new DeeplinkError("不支援這種付款請求");
+    if (eip[2] && (!Number.isSafeInteger(expectedChain) || Number(eip[2]) !== expectedChain))
+      throw new DeeplinkError("付款請求的區塊鏈不符");
+    return { to: getAddress(eip[1]), ...(eip[3] ? { amount: BigInt(eip[3]) } : {}) };
+  }
   const l = parseDeeplink(raw, expectedOrigin);
   if (l.action === "pay") return { to: l.to, amount: l.amount };
   if (l.action === "id") return { to: l.address ?? `@${l.handle}` };

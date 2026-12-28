@@ -1,6 +1,6 @@
 import { lstatSync, readFileSync } from "node:fs";
 import { mergeInstitutions } from "../sdk/acceptance";
-import { checkPilotRequest, prepareAcceptance, preparePilot } from "../src/server/activation/pilot-tools";
+import { checkPilotRequest, managedPilot, prepareAcceptance, preparePilot } from "../src/server/activation/pilot-tools";
 import { pilotLimits } from "../src/server/activation/pilot";
 import { hashOf, parseStation, requireCondition } from "../src/server/activation/trust";
 
@@ -18,6 +18,10 @@ function file(path: string, sensitive = false): unknown {
 function run() {
   const [cmd, ...args] = process.argv.slice(2);
   requireCondition(!process.env.CALOUD_ENV && !process.env.DEPLOYER_PRIVATE_KEY, "OFFLINE_ONLY");
+  if (cmd === "managed" && args.length === 5) {
+    const [profile, roster, evidence, allocation, limits] = args;
+    return managedPilot(parseStation(file(profile)), file(roster), file(evidence), file(allocation), file(limits));
+  }
   if (cmd === "release" && args.length === 5) {
     const [profile, roster, evidence, wallet, owner] = args;
     return preparePilot(parseStation(file(profile)), file(roster), file(evidence), file(wallet), file(owner));
@@ -26,7 +30,7 @@ function run() {
     const body = checkPilotRequest(file(args[1]), parseStation(file(args[0])));
     const p = body.pilot!;
     return { origin: p.origin, project: p.project, chainId: p.chainId, commit: body.commit, release: hashOf(body),
-      expires: body.expires, callbacks: p.callbacks, scopes: p.scopes, limits: pilotLimits(p), roles: p.wallet.roles };
+      expires: body.expires, callbacks: p.callbacks, scopes: p.scopes, mining: p.mining, limits: pilotLimits(p), roles: p.wallet.roles };
   }
   if (cmd === "merge" && args.length === 3) {
     const reference = file(args[0]) as Parameters<typeof mergeInstitutions>[0];
@@ -39,6 +43,7 @@ function run() {
     { sdk: file(args[2]), manual: file(args[3]) });
   console.error([
     "npm run --silent pilot -- release station.json roster.json evidence.json wallet.draft.json owner.draft.json",
+    "managed station.json roster.json evidence.json allocation.json limits.json",
     "review station.json request.json", "trial trial.json tags.json",
     "merge result.json station-a.json station-b.json", "sdk sdk.json",
     "result result.json tags.json sdk.json checks.json",

@@ -24,7 +24,10 @@
 | 案件複核（KYC、法人、資料調閱） | `wide`；左側 320–340px 案件清單（Panel），右側詳情；未選擇時右側顯示「選擇左側…」 |
 | 清單管理（帳號、Agent、依賴方、人員） | `default` 或 `wide`；上方篩選列，下方表格或卡片清單；詳情用右側抽屜 |
 | 設定（政策、Borg drone） | `narrow` 或 `wide`＋右側 320px 輔助欄；依步驟分組，每組用 `AdminSection` |
+| 開站檢查 | `narrow`、`compact`。頂端保留返回、身分與登出。進度列下只顯示目前任務及一個主要動作。站台證據、其他操作與驗收狀態預設收合。 |
 | 總覽 | `default`；待辦卡片在前，統計在後 |
+
+在「開站檢查」，合約部署和匯入均由 CAFECA 取回簽署結果。管理員不負責搬運檔案。[部署錢包](caloud-deployment-wallet.md)在背景累積出塊獎勵，等待時可以離開頁面。餘額足夠只呈現下一步，資金不足且確認獎勵不可用時只提供 QR Code 補款。顯示核對所需的鏈、地址和差額。無法確認、頁籤隱藏、報價過期或收款已足夠時撤下 QR Code。兩把 Passkey 仍分開驗證。
 
 ## 3. 元件
 
@@ -32,7 +35,7 @@
 |---|---|---|
 | `Panel` | 內容區塊 | 圓角 `rounded-3xl`、邊框 `border-line`；標題用 `title` 屬性，右上操作用 `action` |
 | `AdminSection` | 頁內分組 | 標題 `text-sm font-semibold text-ink-2`，可加一行說明 |
-| `useToast` | 操作結果與錯誤 | 統一用 toast，見第 5 節之一；頁面上不再放錯誤或成功的 Notice |
+| `useToast` | 操作結果與錯誤 | 一般操作用 toast，見第 5 節之一。開站時，擋住核准的原因、期限或結果不明的訊息留在目前任務內，直到重新核對。 |
 | `AdminLoading`、`AdminEmpty` | 載入與空狀態 | `AdminLoading` 依版面選 `variant`：`list`（案件清單）、`table`（表格）、`form`（設定頁）、`cards`（多張卡片），不用單獨的轉圈；`AdminEmpty` 顯示靜態插圖＋文字，`art` 選插圖（`done` 表示已處理完、`search` 表示沒有符合或尚未選擇），文字寫明「沒有什麼」 |
 | `ErrorState` | 讀取失敗 | 與「沒有資料」區分，提供「重試」 |
 | `Badge` | 狀態 | 只用五種語氣：`ok` 完成或正常、`warn` 待處理或有風險、`danger` 停用或失敗、`brand` 特殊身分、預設為中性 |

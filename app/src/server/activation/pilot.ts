@@ -1,16 +1,23 @@
 import "server-only";
 import { BORG_NODE } from "@/server/borg-node";
 import type { Staff, Store } from "@/server/store";
-import type { Deployment } from "@/lib/config";
+import { PILOT_CHAIN, type Deployment } from "@/lib/config";
+import type { Address } from "viem";
 import type { Release } from "./approval";
-import { components, type Roles } from "./contract-policy";
+import { address, components, type Roles } from "./contract-policy";
 import { program, type Program } from "./program";
 import { digestPattern, exact, hashOf, requireCondition, type Station } from "./trust";
 
 // Info: (20261226 - Luphia) 只接受兩位保管金鑰另簽的 Caloud 試辦發布。站台用途、卷和世代仍由原認領指紋決定。
 export const pilotBudget = 23_000_000_000_000_000n;
 export const pilotScopes = ["openid", "openid l2", "openid l2 pairwise_id"] as const;
+// Info: (20261228 - Luphia) 領款只允許固定的一席與一筆代付。獎勵由協定送到該席登記的部署地址。
+export const claimGas = 120_000n;
+export const claimGasPrice = 30_000_000n;
+export const claimBudget = claimGas * claimGasPrice;
+export type MiningPolicy = { seat: 1; owner: Address; sponsor: Address; until: number; feeWei: string };
 export type PilotPolicy = {
+  mining?: MiningPolicy;
   v: 1; origin: string; project: string; chainId: number; genesis: string; budgetWei: string;
   credentials: string[]; callbacks: string[]; scopes: string[]; wallet: Program; owner: Program;
 };
@@ -43,7 +50,8 @@ export function verifySoloRoster(s: Store, r: Release, st: Staff) {
 }
 
 // Info: (20261226 - Luphia) 一份政策一次綁定兩張工單及所有 nonce。續接只能扣掉已終局的前綴，換發布不能重新取得另一筆額度。
-export const planPin = (p: PilotPolicy) => hashOf([p.chainId, p.genesis, p.wallet, p.owner]);
+export const planPin = (p: PilotPolicy) => hashOf([p.chainId, p.genesis, p.wallet, p.owner,
+  ...(p.mining ? [p.mining.seat, p.mining.owner, p.mining.sponsor] : [])]);
 let cached: { pin: string; wallet: ReturnType<typeof program>; owner: ReturnType<typeof program> } | undefined;
 function plans(p: PilotPolicy) {
   const pin = planPin(p);
@@ -64,15 +72,30 @@ export function pilotLimits(p: PilotPolicy) {
   const { wallet, owner } = plans(p);
   const maximum = wallet.ceiling + owner.ceiling;
   return {
-    maximum: String(maximum), remaining: String(pilotBudget - maximum), limit: p.budgetWei,
+    maximum: String(maximum), claimFee: p.mining?.feeWei, remaining: String(pilotBudget - maximum - (p.mining ? claimBudget : 0n)), limit: p.budgetWei,
     deposit: p.wallet.roles.wallet!.deposit, stake: p.wallet.roles.wallet!.stake,
     orders: [wallet, owner].map(b => ({ kind: b.plan.kind, digest: b.digest, nonce: b.plan.nonce, count: b.steps.length,
       principal: String(b.principal), fee: String(b.fee), maximum: String(b.ceiling) })),
   };
 }
 
-export function validatePilot(p: PilotPolicy, site: Station) {
-  exact(p, "v origin project chainId genesis budgetWei credentials callbacks scopes wallet owner");
+export function validateMining(p: PilotPolicy, window: Pick<Release, "issued" | "expires">) {
+  const m = p.mining;
+  exact(m, "seat owner sponsor until feeWei");
+  const { wallet, owner } = plans(p);
+  const r = wallet.plan.roles;
+  const reserved = [r.deployer, r.anchor, ...r.members, r.wallet!.kyc, r.wallet!.card, r.wallet!.guardian, r.wallet!.relay,
+    r.wallet!.policySigner, ...[...wallet.steps, ...owner.steps].map(s => s.created)].filter(Boolean).map(x => x!.toLowerCase());
+  requireCondition(p.chainId === PILOT_CHAIN && p.wallet.nonce === 0 && m.seat === 1 &&
+    address(m.owner) && address(m.sponsor) && m.owner.toLowerCase() !== m.sponsor.toLowerCase() &&
+    [m.owner, m.sponsor].every(x => BigInt(x) > 65535n && !reserved.includes(x.toLowerCase())) &&
+    Number.isSafeInteger(m.until) && m.until > window.issued && m.until < window.expires &&
+    m.feeWei === String(claimBudget) && wallet.ceiling + owner.ceiling + claimBudget <= pilotBudget,
+  "MINING_POLICY_INVALID");
+}
+
+export function validatePilot(p: PilotPolicy, site: Station, window?: Pick<Release, "issued" | "expires">) {
+  exact(p, "v origin project chainId genesis budgetWei credentials callbacks scopes wallet owner" + (Object.hasOwn(p, "mining") ? " mining" : ""));
   requireCondition(pilotBinding(site) && p.v === 1 && p.origin === site.origin && p.project === site.project &&
     p.chainId === BORG_NODE.chainId && /^0x(?!0{64}$)[0-9a-f]{64}$/.test(p.genesis) &&
     p.genesis === BORG_NODE.genesis && p.budgetWei === String(pilotBudget),
@@ -92,6 +115,10 @@ export function validatePilot(p: PilotPolicy, site: Station) {
     hosts.add(u.hostname);
   }
   plans(p);
+  if (Object.hasOwn(p, "mining")) {
+    requireCondition(window, "MINING_WINDOW_REQUIRED");
+    validateMining(p, window);
+  }
 }
 
 export function pilotOrder(p: PilotPolicy, b: ReturnType<typeof program>, revision: number) {

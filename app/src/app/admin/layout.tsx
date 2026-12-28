@@ -43,10 +43,6 @@ function AdminShell({ children }: { children: ReactNode }) {
     return () => window.removeEventListener(ADMIN_SESSION_EVENT, load);
   }, [load]);
 
-  if (!me || path.startsWith("/admin/join")) return <div className="min-h-dvh bg-bg">{children}</div>;
-
-  const groups = pagesFor(me.roles);
-  const isActive = (p: AdminPage) => (p.href === "/admin" ? path === "/admin" : path === p.href || path.startsWith(p.href + "/"));
   const logout = async () => {
     await adminCall("/api/admin/session", { action: "logout" });
     setMe(null);
@@ -54,6 +50,27 @@ function AdminShell({ children }: { children: ReactNode }) {
     router.replace("/admin");
     router.refresh();
   };
+
+  // Info: (20261228 - Luphia) 開站只保留返回、身分與登出。固定 main 的位置，避免較晚載入的身分列清掉已選取的工單。
+  if (path === "/admin/activation") return <div className="min-h-dvh bg-bg">
+    {me && <header className="border-b border-line bg-surface">
+      <div className="mx-auto flex max-w-5xl items-center justify-between gap-3 py-3 pl-20 pr-5 text-sm min-[1160px]:pl-5">
+        <Link href="/admin" className="flex shrink-0 items-center gap-2 font-medium hover:text-brand">
+          <CafecaTile className="hidden size-7 min-[370px]:block" /><span className="hidden font-semibold sm:inline">CAFECA</span>
+          <span className="text-ink-2">返回管理後台</span>
+        </Link>
+        <div className="flex min-w-0 items-center gap-3">
+          <span className="truncate text-ink-2" title={me.who} data-testid="staff-me">{me.name}</span>
+          <button className="shrink-0 text-ink-2 hover:text-danger" onClick={logout} data-testid="staff-logout">登出</button>
+        </div>
+      </div>
+    </header>}
+    <main>{children}</main>
+  </div>;
+
+  if (!me || path.startsWith("/admin/join")) return <div className="min-h-dvh bg-bg">{children}</div>;
+  const groups = pagesFor(me.roles);
+  const isActive = (p: AdminPage) => (p.href === "/admin" ? path === "/admin" : path === p.href || path.startsWith(p.href + "/"));
 
   return (
     <div className="min-h-dvh bg-bg md:flex">

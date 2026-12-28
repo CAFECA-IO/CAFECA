@@ -32,6 +32,7 @@ export function AdminPage({
   meta,
   actions,
   width = "default",
+  compact = false,
   children,
 }: {
   title: string;
@@ -42,17 +43,19 @@ export function AdminPage({
   /** Info: (20261210 - Luphia) 右上角的操作：篩選、重新整理、新增 */
   actions?: ReactNode;
   width?: keyof typeof WIDTH;
+  /** Info: (20261228 - Luphia) 單一任務頁讓標題與短操作同行，說明獨佔次行。 */
+  compact?: boolean;
   children: ReactNode;
 }) {
   return (
-    <div className={cx("mx-auto space-y-5 px-5 py-8", WIDTH[width])}>
-      <header className="flex flex-wrap items-start justify-between gap-3">
-        <div className="min-w-0">
-          <h1 className="text-2xl font-bold">{title}</h1>
-          {description && <p className="mt-1 max-w-3xl text-sm text-ink-2">{description}</p>}
+    <div className={cx("mx-auto", WIDTH[width], compact ? "space-y-4 px-4 py-4 sm:space-y-5 sm:px-5 sm:py-8" : "space-y-5 px-5 py-8")}>
+      <header className={compact ? "grid grid-cols-[1fr_auto] items-center gap-x-3" : "flex flex-wrap items-start justify-between gap-3"}>
+        <div className={compact ? "contents" : "min-w-0"}>
+          <h1 className={cx("font-bold", compact ? "text-xl sm:text-2xl" : "text-2xl")}>{title}</h1>
+          {description && <p className={cx("max-w-3xl text-ink-2", compact ? "col-span-2 row-start-2 text-xs leading-5 sm:text-sm" : "mt-1 text-sm")}>{description}</p>}
         </div>
         {(meta || actions) && (
-          <div className="flex flex-wrap items-center gap-2 text-sm">
+          <div className={cx("flex flex-wrap items-center gap-2 text-sm", compact && "col-start-2 row-start-1")}>
             {meta && <span className="whitespace-nowrap text-ink-3">{meta}</span>}
             {actions}
           </div>

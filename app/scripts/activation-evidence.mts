@@ -37,7 +37,11 @@ function context() {
 
 async function prepare() {
   const { anchor, r, release } = context();
-  const input = file(args[0]);
+  // Info: (20261228 - Luphia) 首次工單由雙簽授權中的固定計畫生成。已送出交易的續作仍需逐筆對帳。
+  const initial = cmd === "planned" && r.pilot && (args[0] === "wallet" || args[0] === "owner");
+  if (cmd === "planned") requireCondition(initial, "PILOT_ORIGINAL_PLANS_REQUIRED");
+  const input = initial ? { revision: args[0] === "wallet" ? 0 : 1, plan: r.pilot![args[0] as "wallet" | "owner"], completed: [] } :
+    file(args[0]);
   const revision = input.revision;
   const issued = Date.now(), expires = Math.min(issued + 3_600_000, r.expires);
   requireCondition(Number.isSafeInteger(revision) && revision >= 0, "REVISION_REQUIRED");
@@ -86,6 +90,13 @@ async function signing() {
   const { built, b, d } = verifiedOrder(order, r);
   const steps = built.steps.slice(b.completed.length);
   if (cmd === "calls" && args.length === 1) return { order: hashOf(order), digest: built.digest, steps };
+  // Info: (20261228 - Luphia) 工單與決議核對後才能請求隔離簽署。取得簽署結果後，另以交易雜湊核准派送。
+  if (cmd === "managed-sign") {
+    requireCondition(r.pilot?.mining, "MANAGED_SIGNER_REQUIRED");
+    const issued = Date.now(), expires = Math.min(r.expires, b.expires, d.expires, issued + 300_000);
+    requireCondition(expires > issued, "SIGNATURE_EXPIRED");
+    return { order: hashOf(order), anchor, release, issued, expires };
+  }
   const signed = file(args[1], true);
   if (cmd === "transactions") return unsignedBatch(built, b.completed.length, b.chainId, signed);
   requireCondition(Array.isArray(signed) && signed.length === steps.length, "SIGNED_ORDER_CHANGED");
@@ -99,8 +110,8 @@ async function signing() {
 // Info: (20261225 - Luphia) 卷與金鑰檢查只可在隔離維護環境跑。只列摘要，不輸出帳戶、存取代碼或任何密鑰。
 async function inspect() {
   requireCondition(process.env.CALOUD_ENV !== "verify");
-  if (["contracts", "owner", "deployment"].includes(cmd) && args.length === 1) return prepare();
-  if ((cmd === "calls" && args.length === 1) || (["transactions", "dispatch"].includes(cmd) && args.length === 2))
+  if (["contracts", "owner", "deployment", "planned"].includes(cmd) && args.length === 1) return prepare();
+  if ((["calls", "managed-sign"].includes(cmd) && args.length === 1) || (["transactions", "dispatch"].includes(cmd) && args.length === 2))
     return signing();
   requireCondition(process.env.CAFECA_MAINTENANCE_REVIEW === "1", "MAINTENANCE_ONLY");
   station();

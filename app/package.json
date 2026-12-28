@@ -20,6 +20,7 @@
     "test:activation-chain": "node --conditions react-server --import tsx scripts/activation-chain.mjs",
     "test:registry-chain": "node --conditions react-server --import tsx scripts/registry-chain.mjs",
     "test:identity-chain": "node --conditions react-server --import tsx scripts/identity-chain.mjs",
+    "deploy:wallet": "node --conditions react-server --import tsx scripts/deployment-wallet.mts",
     "deploy:worker": "node --conditions react-server --import tsx scripts/deploy-worker.mts",
     "pilot": "node --conditions react-server --import tsx scripts/pilot.mts",
     "pilot:supply": "node --conditions react-server --import tsx scripts/pilot-supply.mts",

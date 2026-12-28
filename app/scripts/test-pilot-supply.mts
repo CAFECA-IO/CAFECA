@@ -11,6 +11,7 @@ import { setTimeout as wait } from "node:timers/promises";
 import { read } from "../src/server/store";
 import { verifyAudit } from "../src/server/audit";
 import { startPilotSupply } from "../src/server/activation/pilot-supply";
+import { syntheticPlans } from "../src/test/pilot";
 import { previous, randomWrapper, sealedFixture } from "../src/test/pilot-supply";
 
 const base = resolve(import.meta.dirname, "..");
@@ -184,6 +185,31 @@ test("實際交付的 CLI 與全新網站程序可跨重啟核對登入公鑰，
   assert.equal(command("check", undefined, review).keys, f.keys);
   assert.equal(await launch("ready", next), keys);
   assert.equal(await launch("ready", next), keys);
+  // Info: (20261228 - Luphia) 第一次專用鏈仍無工單。只有完整核對前版、創世及目錄才能切到零餘額的新部署者。
+  const old = previous();
+  assert(old);
+  const reset = { ...next, CALOUD_COMMIT: "b".repeat(40), CAFECA_PREVIOUS_COMMIT: next.CALOUD_COMMIT,
+    CAFECA_PREVIOUS_SUPPLY: old, CAFECA_PREVIOUS_GENESIS: genesis };
+  const replacement = "0x" + "32".repeat(32);
+  const proof = { ...reset, CAFECA_MAINTENANCE_REVIEW: "1", CAFECA_BORG_GENESIS: replacement };
+  await launch("locked", { ...reset, CAFECA_PREVIOUS_GENESIS: replacement });
+  await launch("locked", { ...reset, CAFECA_PREVIOUS_COMMIT: "c".repeat(40) });
+  await launch("review", reset);
+  const fresh = syntheticPlans(), now = Date.now();
+  const managed = { ...policy, commit: reset.CALOUD_COMMIT, issued: now, expires: now + 7 * 86_400_000,
+    pilot: { ...policy.pilot, genesis: replacement, wallet: fresh.wallet.plan, owner: fresh.owner.plan,
+      mining: { seat: 1, owner: "0x" + "42".repeat(20), sponsor: "0x" + "47".repeat(20), until: now + 86_400_000, feeWei: "3600000000000" } } };
+  const apply = { previous: old, release: f.certify(managed) };
+  command("grant", apply, { ...proof, CAFECA_PREVIOUS_SUPPLY: pin }, false);
+  command("grant", { previous: old, release: f.certify({ ...managed, pilot: { ...policy.pilot, genesis: replacement } }) }, proof, false);
+  command("grant", { previous: old, release: f.certify({ ...managed, pilot: { ...managed.pilot,
+    wallet: policy.pilot.wallet, owner: policy.pilot.owner } }) }, proof, false);
+  command("grant", { previous: old, release: f.certify({ ...managed, pilot: { ...managed.pilot, callbacks: [] } }) }, proof, false);
+  assert.equal(previous(), old);
+  assert.equal(command("grant", apply, proof).status, "SEALED");
+  assert.equal(command("check", undefined, proof).keys, f.keys);
+  assert.equal(await launch("ready", reset), keys);
+  command("grant", apply, proof, false);
   assert.deepEqual(await read(), installed);
   assert.deepEqual(await verifyAudit(), audit);
 });

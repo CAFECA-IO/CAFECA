@@ -58,13 +58,17 @@ test("部署工單獨立簽署，核對人員、工單摘要、派送者、站�
   await assert.rejects(previewOperation("deploy", request), /RECONCILE_NONCE/);
   nonce = "0x0";
   const view = await previewOperation("deploy", request);
+  assert.deepEqual(view.execution, { kind: "owner", chainId, payer: deployer.address, completed: 0, count: 1,
+    principal: "0", fees: String(built.fee), maximum: String(built.ceiling) });
   const a = approvalPayload("deploy", request, view.base, "測試主人合約工廠", null);
   const result = await approveOperation(first.key.intent(first.staff, "activation", a), a);
   assert.ok("pending" in result && result.pending);
   const b = { ...a, proposal: result.pending.id };
   const approved = await approveOperation(second.key.intent(second.staff, "activation", b), b);
   assert.ok(approved.approved);
-  const order = (await activationStatus(second.staff)).order;
+  const overview = await activationStatus(second.staff);
+  assert.equal(overview.lastOrderKind, "owner");
+  const order = overview.order;
   assert.ok(order);
   assert.deepEqual([...methods].sort(), ["eth_getBalance", "eth_getCode", "eth_getTransactionCount"]);
   assert.equal(built.steps.length, 1);
@@ -89,4 +93,8 @@ test("部署工單獨立簽署，核對人員、工單摘要、派送者、站�
   await assert.rejects(dispatchProof({ ...packet, signed: [changed], authorization: issue({ hashes: [keccak256(changed)] }) }, anchor));
   await assert.rejects(previewOperation("deploy", request), /RECONCILE_PREVIOUS_ORDER/);
   assert.equal((await read()).borgSettings?.ownerFactory, undefined);
+  t.mock.method(Date, "now", () => order.decision.expires + 1);
+  const expired = await activationStatus(second.staff);
+  assert.equal(expired.order, null);
+  assert.equal(expired.lastOrderKind, "owner");
 });

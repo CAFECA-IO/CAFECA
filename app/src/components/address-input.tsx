@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useState } from "react";
+import { NETWORK } from "@/lib/config";
 import { parseRecipient } from "@/lib/deeplink";
 import { ScanIcon } from "./icons";
 import { QrScanner } from "./qr-scanner";
@@ -32,7 +33,10 @@ export function AddressInput({
     (text: string) => {
       setScanning(false);
       try {
-        const r = parseRecipient(text, window.location.origin);
+        const r = parseRecipient(text, window.location.origin, NETWORK.chainId);
+        // Info: (20261228 - Luphia) 不把部署補款請求當作新增聯絡人、企業成員或復原對象。
+        if (!onScanAmount && r.amount !== undefined && text.trim().startsWith("ethereum:"))
+          throw new Error("這是付款請求，請改用已連上該鏈的管理錢包掃描。");
         onChange(r.to);
         if (r.amount !== undefined) onScanAmount?.(r.amount);
         toast("已帶入掃描到的收款人", "ok");

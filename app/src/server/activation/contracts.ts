@@ -160,9 +160,16 @@ export async function requireLiveContracts(s: Store, wallet = true) {
   return { version: current.revision, roles: m.roles, evidence: current.decision.digest, height: head.height };
 }
 
-export async function ownerReview(s: Store, candidate: unknown) {
+export function ownerManifestOf(candidate: unknown) {
   const m = certified<OwnerManifest>("owner", candidate, [preapprovedKey("CONTRACT")]);
   exact(m, binding + " factory code protocol previous" + (Object.hasOwn(m, "receipts") ? " receipts" : ""));
+  requireCondition(address(m.factory) && m.protocol === protocol && (m.previous === null || address(m.previous)) &&
+    hexDigest(m.code), "OWNER_FACTORY_LOCKED", 409);
+  return m;
+}
+
+export async function ownerReview(s: Store, candidate: unknown) {
+  const m = ownerManifestOf(candidate);
   const a = ownerConfig(s.borgSettings ?? {});
   const prior = a.ownerFactory.value ?? null;
   const r = validateBinding(m, s.activation?.contracts?.current.revision ?? 0);
@@ -173,8 +180,8 @@ export async function ownerReview(s: Store, candidate: unknown) {
     pilotOwner(r.pilot, m.factory);
     await recheckReceipts(projectReader(), r.pilot, "owner", m.receipts, { height: m.block, hash: m.blockHash });
   }
-  requireCondition(address(m.factory) && m.protocol === protocol && a.protocol.value.toLowerCase() === protocol &&
-    a.ownerFactory.source !== "env" && prior === m.previous && hexDigest(m.code) &&
+  requireCondition(a.protocol.value.toLowerCase() === protocol &&
+    a.ownerFactory.source !== "env" && prior === m.previous &&
     (!Object.keys(s.borgOwners ?? {}).length || prior?.toLowerCase() === m.factory.toLowerCase()), "OWNER_FACTORY_LOCKED", 409);
   await verifyOwnerAt(m, { height: m.block, hash: m.blockHash });
   await verifyOwnerAt(m, await finalized());

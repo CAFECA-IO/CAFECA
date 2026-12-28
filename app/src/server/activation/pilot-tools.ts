@@ -1,8 +1,11 @@
 import "server-only";
-import { dedicated } from "@/lib/config";
+import { dedicated, PILOT_CHAIN } from "@/lib/config";
 import { resultContext } from "../../../sdk/acceptance";
 import { acceptanceVersion, requiredChecks } from "@/lib/acceptance";
 import { BORG_NODE } from "@/server/borg-node";
+import { getAddress } from "viem";
+import { address, type Roles } from "./contract-policy";
+import { program, type Program } from "./program";
 import type { Release } from "./approval";
 import { pilotBudget, pilotScopes, validatePilot } from "./pilot";
 import { validateChecks, type Acceptance } from "./private";
@@ -19,13 +22,14 @@ export function checkPilotRequest(value: unknown, site: Station) {
     /^[a-f0-9]{40}$/.test(body.commit) && Array.isArray(body.operators) && body.operators.length === 1 &&
     [body.anchor, body.image, body.compose, body.runner, body.restore, body.trust, body.operators[0]].every(digest) &&
     withinWindow(body.issued, body.expires, (dedicated ? 7 : 30) * day), "PILOT_RELEASE_REQUIRED");
-  validatePilot(body.pilot, site);
+  validatePilot(body.pilot, site, body);
   return body;
 }
 
 export function preparePilot(site: Station, roster: unknown, evidence: unknown, wallet: unknown, owner: unknown) {
   exact(roster, "origin project anchor commit trust operators credentials");
-  exact(evidence, "image compose runner restore callbacks scopes expires");
+  const mining = !!evidence && Object.hasOwn(evidence, "mining");
+  exact(evidence, "image compose runner restore callbacks scopes expires" + (mining ? " mining" : ""));
   exact(wallet, "revision plan completed");
   exact(owner, "revision plan completed");
   requireCondition(wallet.revision === 0 && owner.revision === 1 && [wallet.completed, owner.completed].every(x =>
@@ -36,8 +40,40 @@ export function preparePilot(site: Station, roster: unknown, evidence: unknown, 
   return checkPilotRequest({
     anchor, commit, image, compose, runner, restore, isolation: "synthetic-only", trust, operators, issued: Date.now(), expires,
     pilot: { v: 1, origin, project, chainId, genesis, budgetWei: String(pilotBudget), credentials, callbacks, scopes,
-      wallet: wallet.plan, owner: owner.plan },
+      wallet: wallet.plan, owner: owner.plan, ...(mining ? { mining: evidence.mining } : {}) },
   }, site);
+}
+
+// Info: (20261228 - Luphia) 新鏈的兩批交易，都從經確認的公開創世分配及營運限額生成。輸入沒有任意交易或私鑰欄位。
+export function managedPilot(site: Station, roster: unknown, evidence: unknown, allocation: unknown, limits: unknown) {
+  exact(evidence, "image compose runner restore callbacks scopes expires until");
+  exact(allocation, "chain source sha256 accounts amounts mining");
+  const { accounts, mining } = allocation;
+  const roles = "platform proposer deployer council1 council2 council3 anchor kyc card guardian relay policySigner issuer relayer";
+  exact(accounts, roles);
+  exact(allocation.amounts, roles);
+  exact(mining, "seat sponsor feeWei");
+  exact(limits, "perTx daily deposit stake delay tiers");
+  const addresses = [...Object.values(accounts), mining.sponsor];
+  const amounts: Record<string, number> = { platform: 10_000, proposer: 1_000, deployer: 0 };
+  requireCondition(allocation.chain === PILOT_CHAIN && typeof allocation.source === "string" &&
+    /^(?!0{40}$)[a-f0-9]{40}$/.test(allocation.source) && digest(allocation.sha256) &&
+    Object.entries(allocation.amounts).every(([k, v]) => v === (amounts[k] ?? 10)) &&
+    addresses.every(address) && addresses.every(a => BigInt(a) > 65535n) &&
+    new Set(addresses.map(a => a.toLowerCase())).size === addresses.length, "MINING_ALLOCATION");
+  const a = Object.fromEntries(Object.entries(accounts).map(([k, v]) => [k, getAddress(String(v))]));
+  const council = { deployer: a.deployer, members: [a.council1, a.council2, a.council3].sort((x, y) =>
+    BigInt(x) < BigInt(y) ? -1 : 1), threshold: 2 };
+  const wallet: Roles = { ...council, anchor: a.anchor, wallet: { kyc: a.kyc, card: a.card, guardian: a.guardian,
+    relay: a.relay, policySigner: a.policySigner, ...limits } as Roles["wallet"] };
+  const order = (kind: "wallet" | "owner", roles: Roles) => {
+    const plan: Program = { kind, roles, nonce: kind === "wallet" ? 0 : 29, maxFee: "30000000", priority: "10000000", maximum: String(pilotBudget) };
+    plan.maximum = String(program(plan, PILOT_CHAIN).ceiling);
+    return { revision: kind === "wallet" ? 0 : 1, plan, completed: [] };
+  };
+  const { until, ...proof } = evidence;
+  return preparePilot(site, roster, { ...proof, mining: { ...mining, owner: a.proposer, until } },
+    order("wallet", wallet), order("owner", council));
 }
 
 // Info: (20261226 - Luphia) SDK 只證實實際跑過的項目。其餘案例需有同一輪、同一範圍的獨立查核摘要，不能用預設通過值補齊。

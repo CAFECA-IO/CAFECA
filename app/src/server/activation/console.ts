@@ -1,5 +1,7 @@
 import "server-only";
-import { deploymentSnapshot } from "@/lib/config";
+import { deliveryTopics, type DeliverySlot, type DeliveryState } from "@/lib/activation-delivery";
+import type { Funding } from "@/lib/activation-funding";
+import { deploymentSnapshot, PILOT_CHAIN } from "@/lib/config";
 import { loginScopes } from "@/lib/acceptance";
 import { verifyAudit } from "../audit";
 import { chainWindow, nodeStatus } from "../borg-node";
@@ -8,6 +10,10 @@ import { frozen } from "../data-root";
 import { HttpError } from "../http-error";
 import { read, update, type Staff, type Store } from "../store";
 import { decide, decisionValid, operatorFingerprint, pilotRequestState, release, trustDigest, type Release, type Decision, type Review, type Topic } from "./approval";
+import { projectReader } from "./contract-chain";
+import { deliveryState } from "./delivery";
+import { inspectFunding } from "./funding";
+import { visibleFunding } from "./funding-ledger";
 import { controlRecord } from "./control";
 import { contractReview, loaded, ownerReview, scanComplete, storeContracts, verifyReadback } from "./contracts";
 import { deploymentReview, type WorkOrder } from "./deployment";
@@ -61,7 +67,27 @@ export async function activationStatus(me: Staff) {
     Math.max(active.confirmed?.block ?? 0, (node.source === "project" ? node.height ?? 0 : 0) - 3)) ? "scanning" :
     !active.confirmed || active.confirmed.release !== hashOf(r) ? "readback" : "enabled";
   const order = a?.order;
+  const deliveries: Partial<Record<DeliverySlot, DeliveryState>> = {};
+  let funding: Funding | null = null;
+  const original = order?.request.body.plan.kind;
+  const phase = !stored && !original && !deploymentSnapshot().deployed ? "wallet" :
+    status === "enabled" && !a?.owner && original !== "owner" ? "owner" : null;
+  const allowed = !!record?.claimed && !frozen() && audit.ok && !process.env.CAFECA_ADMIN_SETUP && !process.env.CAFECA_ADMIN_RECOVERY &&
+    !process.env.DEPLOYER_PRIVATE_KEY && stable.ready && !!r?.operators.includes(operatorFingerprint(me));
+  if (r && allowed && (!solo || (soloReady && a?.directory?.installed && s.federation))) {
+    for (const slot of Object.keys(deliveryTopics) as DeliverySlot[]) {
+      if (r.pilot ? slot !== "deployment" : slot !== "wallet" && slot !== "owner") deliveries[slot] = deliveryState(slot, r);
+    }
+    if (solo?.chainId === PILOT_CHAIN && phase && node.source === "project" && node.height && node.blockHash) {
+      try {
+        const f = await inspectFunding(projectReader(), solo, phase, { height: node.height, hash: node.blockHash as `0x${string}` });
+        requireCondition(r.expires > Date.now() && (!pending.length || f.state === "ready"), "CHECK_ORDER");
+        funding = visibleFunding(solo, f);
+      } catch { funding = { state: "blocked" }; }
+    }
+  }
   return {
+    deliveries, funding,
     pilot: {
       eligible, active: !!solo, ready: soloReady, callbacks: solo?.callbacks ?? [], scopes: solo?.scopes ?? [],
       deadline: r && solo ? Math.min(r.expires, Date.now() + 86_400_000) : null,
@@ -79,7 +105,10 @@ export async function activationStatus(me: Staff) {
       height: s.keyDirectorySync?.lastBlock, automatic: process.env.CAFECA_SUPERVISED === "1",
       evidence: active?.decision.digest, wallet: deploymentSnapshot().deployed,
       history: a?.contracts?.previous.map(v => ({ revision: v.revision, at: v.at, digest: v.decision.digest })) ?? [] },
-    owner: a?.owner?.factory, ownerReady: !!a?.owner && isCurrent(a.owner.decision) && stable.ready, order: order && isCurrent(order.decision) && order.decision.expires > Date.now() ? order : null,
+    owner: a?.owner?.factory, ownerReady: !!a?.owner && isCurrent(a.owner.decision) && stable.ready,
+    // Info: (20261228 - Luphia) 過期工單可能已有交易。只保留其類別提示先核對收據，不延長可匯出或派送的期限。
+    lastOrderKind: order?.request.body.plan.kind ?? null,
+    order: order && isCurrent(order.decision) && order.decision.expires > Date.now() ? order : null,
   };
 }
 
@@ -89,6 +118,7 @@ function pinOrders(a: NonNullable<Store["activation"]>, r: Release) {
 
 type Evaluated = {
   review: Review; details?: unknown;
+  execution?: Awaited<ReturnType<typeof deploymentReview>>["execution"];
   apply: (decision: Decision) => { automatic?: boolean; revision?: number } | void;
 };
 
@@ -122,8 +152,9 @@ async function evaluate(s: Store, topic: unknown, input: unknown): Promise<Evalu
     } };
   }
   if (topic === "deploy") {
-    const { review, ...details } = await deploymentReview(s, input);
-    return { review, details, apply(decision) { pinOrders(a, r); a.order = { request: input as WorkOrder["request"], decision }; } };
+    const { review, execution, ...details } = await deploymentReview(s, input);
+    return { review, details, execution,
+      apply(decision) { pinOrders(a, r); a.order = { request: input as WorkOrder["request"], decision }; } };
   }
   requireCondition(topic === "private" || topic === "pilot", "未知操作");
   const result = await privacyReview(s, topic, input);
@@ -132,9 +163,9 @@ async function evaluate(s: Store, topic: unknown, input: unknown): Promise<Evalu
 }
 
 export async function previewOperation(topic: unknown, candidate: unknown) {
-  const { review, details } = await evaluate(await read(), topic, candidate);
+  const { review, details, execution } = await evaluate(await read(), topic, candidate);
   const { summary, base, expires } = review;
-  return { topic: review.topic, summary, base, expires, details, digest: hashOf(candidate) };
+  return { topic: review.topic, summary, base, expires, details, execution, digest: hashOf(candidate) };
 }
 
 export async function approveOperation(intent: StaffIntent, raw: Record<string, unknown>) {

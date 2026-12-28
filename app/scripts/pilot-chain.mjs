@@ -24,6 +24,7 @@ import { activationStatus, approveOperation, previewOperation } from "../src/ser
 import { inspectAt } from "../src/server/activation/contract-chain.ts";
 import { deployment, verifyArtifact } from "../src/server/activation/contract-policy.ts";
 import { requireLiveContracts, requireOwner } from "../src/server/activation/contracts.ts";
+import { deliveryState, publishDelivery, resolveDelivery } from "../src/server/activation/delivery.ts";
 import { verifiedOrder } from "../src/server/activation/deployment.ts";
 import { planPin } from "../src/server/activation/pilot.ts";
 import { program, protocol } from "../src/server/activation/program.ts";
@@ -79,6 +80,14 @@ test("試辦開站、兩張獨立工單、收據、讀回及私密登入", { tim
   const certified = (topic, body) => ({ body, proofs: [f.contract.sign(topic, body)] });
   const keys = await f.install();
   mkdirSync("ledger", { mode: 0o700 });
+  mkdirSync("deployment-inbox", { mode: 0o700 });
+  const receive = (slot, topic, input) => {
+    const { reference } = publishDelivery(slot, input, f.body);
+    assert.deepEqual(reference, { slot, digest: hashOf(input) });
+    assert.deepEqual(deliveryState(slot, f.body).reference, reference);
+    assert.throws(() => resolveDelivery({ topic, candidate: input }));
+    return resolveDelivery({ topic, candidate: reference }).candidate;
+  };
   let total = 0n;
   for (const [revision, kind] of ["wallet", "owner"].entries()) {
     await health();
@@ -86,7 +95,7 @@ test("試辦開站、兩張獨立工單、收據、讀回及私密登入", { tim
     const built = program(plan, chainId);
     const input = certified("deployment", { anchor, release, revision, chainId, genesis, issued: Date.now(),
       expires: Date.now() + 3600_000, plan, digest: built.digest, completed: [] });
-    await f.approve("deploy", input);
+    await f.approve("deploy", receive(kind, "deploy", input));
     const order = (await read()).activation.order;
     assert.equal(verifiedOrder(order, f.body).built.digest, built.digest);
     assert.throws(() => verifiedOrder({ ...order, decision: { ...order.decision, reason: "異動" } }, f.body));
@@ -133,7 +142,8 @@ test("試辦開站、兩張獨立工單、收據、讀回及私密登入", { tim
       const content = { ...binding, deployment: d, roles: plan.roles, code, events, walletVector };
       process.env.CAFECA_DEPLOYMENT = JSON.stringify(d);
       await assert.rejects(previewOperation("import", certified("contracts", { ...content, deployment: { ...d, startBlock: d.startBlock + 1 } })), /PILOT_HISTORY_REQUIRED/);
-      await f.approve("import", certified("contracts", content));
+      assert.throws(() => publishDelivery("contracts", certified("contracts", { ...content, receipts: { ...receipts, hashes: [] } }), f.body));
+      await f.approve("import", receive("contracts", "import", certified("contracts", content)));
       await assert.rejects(requireLiveContracts(await read()), /RELOAD_REQUIRED/);
       process.env.CAFECA_ACTIVE_REVISION = "1";
       await update(s => {
@@ -146,7 +156,9 @@ test("試辦開站、兩張獨立工單、收據、讀回及私密登入", { tim
     } else {
       const factory = built.ownerFactory;
       const code = verifyArtifact("CafecaBorgOwnerFactory", await client.getCode({ address: factory }), { protocol });
-      await f.approve("borg", certified("owner", { ...binding, factory, code, protocol, previous: null }));
+      const result = { ...binding, factory, code, protocol, previous: null };
+      assert.throws(() => publishDelivery("factory", certified("owner", { ...result, factory: deployer.address }), f.body));
+      await f.approve("borg", receive("factory", "borg", certified("owner", result)));
       await requireOwner(await read());
     }
   }

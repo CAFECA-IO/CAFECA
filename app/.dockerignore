@@ -30,3 +30,9 @@ tsconfig.tsbuildinfo
 **/one-time-code.txt
 **/*.station-packet.json
 **/*.station-signed.json
+
+# Info: (20261228 - Luphia) 專用錢包與工單交接卷只在執行期間掛載。
+**/wallet-vault
+**/deployment-inbox
+**/funding-ledger
+**/account.sealed

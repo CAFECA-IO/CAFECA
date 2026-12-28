@@ -6,6 +6,9 @@ import { bootstrapNode } from "./borg-prefetch.mjs";
 import { startBorgPeer } from "./borg-peer.mjs";
 import { watchBorg, watchDedicated } from "./borg-watch.mjs";
 
+// Info: (20261228 - Luphia) 部署與領獎各自在隔離工作程序執行。任何一把包裝鑰誤配到網站都停止啟動。
+if (process.env.CAFECA_DEPLOY_WALLET_WRAP || process.env.CAFECA_REWARD_WRAP) throw new Error("WALLET_ISOLATION");
+
 // Info: (20261227 - Luphia) 包裝金鑰只交給 production 的網站子程序。節點監看、同步和其他環境都不需要。
 const pilotWrap = process.env.CALOUD_ENV === "production" ? process.env.CAFECA_PILOT_WRAP_KEY : undefined;
 delete process.env.CAFECA_PILOT_WRAP_KEY;

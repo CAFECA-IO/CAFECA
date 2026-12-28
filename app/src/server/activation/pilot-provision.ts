@@ -5,7 +5,7 @@ import { emptyForOpening } from "./control";
 import { checkInstallation, keyVersion } from "./directory";
 import { withDirectoryMaterial } from "./directory-material";
 import { parseSupply, readSupply, saveSupply, type Supply } from "./pilot-file";
-import { checkSupplyAudit, checkVolumes, supplyEnvironment, unwrap, validateRelease, verifyMaterial, wrap, wrappingSecret } from "./pilot-supply";
+import { checkSupplyAudit, checkVolumes, pendingChainReview, supplyEnvironment, unwrap, validateRelease, verifyMaterial, wrap, wrappingSecret } from "./pilot-supply";
 import { materials, receiveOnce } from "./pilot-transfer";
 import { testerTags } from "./private";
 import { certified, decodeSetting, digestPattern, exact, hashOf, requireCondition, station } from "./trust";
@@ -109,7 +109,7 @@ function pin(input: unknown, action: Action) {
   return { input, previous, data: current.data };
 }
 
-function reissue(prior: Supply, r: Release, damaged = false) {
+function reissue(s: Store, prior: Supply, previous: Pin, r: Release, damaged = false) {
   let old: Release;
   try { old = certified<Release>("pilot-release", decodeSetting(prior.release), station().custodians); }
   catch (error) {
@@ -118,6 +118,9 @@ function reissue(prior: Supply, r: Release, damaged = false) {
   }
   requireCondition(old.anchor === r.anchor && Number.isSafeInteger(old.issued) && r.issued > old.issued,
     "PILOT_REISSUE_REQUIRED", 409);
+  if (old.pilot?.genesis !== r.pilot?.genesis || old.pilot?.chainId !== r.pilot?.chainId) {
+    requireCondition(!damaged && pendingChainReview(s, prior, previous, r), "PILOT_TRANSITION_INVALID", 409);
+  }
 }
 
 // Info: (20261227 - Luphia) 儲存前再次讀兩卷及稽核鏈，避免在離線交接期間把舊核准寫到變動過的站台。
@@ -170,7 +173,7 @@ export async function provisionPilot(action: Action, raw: unknown, exchange?: Ex
     const prior = data && parseSupply(data);
     requireCondition(!d?.installed || prior?.box, "PILOT_RECOVERY_REQUIRED", 409);
     if (prior) {
-      reissue(prior, r);
+      reissue(s, prior, previous, r);
       if (prior.box) {
         const { version, keys } = prior.box;
         packet.box = wrap(secret, r.anchor, release, version, keys, unwrap(secret, r.anchor, prior));
@@ -189,7 +192,7 @@ export async function provisionPilot(action: Action, raw: unknown, exchange?: Ex
     if (data) {
       let prior: Supply | undefined;
       try { prior = parseSupply(data); } catch { /* Info: (20261227 - Luphia) 只在已認領的原目錄允許以檔案摘要復原損壞的封裝。 */ }
-      if (prior && prior.release !== release) reissue(prior, r, true);
+      if (prior && prior.release !== release) reissue(s, prior, previous, r, true);
     }
   }
   const receive = await receiveOnce({ action, anchor: r.anchor, release: hashOf(r), keys, version });

@@ -88,6 +88,8 @@ npm run --silent station -- combine claim "$REQUEST" "$STATION_FILE" "$SIG_A" "$
 
 ## 核對與套用合約
 
+管理員在開站頁只核對並簽核。工單、錢包與工廠清單均透過[隔離交付端](caloud-deployment-wallet.md#維運端接線)發送。網站唯讀掛載 `/app/deployment-inbox`，不接收瀏覽器提供的工單內文、錢包或私鑰。簽章與摘要不符時先查部署版本、有效期與交付紀錄。
+
 以下列出一般雙人流程。單人試辦只收[原計畫的交易雜湊](caloud-pilot.md#borg-工單續作及讀回)，由工具重建地址及角色。
 
 託管站預設只查既有部署。以 `GET /api/rpc/health`、[唯讀觀察](../deploy/caloud/observe.mjs)及自有節點日誌，確認完整歷史和至少五分鐘連續同高核對。暫時落後、錯鏈、重新載入、後端金鑰重掃未完成都要等。不要調低條件或改用外部 RPC。
@@ -103,10 +105,13 @@ npm run --silent station:evidence -- owner "$OWNER_INPUT" > "$OWNER_REQUEST"
 - `wallet` 的 `kyc, card, guardian, relay, policySigner` 是各自受控的公開地址。`perTx, daily, deposit, stake` 用十進位 wei 字串，`delay` 用整數，三級 `tiers` 分別包含 `wei, ops`。核對治理者、殘權、實名等級與限制。只啟用存證不會開放錢包。
 - 選用的 `owner` 另收 `{revision, factory, previous}`。首次 `previous` 為 `null`。核對 BORG 協定、工廠程式與推導結果。有主人紀錄時不得任意替換。
 - 合約審核端驗證來源、角色、申請人、費用及編譯物，簽署指定 `contracts` 或 `owner`。以 `npm run --silent station -- proof "$PURPOSE" "$REQUEST" "$PUBLIC_KEY" "$SIGNATURE"` 生成公開 JSON。不得附加密鑰、環境設定、任意 RPC 或指令。
+- 交付端將已驗章內容經標準輸入交給 `deployment-wallet.cjs publish contracts` 或 `publish factory`，分別交付錢包及主人合約工廠清單。網站每次預覽及簽核會重新驗章與查鏈。
 
 開站頁選「匯入錢包與錨定合約」或「匯入主人合約工廠」，雙人分別核對當前與目標。錢包與存證設定會建立新版本，等監督程序重載或由維運端受控重啟，重新整理瀏覽器，等金鑰事件重掃完成再執行讀回。後續上鏈操作仍查自有節點。版本不一致、治理或程式有異時停止，先查明差異，舊版本須重新審核才能再用。
 
 ## 確定需要新建時
+
+[專用試辦鏈](caloud-deployment-wallet.md)可在新創世時由 CAFECA 自行建立部署錢包，先用同鏈出塊獎勵補足費用。試辦工單由 `planned wallet` 與 `planned owner` 產生。以下為一般雙人流程，交付端在第 1 步後執行 `deployment-wallet.cjs publish deployment`，第 2 步由網站讀取。試辦流程使用 `publish wallet` 和 `publish owner`。
 
 **需要另外核准鏈上費用與角色。** 網站發布與按下提案都不會建立合約。先查既有部署。隔離程序按固定 ABI、建構子及編譯產物重算交易。確認區塊終局、資金、nonce 和授權人員都可在短效期限內完成才啟動。
 

@@ -26,15 +26,19 @@ const formats: Record<string, string> = {
   contracts: binding + " deployment roles code events walletVector",
   owner: binding + " factory code protocol previous",
   deployment: "anchor release revision chainId genesis issued expires plan digest completed",
+  "managed-sign": "order anchor release issued expires",
   pilot: privacy, private: privacy, dispatch: "order anchor release issued expires hashes",
 };
 function requestBody(purpose: string, path: string) {
   const body = json(path);
   requireCondition(Object.hasOwn(formats, purpose));
   exact(body, formats[purpose] + (["contracts", "owner"].includes(purpose) && Object.hasOwn(body, "receipts") ? " receipts" : ""));
-  const lifetime = purpose === "dispatch" ? 300_000 : purpose === "recovery" ? 900_000 :
+  const lifetime = ["managed-sign", "dispatch"].includes(purpose) ? 300_000 : purpose === "recovery" ? 900_000 :
     purpose === "directory" ? 3_600_000 : ["release", "pilot-release"].includes(purpose) ? 30 * 86_400_000 : 86_400_000;
   const { anchor, issued, expires } = body;
+  if (purpose === "managed-sign") {
+    requireCondition([body.order, body.release].every(x => typeof x === "string" && digestPattern.test(x)));
+  }
   requireCondition(typeof anchor === "string" && digestPattern.test(anchor) && typeof issued === "number" &&
     typeof expires === "number" && Number.isSafeInteger(issued) && Number.isSafeInteger(expires) &&
     issued <= Date.now() && expires > Date.now() && expires - issued <= lifetime);
@@ -110,7 +114,7 @@ async function run() {
     console.log(JSON.stringify(envelope));
     return;
   }
-  if (cmd === "combine" && args.length === 7 && args[0] === "dispatch") {
+  if (cmd === "combine" && args.length === 7 && ["managed-sign", "dispatch"].includes(args[0])) {
     const [purpose, file, profile, worker, ...proofs] = args;
     const envelope = { body: requestBody(purpose, file), proofs };
     certified(purpose, envelope, [worker, ...parseStation(json(profile)).custodians]);
@@ -142,6 +146,7 @@ async function run() {
     "sign pilot-release request.json custodian.station-private.json station.json",
     "combine purpose request.json station.json signatureA signatureB",
     "proof purpose request.json publicKey signature",
+    "combine managed-sign request.json station.json workerPublicKey workerSignature signatureA signatureB",
     "combine dispatch request.json station.json workerPublicKey workerSignature signatureA signatureB",
   ].join("\n"));
   process.exitCode = 2;

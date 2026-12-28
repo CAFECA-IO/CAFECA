@@ -81,9 +81,9 @@ export default function AdminHome() {
         <Link href="/admin/activation" className="block" data-testid="activation-entry">
           <Panel className="flex items-center justify-between gap-3 transition hover:border-brand">
             <div><h2 className="font-semibold">開站檢查</h2>
-              <p className="mt-1 text-sm text-ink-2">核對管理員與備援裝置、BORG 同步、合約授權和私密登入。</p>
+              <p className="mt-1 text-sm text-ink-2">從上次核准的進度繼續，查看目前要完成的步驟。</p>
             </div>
-            <span className="shrink-0 text-sm font-medium text-brand">查看進度 →</span>
+            <span className="shrink-0 text-sm font-medium text-brand">查看下一步 →</span>
           </Panel>
         </Link>
       )}

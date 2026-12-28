@@ -1,9 +1,12 @@
 import "server-only";
 import type { Hex, PublicClient } from "viem";
+import { PILOT_CHAIN } from "@/lib/config";
 import { BORG_NODE } from "../borg-node";
 import { ownerConfig } from "../borg/config";
 import type { Store } from "../store";
 import { decisionRoster, release, type Decision, type Release, type Review } from "./approval";
+import { inspectFunding } from "./funding";
+import { visibleFunding } from "./funding-ledger";
 import { projectReader } from "./contract-chain";
 import { finalized, hexDigest, requireLiveContracts } from "./contracts";
 import { pilotOrder, planPin } from "./pilot";
@@ -22,8 +25,9 @@ export function verifyPlan(candidate: unknown, r: Release) {
   exact(b, "anchor release revision chainId genesis issued expires plan digest completed");
   preapprovedKey("WORKER");
   requireCondition(b.chainId === BORG_NODE.chainId && b.genesis === BORG_NODE.genesis && b.anchor === r.anchor &&
-    b.release === hashOf(r) && withinWindow(b.issued, b.expires, 86_400_000) && Number.isSafeInteger(b.revision) && b.revision >= 0,
+    b.release === hashOf(r) && Number.isSafeInteger(b.revision) && b.revision >= 0,
   "WRONG_DEPLOYMENT_SITE");
+  requireCondition(withinWindow(b.issued, b.expires, 86_400_000), "DELIVERY_EXPIRED", 409);
   const built = program(b.plan, b.chainId);
   requireCondition(b.digest === built.digest && Array.isArray(b.completed) && b.completed.length < built.steps.length &&
     b.completed.every(hexDigest) && b.completed.length === new Set(b.completed).size, "PLAN_MISMATCH");
@@ -88,12 +92,22 @@ export async function deploymentReview(s: Store, candidate: unknown) {
         prior.completed.every((hash, i) => hash === b.completed[i]))), "RECONCILE_PREVIOUS_ORDER", 409);
   }
   const head = await finalized();
-  const { count, principal, maxFee } = await preflight(projectReader(), built, b.completed, head.height, b.chainId);
+  const client = projectReader();
+  if (r.pilot?.chainId === PILOT_CHAIN && !b.completed.length) {
+    const f = await inspectFunding(client, r.pilot, owner ? "owner" : "wallet", head);
+    requireCondition(visibleFunding(r.pilot, f).state === "ready", "BOLT_INSUFFICIENT", 409);
+  }
+  const { count, principal, maxFee } = await preflight(client, built, b.completed, head.height, b.chainId);
   const review: Review = {
     topic: "deploy", base: hashOf([b.revision, previous?.decision.digest, b.completed]), evidence: b, expires: b.expires,
     summary: "建立 " + b.plan.kind + " · 剩餘 " + count + " 筆 · 本金及手續費上限 " + String(principal + maxFee) + " wei",
   };
-  return { review, cost: { principal: String(principal), fees: String(maxFee), maximum: String(built.ceiling) },
+  // Info: (20261228 - Luphia) 主畫面只顯示本次尚未完成的筆數與費用。原計畫的上限含已確認的部分，保留於明細。
+  const execution = {
+    kind: b.plan.kind, chainId: b.chainId, payer: b.plan.roles.deployer, completed: b.completed.length, count,
+    principal: String(principal), fees: String(maxFee), maximum: String(principal + maxFee),
+  };
+  return { review, execution, cost: { principal: execution.principal, fees: execution.fees, maximum: String(built.ceiling) },
     steps: built.steps.map(v => ({ name: v.name, nonce: v.nonce, to: v.to, created: v.created, value: String(v.value),
       gas: String(v.gas), council: v.council?.digest })), addresses: built.wallet, ownerFactory: built.ownerFactory };
 }

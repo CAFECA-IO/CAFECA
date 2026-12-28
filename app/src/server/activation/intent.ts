@@ -21,7 +21,9 @@ export async function adminRequest(req: Request) {
   const b = await actionBody(req, 524_288);
   requireCondition(typeof b.scope === "string" && scopes.includes(b.scope) &&
     b.payload && typeof b.payload === "object" && !Array.isArray(b.payload), "操作格式不符");
-  return { actor, scope: b.scope, payload: b.payload as Record<string, unknown>, body: b };
+  const input = b.payload as Record<string, unknown>;
+  const payload = b.scope === "activation" ? (await import("./delivery")).resolveDelivery(input) : input;
+  return { actor, scope: b.scope, payload, body: b };
 }
 
 export async function issueStaffIntent(req: Request) {

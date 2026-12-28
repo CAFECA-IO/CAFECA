@@ -42,30 +42,74 @@ function consume(path, pin) {
   fs.renameSync(path, path + ".used");
   syncParent(path);
 }
-function checkPlan(plan) {
+// Info: (20261228 - Luphia) 只有新創世可指定第一席的獎勵收款人。首筆領款由另一帳戶代付，部署者從零開始。
+const bootstrapWei = 120000n * 30000000n;
+// Info: (20261228 - Luphia) 全新零餘額試辦鏈每十分鐘結算。舊創世仍依原本的一天核對，不能原地修改週期。
+const epochSlots = plan => plan.mining ? 300 : 43200;
+function managedAllocation(base, anchor, deploy, claim) {
+  need(/^[0-9a-f]{64}$/.test(anchor) && [deploy, claim].every((v, i) =>
+    v && Object.keys(v).sort().join() === "address,anchor,chainId,role" && v.chainId === chain &&
+    v.anchor === anchor && v.role === (i ? "claim" : "deploy")), "WALLET_IDENTITY");
+  need(!Object.hasOwn(base, "mining") && !Object.hasOwn(base.accounts, "deployer") &&
+    !Object.hasOwn(base.amounts, "deployer"), "PRESERVE_EXISTING_ACCOUNT");
+  checkFresh(base);
+  const plan = { ...base, accounts: { ...base.accounts, deployer: deploy.address }, amounts: { ...base.amounts, deployer: 0 },
+    mining: { seat: 1, sponsor: claim.address, feeWei: String(bootstrapWei) } };
+  checkPlan(plan);
+  return plan;
+}
+function configureMining(g, plan) {
+  checkPlan(plan);
+  if (!plan.mining) return;
+  const id = plan.mining.sponsor.toLowerCase();
+  need(!Object.hasOwn(g.alloc, id) && g.devValidators[0].feeRecipient === plan.accounts.proposer.toLowerCase(), "CLAIM_SETUP");
+  g.devValidators[0].feeRecipient = plan.accounts.deployer.toLowerCase();
+  g.alloc[id] = { nonce: 0, balance: "0x" + bootstrapWei.toString(16), code: "0x", storage: {} };
+}
+function checkAccounts(plan, expected) {
   const { accounts, amounts } = plan;
   need(plan.chain === chain && /^[0-9a-f]{40}$/.test(plan.source) && /^[0-9a-f]{64}$/.test(plan.sha256), "SOURCE");
-  need(Object.keys(accounts).length === roles.length && Object.keys(amounts).length === roles.length &&
-    new Set(Object.values(accounts).map(a => a.toLowerCase())).size === roles.length, "DUPLICATE_ROLE");
-  for (const k of roles) {
-    const value = ({ platform: 10000, proposer: 1000, deployer: 1 })[k] ?? 10;
-    need(/^0x[0-9a-f]{40}$/i.test(accounts[k]) && BigInt(accounts[k]) > 65535n &&
-      amounts[k] === value, "ALLOCATION");
+  need(Object.keys(accounts).length === expected.length && Object.keys(amounts).length === expected.length &&
+    new Set(Object.values(accounts).map(a => a.toLowerCase())).size === expected.length, "DUPLICATE_ROLE");
+  for (const k of expected) {
+    const value = ({ platform: 10000, proposer: 1000, deployer: plan.mining ? 0 : 1 })[k] ?? 10;
+    need(Object.hasOwn(accounts, k) && Object.hasOwn(amounts, k) &&
+      /^0x[0-9a-f]{40}$/i.test(accounts[k]) && BigInt(accounts[k]) > 65535n && amounts[k] === value, "ALLOCATION");
+  }
+}
+function checkFresh(plan) {
+  need(plan && Object.keys(plan).sort().join() === "accounts,amounts,chain,sha256,source" &&
+    !Object.hasOwn(plan.accounts, "deployer") && !Object.hasOwn(plan.amounts, "deployer"), "FRESH_CHAIN_ONLY");
+  checkAccounts(plan, roles.filter(k => k !== "deployer"));
+}
+function checkPlan(plan) {
+  checkAccounts(plan, roles);
+  if (Object.hasOwn(plan, "mining")) {
+    const m = plan.mining;
+    need(m && Object.keys(m).sort().join() === "feeWei,seat,sponsor" && m.seat === 1 &&
+      /^0x[0-9a-f]{40}$/i.test(m.sponsor) && BigInt(m.sponsor) > 65535n && m.feeWei === String(bootstrapWei) &&
+      !Object.values(plan.accounts).some(a => a.toLowerCase() === m.sponsor.toLowerCase()), "CLAIM_SETUP");
   }
 }
 function checkGenesis(g, plan) {
+  checkPlan(plan);
   const c = g.config, a = plan.accounts;
-  need(c.chainId === chain && c.committeeSize === 4 && c.slotSeconds === 2 && c.epochSlots === 43200 &&
+  need(c.chainId === chain && c.committeeSize === 4 && c.slotSeconds === 2 && c.epochSlots === epochSlots(plan) &&
     c.minBaseFeeWei === 10000000 && c.gasLimit === 30000000 && g.dev === true &&
     !Object.hasOwn(g, "devTeeRoot") && g.extraData === "0x" + Buffer.from("CAFECA pilot 0xCAFECA").toString("hex") &&
     Number.isSafeInteger(g.timestamp) && g.timestamp > 0 && g.timestamp <= Math.floor(Date.now() / 1000), "NETWORK");
   const validators = g.devValidators;
   need(validators.length === 4 && new Set(validators.map(v => v.blsPubkey)).size === 4 &&
     validators.every((v, i) => v.name === "cafeca" + (i + 1) && v.owner === a.proposer.toLowerCase() &&
-      v.feeRecipient === v.owner && v.stakeNanite === 1000 && /^0x[0-9a-f]{96}$/.test(v.blsPubkey) &&
+      v.feeRecipient === (plan.mining && i === 0 ? a.deployer.toLowerCase() : v.owner) && v.stakeNanite === 1000 && /^0x[0-9a-f]{96}$/.test(v.blsPubkey) &&
       /^0x[0-9a-f]{192}$/.test(v.proofOfPossession)), "VALIDATORS");
   const p = g.alloc[protocol];
-  need(Object.keys(g.alloc).length === roles.length + 1 && p?.nonce === 1 && p.code === "0xfe" &&
+  if (plan.mining) {
+    const sponsor = g.alloc[plan.mining.sponsor.toLowerCase()];
+    need(sponsor?.code === "0x" && sponsor.nonce === 0 && !Object.keys(sponsor.storage).length &&
+      BigInt(sponsor.balance) === bootstrapWei, "CLAIM_GAS");
+  }
+  need(Object.keys(g.alloc).length === roles.length + (plan.mining ? 2 : 1) && p?.nonce === 1 && p.code === "0xfe" &&
     BigInt(p.balance) === 0n, "PROTOCOL");
   for (const k of ["platform", "proposer", "issuer"]) {
     need(Object.values(p.storage).some(v => v.includes(a[k].slice(2).toLowerCase())), "GENESIS_ROLE");
@@ -122,7 +166,7 @@ function initProducer(env, plan, pin, peer) {
   const a = plan.accounts;
   const out = "/dev/shm/pending.json";
   const args = ["genesis", "--out", out, "--chain-id", String(chain), "--platform", a.platform, "--issuer", a.issuer,
-    "--platform-nanite", "10000", "--no-dev-accounts", "--no-free-locutus", "--epoch-slots", "43200", "--slot-seconds", "2"];
+    "--platform-nanite", "10000", "--no-dev-accounts", "--no-free-locutus", "--epoch-slots", String(epochSlots(plan)), "--slot-seconds", "2"];
   for (const k of roles) {
     if (!["platform", "proposer"].includes(k)) args.push("--fund", a[k] + "=" + plan.amounts[k]);
   }
@@ -137,6 +181,7 @@ function initProducer(env, plan, pin, peer) {
   delete g.devTeeRoot;
   g.timestamp = Math.floor(Date.now() / 1000) - 2;
   g.config.committeeSize = 4;
+  configureMining(g, plan);
   checkGenesis(g, plan);
   save(genesis, g);
   fs.unlinkSync(out);
@@ -343,4 +388,4 @@ if (require.main === module) {
     }
   });
 }
-module.exports = { guard, checkPlan, checkGenesis };
+module.exports = { guard, checkPlan, checkFresh, checkGenesis, configureMining, managedAllocation };

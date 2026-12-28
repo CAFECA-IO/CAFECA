@@ -11,6 +11,7 @@ import { authority, encode } from "../../app/src/test/station.ts";
 import { controlRecord, grantDigest } from "../../app/src/server/activation/control.ts";
 import { hashOf } from "../../app/src/server/activation/trust.ts";
 import { install, localPort, runServer } from "./browser-fixtures.mjs";
+import { deploymentGuide } from "./activation-guide.mjs";
 
 const hex = () => randomBytes(32).toString("hex");
 const solo = process.argv[2] === "pilot";
@@ -82,18 +83,21 @@ async function invite(page, name) {
 async function login(page) {
   await go(page, "/admin/activation");
   await id(page, "staff-login").click();
-  await page.getByText("提案與覆核", { exact: true }).first().waitFor();
+  await id(page, "current-task").waitFor();
   assert.ok((await session(page)).staff);
 }
 
 async function approve(page, keys) {
   await go(page, "/admin/activation");
-  await page.getByRole("combobox", { name: /操作/ }).selectOption("directory");
+  await id(page, "key-version").waitFor();
+  assert.equal(await page.getByRole("combobox", { name: /操作/ }).count(), 0);
+  assert.equal(await page.getByRole("navigation", { name: "管理後台" }).count(), 0);
+  assert.equal(await page.getByRole("listitem").filter({ hasText: "私密目錄" }).getAttribute("aria-current"), "step");
   await id(page, "key-version").fill(keys);
   await id(page, "activation-preview").click();
   await id(page, "activation-approve").waitFor();
   const reason = page.getByLabel(/操作原因/);
-  if (await reason.isEditable()) await reason.fill("合成站台目錄查核");
+  if (await reason.count()) await reason.fill("合成站台目錄查核");
   const call = page.waitForResponse(r => r.url() === issuer + "/api/admin/activation" && r.request().method() === "POST");
   await id(page, "activation-approve").click();
   const response = await call;
@@ -223,12 +227,18 @@ test(solo ? "試辦站一人雙 Passkey 與分次確認" : "託管站台首次�
       assert.deepEqual(pending.pilot.callbacks, []);
       assert.equal(pending.pending.length, 1);
       assert.equal(pending.roster.length, 1);
-      await one.getByText(/尚無獲准的 HTTPS 回呼/).waitFor();
+      assert.equal(await one.getByText(/尚無獲准的 HTTPS 回呼/).isVisible(), false);
+      assert.equal(await id(one, "key-version").count(), 0);
       assert.equal(await one.getByRole("button", { name: /匯出雙站測試/ }).count(), 0);
+    } else {
+      await id(one, "current-task").filter({ hasText: "等待另一位管理員覆核" }).waitFor();
+      assert.equal(await id(one, "activation-approve").count(), 0);
     }
     const reviewer = solo ? backup : two;
     assert.equal(await approve(reviewer, hashOf("test-keys")), true);
     const ready = await status(reviewer);
+    await id(reviewer, "current-task").filter({ hasText: "等待安裝私密目錄" }).waitFor();
+    assert.equal(await id(reviewer, "activation-approve").count(), 0);
     assert.ok(ready.directory.operation && !ready.directory.installed && ready.audit.ok);
     assert.equal(ready.pending.length, 0);
     assert.equal((await session(one)).bootstrap, false);
@@ -238,6 +248,7 @@ test(solo ? "試辦站一人雙 Passkey 與分次確認" : "託管站台首次�
         path: join(process.env.ACTIVATION_SCREENSHOTS, (solo ? "pilot-" : "activation-") + page.viewportSize().width + ".png"),
       });
     }
+    if (solo) await deploymentGuide(one, backup, ready);
     assert.deepEqual(leaks, []);
   });
 });

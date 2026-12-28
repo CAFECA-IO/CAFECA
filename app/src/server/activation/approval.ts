@@ -68,7 +68,7 @@ export function signedRelease(anchor: string, setting = process.env.CAFECA_RELEA
     preapprovedKey("CONTRACT");
     preapprovedKey("WORKER");
     preapprovedKey("ACCEPTANCE");
-    validatePilot(r.pilot, site);
+    validatePilot(r.pilot, site, r);
   }
   requireCondition(r.anchor === anchor && r.commit === process.env.CALOUD_COMMIT &&
     [r.image, r.compose, r.restore, r.runner].every(x => typeof x === "string" && digestPattern.test(x) && !/^0+$/.test(x)) &&

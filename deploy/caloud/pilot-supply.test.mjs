@@ -28,6 +28,14 @@ test("原範本不啟用供應，合併後只有網站可取得該環境的專�
     const key = stage === "production" ? prod : generate();
     const original = render(stage, key, false);
     const expanded = render(stage, key, true);
+    for (const compose of [original, expanded]) {
+      for (const [source, target] of [["cafeca-orders", "/app/deployment-inbox"], ["cafeca-reward-status", "/app/funding-ledger"]]) {
+        const mounts = Object.entries(compose.services).flatMap(([service, s]) =>
+          (s.volumes ?? []).filter(v => v.source === source).map(v => [service, v.target, v.read_only]));
+        assert.deepEqual(mounts, [["app", target, true]]);
+      }
+      assert(!/wallet-vault|cafeca-(deploy|claim)-wrap/.test(JSON.stringify(compose)));
+    }
     assert(!JSON.stringify(original).includes(key));
     const e = expanded.services.app.environment;
     assert.equal(e.CAFECA_PILOT_SUPPLY, "sealed-v1");

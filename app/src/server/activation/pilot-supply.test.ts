@@ -237,6 +237,7 @@ test("拒絕混入其他環境、直接注入的金鑰、正式模式、他站�
     { CALOUD_ENV: "staging" }, { CALOUD_ENV: "verify" }, { CAFECA_MODE: "production" }, { CAFECA_ENV: "production" },
     { CAFECA_STATION: encode({ ...f.f.site.profile, generation: 3 }) },
     { CAFECA_RELEASE: f.release }, { CAFECA_INSTALL_DIRECTORY: "injected" }, { CAFECA_BORG_NODE: "0" },
+    { CAFECA_DEPLOY_WALLET_WRAP: "forbidden" }, { CAFECA_REWARD_WRAP: "forbidden" }, { CAFECA_FIRST_GENESIS: "1" },
     { BORG_CHAIN_ID: "1" }, { KEY_BACKEND: "pkcs11" }, { CAFECA_PILOT_SUPPLY: "" }, { CAFECA_PILOT_WRAP_KEY: "" },
     { CAFECA_PILOT_WRAP_KEY: "x".repeat(32) }, { CAFECA_PILOT_WRAP_KEY: e.SESSION_SECRET! },
     { CAFECA_RELEASE: "old", CAFECA_PILOT_SUPPLY: "", CAFECA_PILOT_WRAP_KEY: "" },

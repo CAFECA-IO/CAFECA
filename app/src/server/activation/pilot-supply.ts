@@ -1,5 +1,5 @@
 import "server-only";
-import { dedicated } from "@/lib/config";
+import { dedicated, PILOT_CHAIN } from "@/lib/config";
 import { hkdfSync } from "node:crypto";
 import { lstatSync } from "node:fs";
 import { join } from "node:path";
@@ -8,7 +8,7 @@ import { dataRoot, frozen } from "@/server/data-root";
 import { checkFederation } from "@/server/federation/startup";
 import { initialize, open, seal } from "@/server/federation/vault";
 import { read, type Store } from "@/server/store";
-import { operatorFingerprint, signedRelease, type Release } from "./approval";
+import { operatorFingerprint, signedRelease, trustDigest, type Release } from "./approval";
 import { controlRecord } from "./control";
 import { confirmDirectory, installDirectory, keyVersion } from "./directory";
 import { clearDirectoryMaterial, materialNames, type Materials, publishDirectoryMaterial, withDirectoryMaterial } from "./directory-material";
@@ -27,6 +27,7 @@ export function supplyEnvironment() {
   const incompatible = [...materialNames, "NEXT_LOGIN_SIGNING_KEY", "DISCLOSURE_SIGNING_KEY", "NEXT_IDENTITY_VAULT_KEY",
     "NEXT_RECORD_SECRET", "KEY_BACKEND_NEXT", "PKCS11_LOGIN_LABEL", "PKCS11_NEXT_LOGIN_LABEL", "PKCS11_DISCLOSURE_LABEL",
     "CAFECA_KEY_VERSION", "CAFECA_FEDERATION", "CAFECA_INSTALL_DIRECTORY", "CAFECA_RELEASE",
+    "CAFECA_DEPLOY_WALLET_WRAP", "CAFECA_REWARD_WRAP", "CAFECA_FIRST_GENESIS",
     "CAFECA_PREPARE_STATION", "CAFECA_ADMIN_SETUP", "CAFECA_DEPLOY_WORKER", "CAFECA_WORKER_ANCHOR", "DEPLOYER_PRIVATE_KEY"];
   requireCondition(incompatible.every(k => !e[k]), "PILOT_MIXED_SETTINGS", 503);
 }
@@ -149,20 +150,32 @@ async function activate(s: Store, r: Release, packet: Supply, previous: string, 
 }
 
 // Info: (20261228 - Luphia) 只在保管人已核對的舊封裝尚未換版時宣告停寫。不能用舊授權解封、啟用登入或核准工單。
-function pendingChainReview(s: Store, packet: Supply, previous: string | null) {
+export function pendingChainReview(s: Store, packet: Supply, previous: string | null, next?: Release) {
   if (!dedicated || !previous || previous !== process.env.CAFECA_PREVIOUS_SUPPLY) return false;
   const site = station();
   const prior = certified<Release>("pilot-release", decodeSetting(packet.release), site.custodians);
   const { a, c } = checkVolumes(s);
   const member = s.staff?.[a.claimed.staff];
+  const p = prior.pilot;
+  const shared = p?.chainId === 28222 && p.genesis === sharedGenesis && !p.callbacks.length &&
+    !process.env.CAFECA_PREVIOUS_GENESIS && !process.env.CAFECA_PREVIOUS_COMMIT;
+  // Info: (20261228 - Luphia) 換創世只限尚未開放的專用試辦站。對照上一份雙簽與卷內原檔，保留原管理員、回呼及核准公鑰。
+  const restarting = p?.chainId === PILOT_CHAIN && !p.mining && prior.trust === trustDigest() &&
+    prior.commit === process.env.CAFECA_PREVIOUS_COMMIT && p.genesis === process.env.CAFECA_PREVIOUS_GENESIS &&
+    /^0x(?!0{64}$)[0-9a-f]{64}$/.test(p.genesis) && p.genesis !== sharedGenesis &&
+    (!next || (next.pilot?.mining && next.pilot.genesis !== p.genesis &&
+      hashOf(next.pilot.callbacks) === hashOf(p.callbacks) && hashOf(next.pilot.credentials) === hashOf(p.credentials) &&
+      next.pilot.wallet.roles.deployer.toLowerCase() !== p.wallet.roles.deployer.toLowerCase()));
   requireCondition(prior.anchor === c.anchor && prior.commit !== process.env.CALOUD_COMMIT &&
     prior.isolation === "synthetic-only" && withinWindow(prior.issued, prior.expires, 7 * 86400000) &&
-    prior.pilot?.origin === site.origin && prior.pilot.project === site.project && prior.pilot.chainId === 28222 &&
-    prior.pilot.genesis === sharedGenesis && !prior.pilot.callbacks.length && prior.pilot.scopes.join(" ") === "openid" &&
+    p?.origin === site.origin && p.project === site.project && (shared || restarting) && p.scopes.join(" ") === "openid" &&
     prior.operators.length === 1 && member && operatorFingerprint(member) === prior.operators[0] &&
     a.directory?.installed && packet.box?.keys === a.directory.keys && !packet.ticket &&
+    !a.order && !a.privacy && !a.pilotCohort && !a.pilotClients && !a.audit?.length && !Object.keys(a.pending ?? {}).length &&
+    !Object.keys(s.relyingParties ?? {}).length && !Object.keys(s.identityKeys ?? {}).length &&
     !a.contracts && !a.owner && !a.pilotPlans && !Object.keys(s.identities ?? {}).length &&
     !Object.keys(s.keyDirectory ?? {}).length && !Object.keys(s.borgOwners ?? {}).length, "PILOT_TRANSITION_INVALID", 503);
+  verifySoloRoster(s, prior, member);
   return true;
 }
 
