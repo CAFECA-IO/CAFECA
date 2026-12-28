@@ -3,7 +3,7 @@ import type { Hex } from "viem";
 import { verifyAudit } from "../src/server/audit";
 import { BORG_NODE } from "../src/server/borg-node";
 import { read } from "../src/server/store";
-import { decisionValid, release, signedRelease } from "../src/server/activation/approval";
+import { decisionValid, operatorFingerprint, personalRequestState, release, signedRelease } from "../src/server/activation/approval";
 import { controlRecord } from "../src/server/activation/control";
 import { inspectAt, projectReader } from "../src/server/activation/contract-chain";
 import { address, components, deployment, validateRoles, verifyArtifact } from "../src/server/activation/contract-policy";
@@ -15,7 +15,7 @@ import { testerTags } from "../src/server/activation/private";
 import { program, protocol } from "../src/server/activation/program";
 import { reconcile } from "../src/server/activation/reconciliation";
 import { unsignedBatch, verifyRaw } from "../src/server/activation/transactions";
-import { digestPattern, exact, hashOf, publicWorkerEnvironment, requireCondition, station } from "../src/server/activation/trust";
+import { digestPattern, exact, hashOf, publicWorkerEnvironment, requireCondition, station, webDeployment } from "../src/server/activation/trust";
 
 const [cmd, ...args] = process.argv.slice(2);
 function file(path: string, confidential = false) {
@@ -28,7 +28,7 @@ function file(path: string, confidential = false) {
 // Info: (20261225 - Luphia) 公開鏈上證據必須由同一專案的唯讀端產生。這個程序不需要業務卷或站台簽署金鑰。
 function context() {
   const anchor = process.env.CAFECA_WORKER_ANCHOR;
-  requireCondition(anchor && digestPattern.test(anchor) && process.env.CAFECA_BORG_NODE === "1" &&
+  requireCondition(!webDeployment() && anchor && digestPattern.test(anchor) && process.env.CAFECA_BORG_NODE === "1" &&
     publicWorkerEnvironment(),
   "READ_ONLY_ENV_REQUIRED");
   const r = signedRelease(anchor);
@@ -114,7 +114,27 @@ async function inspect() {
   if ((["calls", "managed-sign"].includes(cmd) && args.length === 1) || (["transactions", "dispatch"].includes(cmd) && args.length === 2))
     return signing();
   requireCondition(process.env.CAFECA_MAINTENANCE_REVIEW === "1", "MAINTENANCE_ONLY");
-  station();
+  const site = station();
+  if (cmd === "web-roster" && args.length <= 1) {
+    const s = await read(), record = controlRecord();
+    const matches = Object.values(s.staff ?? {}).filter(actor => actor.active && actor.roles.includes("admin") &&
+      (!args.length || args[0] === operatorFingerprint(actor)));
+    requireCondition(webDeployment() && matches.length === 1 && record.head === hashOf(s) &&
+      !s.activation?.audit?.length, "WEB_OPERATOR");
+    const request = personalRequestState(s, matches[0], site, record, (await verifyAudit()).ok);
+    requireCondition(request, "WEB_OPERATOR");
+    return request;
+  }
+  if (cmd === "web-devices" && args.length === 1) {
+    const { deviceList } = await import("../src/server/activation/web-mandate");
+    const { personalOperator } = await import("../src/server/activation/operator-policy");
+    const operator = args[0], r = release(), record = controlRecord(), s = await read();
+    const actor = Object.values(s.staff ?? {}).find(a => operatorFingerprint(a) === operator);
+    requireCondition(webDeployment() && site.purpose === "service" && !r.pilot && r.operatorKeys && actor &&
+      personalOperator(r, actor, operator) && record.claimed && record.head === hashOf(s) &&
+      !s.activation?.recovery?.active && !s.activation?.audit?.length && (await verifyAudit()).ok, "WEB_OPERATOR");
+    return { operator, devices: deviceList(actor) };
+  }
   if (cmd === "keys" && !args.length) {
     if (process.env.CAFECA_PILOT_SUPPLY) {
       const { checkPilotCopy } = await import("../src/server/activation/pilot-provision");

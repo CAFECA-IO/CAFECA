@@ -46,6 +46,7 @@ export function disposition(p: PilotPolicy, dir: string): Marker | null {
 export function visibleFunding(p: PilotPolicy, f: Funding, dir = fundingLedger()): Funding {
   if (!p.mining || f.state === "blocked") return f;
   const marker = disposition(p, dir);
+  if (p.mining.claimed && (marker?.action !== "claimed" || marker.hash !== p.mining.claimed)) return { state: "blocked" };
   if (f.state === "ready") {
     if (marker?.action === "claimed") {
       const hash = marker.hash;

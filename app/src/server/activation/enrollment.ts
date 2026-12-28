@@ -19,7 +19,8 @@ const rates = memory.__adminRates ??= new Map<string, number[]>();
 const invalid = "授權無效、已使用或逾時，請向管理人員確認";
 
 // Info: (20261225 - Luphia) 每個來源及整站均有界限，不能藉由偽造轉送標頭無限累積短期挑戰。
-export function throttle(ip: string, category: string) {
+export type AdminPhase = "preview" | "challenge" | "confirmation";
+export function throttle(ip: string, category: string, phase?: AdminPhase) {
   const now = Date.now();
   const window = (key: string, max: number) => {
     const kept = (rates.get(key) ?? []).filter(at => at > now - 60_000);
@@ -29,7 +30,8 @@ export function throttle(ip: string, category: string) {
   };
   if (rates.size >= 512) for (const [key, times] of rates) if (times.at(-1)! <= now - 60_000) rates.delete(key);
   window(category, 120);
-  window(hashOf([category, ip]), 12);
+  // Info: (20261228 - Luphia) 由路由固定階段，兩批建置和兩批設定可連續確認，整站共用上限不變。
+  window(hashOf(phase ? [category, ip, phase] : [category, ip]), 12);
 }
 
 function invitation(s: Store, id: string, origin: string) {

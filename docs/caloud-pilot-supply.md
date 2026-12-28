@@ -1,6 +1,6 @@
 # Caloud 試辦站的私密目錄供應與復原
 
-`sealed-v1` 是已認領試辦站的選用模式。只有 Caloud 的 `production`、`purpose=pilot`、原管理員與已驗證備援 Passkey、專案自有 BORG 測試節點及 `openid` 可以使用。正式用途 `purpose=service` 沿用[原雙人程序](caloud-operations.md#建立私密目錄)和正式金鑰要求。預設 Compose 未啟用此模式。
+`sealed-v1` 是已認領試辦站的選用模式。只有 Caloud 的 `production`、`purpose=pilot`、原管理員與已驗證備援 Passkey、專案自有 BORG 測試節點及 `openid` 可以使用。正式用途 `purpose=service` 使用[正式站名冊及目錄程序](caloud-operations.md#建立私密目錄)和正式金鑰要求。預設 Compose 未啟用此模式。
 
 ## 金鑰與資料放在哪裡
 
@@ -15,6 +15,10 @@
 [Caloud 使用手冊](https://caloud.tw/guide)及[變數實作](https://github.com/CAFECA-IO/Caloud/blob/63b80197f4852d108ac60082e7d3c356b2cf9ca2/crates/caloud-api/src/service/vars.rs#L450-L540)說明不同環境的變數來源。staging 可繼承 production 的一般變數，部分驗證也會讀取。`CALOUD_GEN_*` 依環境產生，驗證用值每次另建。[Runner 的注入規則](https://github.com/CAFECA-IO/Caloud/blob/63b80197f4852d108ac60082e7d3c356b2cf9ca2/crates/caloud-runner/src/envs.rs#L104-L127)允許 Compose 指定接收服務。操作前須確認實際平台版本與已解析設定符合這些條件。
 
 只把[選用片段](../deploy/caloud/pilot-supply.compose.yml)的兩個映射合併到**該試辦專案原有的 app**，保留既有的卷、掛載與其他服務。切勿用片段覆蓋整份專案設定，或將包裝金鑰改成一般專案變數。不得讓建置、驗證、其他站台或實際派送程序取得 production 的值。若共用範本也套用於 staging，須隔離兩站的設定及卷，staging 不接受這項試辦授權。
+
+## 升級網站部署模式
+
+專用鏈已領獎、尚未部署合約的站台可以[保留原鏈升級](caloud-web-deployment.md#維運人員的一次性開站準備)。`roster` 與 `web-devices` 分別取得待簽名冊與裝置摘要。新授權綁定原領獎雜湊、創世、管理員、裝置及計畫，並更新信任摘要。只在原資料和控制卷核對一致時重封既有登入材料。不得重簽領獎交易、清空原紀錄或重建目錄。
 
 ## 安裝順序
 

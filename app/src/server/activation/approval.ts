@@ -1,17 +1,18 @@
 import "server-only";
 import { dedicated } from "@/lib/config";
+import { checkOperatorKeys, confirmationKeys, operatorKeyPins, personalOperator, type OperatorKeys } from "./operator-policy";
 import { controlRecord } from "./control";
 import { currentApprover, type StaffIntent } from "./intent";
 import { credentialPins, pilotClient, pilotSite, validatePilot, verifySoloRoster, type PilotPolicy } from "./pilot";
-import { randomToken } from "./passkey";
-import { certified, decodeSetting, digestPattern, exact, hashOf, preapprovedKey, requireCondition, station, withinWindow, type Station } from "./trust";
+import { proofIssued, randomToken } from "./passkey";
+import { certified, decodeSetting, digestPattern, exact, hashOf, preapprovedKey, requireCondition, station, webDeployment, withinWindow, type Station } from "./trust";
 import { frozen } from "../data-root";
 import type { Staff, Store } from "../store";
 
 export type Release = {
   anchor: string; commit: string; image: string; compose: string; runner: string; restore: string;
   isolation: "production-only" | "synthetic-only"; trust: string; operators: string[]; issued: number; expires: number;
-  pilot?: PilotPolicy;
+  pilot?: PilotPolicy; operatorKeys?: OperatorKeys;
 };
 export type Topic = "directory" | "import" | "deploy" | "pilot" | "private" | "borg";
 export type Proposal = {
@@ -25,10 +26,25 @@ export function operatorFingerprint(st: Staff) {
     st.passkeys.filter(k => k.verifiedAt).map(k => hashOf([k.credentialId, k.qx, k.qy])).sort()]);
 }
 
-export function trustDigest() {
+export function trustDigest(web = webDeployment()) {
   const e = process.env;
   return hashOf(["trust", e.CAFECA_CONTRACT_SIGNER, e.CAFECA_WORKER_SIGNER, e.CAFECA_ACCEPTANCE_SIGNER,
-    e.CAFECA_MODE, e.CAFECA_ENV, e.CAFECA_NETWORK, e.CAFECA_BORG_NODE, e.BORG_CHAIN_ID, ...(dedicated ? [e.CAFECA_BORG_PROFILE] : [])]);
+    e.CAFECA_MODE, e.CAFECA_ENV, e.CAFECA_NETWORK, e.CAFECA_BORG_NODE, e.BORG_CHAIN_ID, ...(dedicated ? [e.CAFECA_BORG_PROFILE] : []),
+    ...(web ? ["web-v1"] : [])]);
+}
+
+// Info: (20261228 - Luphia) 正式站可以只登記一人。維護端能夠直接讀出一致的公開名冊，不要求管理員搬運證明。
+export function personalRequestState(s: Store, me: Staff, site: Station | null,
+  record: { claimed: boolean; anchor: string } | null, auditOk: boolean) {
+  if (site?.purpose !== "service" || site.environment !== "production" || !record?.claimed || !auditOk ||
+      frozen() || s.activation?.recovery?.active || process.env.CAFECA_ADMIN_SETUP || process.env.CAFECA_ADMIN_RECOVERY ||
+      process.env.DEPLOYER_PRIVATE_KEY || !me.active || !me.roles.includes("admin")) return null;
+  const pins = operatorKeyPins(me);
+  const fingerprint = operatorFingerprint(me);
+  return pins.length >= 2 && pins.length <= 32 ? {
+    anchor: record.anchor, commit: process.env.CALOUD_COMMIT, trust: trustDigest(), operators: [fingerprint],
+    isolation: "production-only", operatorKeys: { [fingerprint]: pins },
+  } : null;
 }
 
 // Info: (20261227 - Luphia) 換版時舊授權可能已不能啟動網站。隔離維護端與管理頁共用同一套名冊限制，只匯出公開摘要供重新核准。
@@ -61,7 +77,15 @@ export function signedRelease(anchor: string, setting = process.env.CAFECA_RELEA
   const body = (envelope as { body?: unknown } | null)?.body;
   const solo = !!body && Object.hasOwn(body, "pilot");
   const r = certified<Release>(solo ? "pilot-release" : "release", envelope, site.custodians);
-  exact(r, "anchor commit image compose runner restore isolation trust operators issued expires" + (solo ? " pilot" : ""));
+  const personal = Object.hasOwn(r, "operatorKeys");
+  exact(r, "anchor commit image compose runner restore isolation trust operators issued expires" +
+    (solo ? " pilot" : personal ? " operatorKeys" : ""));
+  if (personal) {
+    requireCondition(!solo && site.purpose === "service" && site.environment === "production", "OPERATOR_POLICY_INVALID");
+    checkOperatorKeys(r.operators, r.operatorKeys);
+  }
+  if (webDeployment()) requireCondition((personal || solo) && site.environment === "production" &&
+    process.env.CAFECA_BORG_NODE === "1", "WEB_RELEASE_REQUIRED");
   if (dedicated) requireCondition(solo && withinWindow(r.issued, r.expires, 7 * 86_400_000), "PILOT_POLICY_REQUIRED");
   if (solo) {
     requireCondition(r.pilot && pilotSite(site), "PILOT_POLICY_REQUIRED");
@@ -73,7 +97,7 @@ export function signedRelease(anchor: string, setting = process.env.CAFECA_RELEA
   requireCondition(r.anchor === anchor && r.commit === process.env.CALOUD_COMMIT &&
     [r.image, r.compose, r.restore, r.runner].every(x => typeof x === "string" && digestPattern.test(x) && !/^0+$/.test(x)) &&
     r.trust === trustDigest() && r.isolation === (site.purpose === "service" ? "production-only" : "synthetic-only") &&
-    Array.isArray(r.operators) && (solo ? r.operators.length === 1 : r.operators.length >= 2) && r.operators.length <= 32 &&
+    Array.isArray(r.operators) && (solo ? r.operators.length === 1 : r.operators.length >= (personal ? 1 : 2)) && r.operators.length <= 32 &&
     r.operators.every(x => typeof x === "string" && digestPattern.test(x)) && new Set(r.operators).size === r.operators.length &&
     withinWindow(r.issued, r.expires, 30 * 86_400_000), "RELEASE_UNVERIFIED", 503);
   return r;
@@ -84,7 +108,7 @@ function operator(r: Release, staff?: Staff) {
     new Set(staff.passkeys.filter(k => k.verifiedAt).map(k => k.credentialId)).size >= 2,
   "請先完成管理員備援 Passkey 驗證", 403);
   const fingerprint = operatorFingerprint(staff);
-  requireCondition(r.operators.includes(fingerprint), "請更新經保管人核准的人員及裝置名冊", 403);
+  requireCondition(r.operators.includes(fingerprint) && (!r.operatorKeys || personalOperator(r, staff, fingerprint)), "請更新經保管人核准的人員及裝置名冊", 403);
   return fingerprint;
 }
 
@@ -99,6 +123,11 @@ export function approvedOperator(s: Store, actor: Staff, client?: { action?: unk
     operator(r, actor);
     return;
   }
+  if (r.operatorKeys) {
+    requireCondition(!s.activation?.recovery?.active && s.activation?.claimed, "STATION_NOT_READY", 403);
+    operator(r, actor);
+    return;
+  }
   const available = Object.values(s.staff ?? {}).filter(st => st.active && st.roles.includes("admin") &&
     st.passkeys.filter(k => k.verifiedAt).length >= 2 && r.operators.includes(operatorFingerprint(st)));
   requireCondition(!s.activation?.recovery?.active && available.length >= 2 &&
@@ -106,13 +135,14 @@ export function approvedOperator(s: Store, actor: Staff, client?: { action?: unk
   operator(r, actor);
 }
 
-// Info: (20261226 - Luphia) 網站與隔離執行端核對同一份決議。單人須有兩個不同的已核准憑證摘要，正式站不接受此欄位。
+// Info: (20261228 - Luphia) 發布名冊分別綁定同人兩把憑證或舊版雙人決議。隔離派送端也須能核對相同申請。
 export function decisionRoster(d: Decision, r: Release) {
   requireCondition(d.release === hashOf(r) && r.operators.includes(d.operator) && r.operators.includes(d.reviewer),
     "APPROVAL_CHANGED", 409);
-  if (r.pilot) {
+  if (r.pilot || r.operatorKeys) {
+    const pins = confirmationKeys(r, d.operator);
     requireCondition(d.author === d.approver && d.operator === d.reviewer && d.confirmationKey && d.key !== d.confirmationKey &&
-      r.pilot.credentials.includes(d.key) && r.pilot.credentials.includes(d.confirmationKey), "PILOT_SECOND_KEY_REQUIRED", 403);
+      pins?.includes(d.key) && pins.includes(d.confirmationKey), r.pilot ? "PILOT_SECOND_KEY_REQUIRED" : "SECOND_KEY_REQUIRED", 403);
   } else {
     requireCondition(d.author !== d.approver && d.operator !== d.reviewer && !Object.hasOwn(d, "confirmationKey"),
       "SECOND_OPERATOR_REQUIRED", 403);
@@ -145,9 +175,15 @@ export async function decide(s: Store, intent: StaffIntent, raw: Record<string, 
   const a = s.activation;
   requireCondition(a?.claimed && !a.recovery?.active, "STATION_NOT_READY", 503);
   const r = release();
+  const web = topic === "deploy" && webDeployment();
+  const at = web ? proofIssued(intent.nonce) : 0;
   const st = await currentApprover(s, intent, "activation", raw);
   const fingerprint = operator(r, st);
   if (r.pilot) verifySoloRoster(s, r, st);
+  if (web) {
+    const m = (await import("./web-mandate")).mandate(r);
+    requireCondition(fingerprint === m.operator, "WEB_OPERATOR", 403);
+  }
   const now = Date.now();
   const pin = hashOf(r);
   const digest = hashOf([pin, topic, base, reason, review.summary, review.evidence, raw.candidate]);
@@ -161,16 +197,20 @@ export async function decide(s: Store, intent: StaffIntent, raw: Record<string, 
       id: randomToken(), candidate: hashOf(raw.candidate), topic: review.topic, release: pin, base: review.base, digest, reason, summary: review.summary,
       author: st.id, operator: fingerprint, key, issued: now, expires: Math.min(r.expires, now + 300_000, review.expires),
     };
+    if (web) (await import("./web-votes")).saveVote(intent, st, at, false);
     pending[review.topic] = item;
     (a.audit ??= []).push({ operation: item.id, staff: st.id, action: (r.pilot ? "activation.pilot.propose." : "activation.propose.") + review.topic, at: now });
     return { pending: item };
   }
   requireCondition(p && proposal === p.id && p.digest === digest && p.base === base && p.release === pin && p.issued <= now &&
     p.expires > now, "提案已失效或內容不一致", 409);
-  requireCondition(p.key !== key, r.pilot ? "請用另一把已驗證的 Passkey 確認" : "請由另一位名冊內管理員覆核", 403);
+  const individual = !!(r.pilot || r.operatorKeys);
+  requireCondition(!individual || p.author === st.id, "請由原提案人以備援 Passkey 確認", 403);
+  requireCondition(p.key !== key, individual ? "請用另一把已驗證的 Passkey 確認" : "請由另一位名冊內管理員覆核", 403);
   const decision: Decision = { ...p, approver: st.id, reviewer: fingerprint, approved: now,
-    ...(r.pilot ? { confirmationKey: key } : {}) };
+    ...(individual ? { confirmationKey: key } : {}) };
   decisionValid(s, decision, r);
+  if (web) (await import("./web-votes")).saveVote(intent, st, at, true);
   delete pending[review.topic];
   (a.audit ??= []).push({ operation: p.id + ".approved", staff: st.id, action: (r.pilot ? "activation.pilot.confirm." : "activation.approve.") + review.topic, at: now });
   return { decision };

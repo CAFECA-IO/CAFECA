@@ -6,9 +6,10 @@ import type { Hex, PublicClient } from "viem";
 import { signedRelease } from "./approval";
 import { planPin } from "./pilot";
 import { hexDigest } from "./contracts";
-import { preflight, verifiedOrder, type WorkOrder } from "./deployment";
+import { dispatchDeadline, preflight, verifiedOrder, type WorkOrder } from "./deployment";
 import { finalizedStep, verifyRaw, type Compiled } from "./transactions";
-import { certified, exact, hashOf, preapprovedKey, requireCondition, station, withinWindow } from "./trust";
+import { awaitIssued, deploymentCertificate, executionPlan } from "./web-mandate";
+import { exact, hashOf, requireCondition, webDeployment, withinWindow } from "./trust";
 
 type Dispatch = { order: string; anchor: string; release: string; issued: number; expires: number; hashes: Hex[] };
 
@@ -29,14 +30,14 @@ function claim(dir: string, key: string, digest: string, hash: Hex) {
 export async function dispatchProof(payload: unknown, anchor: string) {
   exact(payload, "order authorization signed");
   const order = payload.order as WorkOrder;
-  const site = station();
   const r = signedRelease(anchor);
   const { b, built, d } = verifiedOrder(order, r);
-  const auth = certified<Dispatch>("dispatch", payload.authorization, [preapprovedKey("WORKER"), ...site.custodians]);
+  const auth = deploymentCertificate<Dispatch>("dispatch", payload.authorization, r);
   exact(auth, "order anchor release issued expires hashes");
+  if (webDeployment()) await awaitIssued(auth.issued);
   const raw = payload.signed;
   requireCondition(d.approved <= auth.issued && auth.order === hashOf(order) && auth.release === d.release && auth.anchor === anchor &&
-    withinWindow(auth.issued, auth.expires, 300_000) && auth.expires <= Math.min(d.expires, b.expires, r.expires) &&
+    withinWindow(auth.issued, auth.expires, 300_000) && auth.expires <= dispatchDeadline(order, r) &&
     Array.isArray(raw) && Array.isArray(auth.hashes) && auth.hashes.length === raw.length &&
     raw.length + b.completed.length === built.steps.length, "DISPATCH_UNVERIFIED");
   const steps = [];
@@ -45,13 +46,14 @@ export async function dispatchProof(payload: unknown, anchor: string) {
     requireCondition(hexDigest(auth.hashes[i]) && auth.hashes[i] === hash, "SIGNED_ORDER_CHANGED");
     steps.push({ raw: transaction as Hex, hash });
   }
-  return { built, b, steps, expires: auth.expires, pin: r.pilot && planPin(r.pilot) };
+  const scope = executionPlan(r);
+  return { built, b, steps, expires: auth.expires, pin: scope && planPin(scope) };
 }
 
 export type Delivery = { raw: Hex; hash: Hex };
 
 export async function deliver(client: PublicClient, built: Compiled, chainId: number, prefix: Hex[], steps: Delivery[],
-  dir: string, expires: number, ready: () => Promise<number>, submit: boolean, pin?: string) {
+  dir: string, expires: number, ready: () => Promise<number>, submit: boolean, pin?: string, onReceipt?: (done: readonly Hex[]) => void, beforeSend?: () => void) {
   const stat = lstatSync(dir);
   requireCondition(stat.isDirectory() && stat.uid === process.getuid?.() && (stat.mode & 0o077) === 0, "LEDGER_PRIVATE_REQUIRED");
   // Info: (20261226 - Luphia) 使用站台專屬的持久日誌保留兩張計畫的共同摘要，換版、逾時或重啟不重設預算。
@@ -82,8 +84,10 @@ export async function deliver(client: PublicClient, built: Compiled, chainId: nu
     if (!exists) {
       await preflight(client, built, done, await ready(), chainId);
       requireCondition(Date.now() < expires, "DISPATCH_EXPIRED");
+      beforeSend?.();
       requireCondition(claim(dir, key, built.digest, hash), "RECOVER_PREVIOUS_TRANSACTION");
       requireCondition(Date.now() < expires, "RECOVER_PREVIOUS_TRANSACTION");
+      beforeSend?.();
       const result = await client.sendRawTransaction({ serializedTransaction: raw });
       requireCondition(result === hash, "RECONCILE_BROADCAST");
       sent++;
@@ -99,6 +103,7 @@ export async function deliver(client: PublicClient, built: Compiled, chainId: nu
     }
     await finalizedStep(client, built, i, hash, chainId, height);
     done.push(hash);
+    onReceipt?.(done);
     if (exists && done.length < built.steps.length) throw new Error("REAPPROVE_REMAINDER");
   }
   return { sent, receipts: done, applied: false };

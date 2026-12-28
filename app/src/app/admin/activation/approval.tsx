@@ -74,7 +74,7 @@ function Upload({ name, expected, busy, onFile }: {
   </div>;
 }
 
-function Review({ view, pending }: { view: Preview; pending: boolean }) {
+function Review({ view, pending, hosted }: { view: Preview; pending: boolean; hosted: boolean }) {
   const x = view.execution;
   return <div className="grid min-w-0 gap-3">
     {x ? <div className="min-w-0 rounded-xl bg-surface-2 p-3 sm:p-4">
@@ -84,7 +84,7 @@ function Review({ view, pending }: { view: Preview; pending: boolean }) {
       <p className="mt-2 break-all text-xs leading-5 text-ink-2">付款帳戶 <span className="font-mono">{x.payer}</span></p>
     </div> : <p className="break-all font-medium">{view.summary}</p>}
     <div>
-      <p className="text-sm font-medium">核准內容摘要 <span className="font-normal text-ink-2">· {pending ? "已與提案比對" : "請與簽署端核對"}</span></p>
+      <p className="text-sm font-medium">核准內容摘要 <span className="font-normal text-ink-2">· {pending ? "已與提案比對" : hosted ? "已與本站授權比對" : "請與簽署端核對"}</span></p>
       <p className="mt-1 select-all break-all font-mono text-sm leading-5" data-testid="proof-digest">{view.digest}</p>
     </div>
     {view.details !== undefined && <details className="min-w-0 text-sm">
@@ -132,9 +132,10 @@ export function Approval({ data, task, poll, refresh, busy, setBusy }: {
   const [expired, setExpired] = useState(false);
   const confirm = useConfirm();
   const pending = data.pending.find(item => item.topic === topic);
-  const solo = data.pilot.active && data.pilot.ready;
+  const solo = (data.pilot.active && data.pilot.ready) || !!data.individual?.ready;
   const own = pending?.author === data.me && !solo;
-  const slot = deliverySlot(topic, phase, data.pilot.active);
+  const slot = deliverySlot(topic, phase, data.pilot.active || !!data.web);
+  const hosted = !!data.web && !!slot;
   const delivery = slot && data.deliveries?.[slot];
   const reference = delivery?.state === "ready" ? delivery.reference : null;
   const until = Math.min(checked?.view.expires ?? Infinity, pending?.expires ?? Infinity, data.release?.expires ?? Infinity,
@@ -150,8 +151,10 @@ export function Approval({ data, task, poll, refresh, busy, setBusy }: {
   const funds = pilotWallet ? data.funding ?? (last ? null : { state: "blocked" as const }) : null;
   const budget = deploy && data.pilot.limits?.orders.find(o => o.kind === phase);
   const title = own ? "等待另一位管理員覆核" : pending ? solo ? "用第二把 Passkey 確認" : "覆核管理員提案" :
-    checked ? deploy ? (solo ? "核對" + batch + "工單" : "核對部署工單") : "核對提案內容" : needResult && !reference ? "等待" + batch + "部署結果" :
-      deploy && solo ? "準備部署" + batch + (phase === "owner" ? "" : "合約") : topics[topic];
+    checked ? hosted ? "核對" + batch + (deploy ? "部署費用" : "設定") :
+      deploy ? (solo ? "核對" + batch + "工單" : "核對部署工單") : "核對提案內容" : needResult && !reference ? "等待" + batch + "部署結果" :
+      hosted ? deploy ? (data.web?.phase === "resume" ? "繼續部署" : "部署") + batch : "確認" + batch + "設定" :
+      deploy && data.pilot.active ? "準備部署" + batch + (phase === "owner" ? "" : "合約") : topics[topic];
 
   useEffect(() => {
     if (!Number.isFinite(until)) return;
@@ -185,7 +188,8 @@ export function Approval({ data, task, poll, refresh, busy, setBusy }: {
       const view = await adminCall<Preview>(endpoint + "/preview", { scope: "activation", payload: { topic, candidate: selection.candidate } });
       checkPreview(view, topic, hash, pending);
       setChecked({ ...selection, view, proposal: pending?.id });
-      if (!pending && deploy && solo) setReason(phase === "owner" ? "部署試辦站主人合約工廠" : "部署試辦站錢包與存證合約");
+      if (!pending && hosted) setReason((deploy ? "部署" : "啟用") + batch + (phase === "wallet" ? "合約" : ""));
+      else if (!pending && deploy && data.pilot.active) setReason(phase === "owner" ? "部署試辦站主人合約工廠" : "部署試辦站錢包與存證合約");
     } catch (e) { setError(explain(errMsg(e))); } finally { setBusy(false); }
   };
   const apply = async () => {
@@ -197,12 +201,16 @@ export function Approval({ data, task, poll, refresh, busy, setBusy }: {
       const x = checked.view.execution;
       if (pending && deploy && x && await confirm({ title: "確認這批部署交易？",
         body: <><strong>BORG {x.chainId} · {x.count} 筆 · 最多 {bolt(x.maximum)} BOLT</strong><br />
-          核准後，已獲授權的派送服務可立即送出交易。上鏈後無法撤回。</>,
+          核准後，CAFECA 可立即送出這批交易。上鏈後無法撤回。</>,
         confirmLabel: solo ? "用第二把 Passkey 核准" : "用 Passkey 核准" }) === false) return;
       if (Date.now() >= until) { setExpired(true); return; }
       const result = await authorizedCall<Result>(endpoint, "activation", {
         topic, candidate: checked.candidate, base: checked.view.base, reason: pending?.reason ?? reason.trim(), proposal: pending?.id ?? null,
       });
+      if (result.revision && hosted && result.automatic) {
+        await refresh();
+        return;
+      }
       if (result.revision) {
         setReload("已儲存第 " + result.revision + " 版。" + (result.automatic ? "服務將自動重啟。" : "請由維運人員重啟服務。"));
         return;
@@ -229,6 +237,10 @@ export function Approval({ data, task, poll, refresh, busy, setBusy }: {
   if (funds && funds.state !== "ready") return <Waiting reload={poll}>
     <FundingStep funds={funds} expires={until} />
   </Waiting>;
+  if (pending && solo && pending.author !== data.me) return <Waiting reload={poll}>
+    <h2 data-testid="current-task" className="text-xl font-semibold">等待原提案人確認</h2>
+    <p>原提案人須用自己的備援 Passkey 確認。提案失效後才可重新提案。</p>
+  </Waiting>;
   if (slot && !own && (!reference || (pending && pending.candidate !== reference.digest))) {
     const problem = delivery?.state === "invalid" || !!reference;
     const expiredProof = delivery?.state === "expired";
@@ -248,19 +260,22 @@ export function Approval({ data, task, poll, refresh, busy, setBusy }: {
     <div>
       <h2 className="text-xl font-semibold sm:text-2xl" data-testid="current-task" aria-live="polite">{title}</h2>
       {pending ? <div className="mt-2 space-y-1 text-sm leading-6">
-        <p>{topics[topic]} · 站內提案<Countdown until={until} /></p>
-        <p className="break-words text-ink-2">{data.roster.find(a => a.id === pending.author)?.label} 提案 · {pending.reason}</p>
+        <p>{hosted ? (deploy ? "部署" : "設定") + batch : topics[topic]} · <Countdown until={until} /></p>
+        {!hosted && <p className="break-words text-ink-2">{data.roster.find(a => a.id === pending.author)?.label} 提案 · {pending.reason}</p>}
+        {hosted && <p className="break-words text-ink-2">操作原因 · {pending.reason}</p>}
         {!checked && !own && <p className="text-ink-2">{directory ? "請再次填入原金鑰版本摘要。" : slot ? "請核對原提案的完整內容。" : "請再次選取相同的公開證明。"}</p>}
         {solo && <p className="text-ink-2">已排除提案時使用的 Passkey。</p>}
         {!checked && <p className="break-all font-mono text-xs text-ink-2">{pending.candidate}</p>}
       </div> : <p className="mt-2 text-sm leading-6 text-ink-2">
-        {checked ? (solo ? "先用第一把 Passkey 提案，再以另一把確認。" : "由你提案，再交由另一位管理員覆核。") :
-          guidance[topic]}
+        {checked ? (solo ? "用第一把 Passkey 提案後，請在倒數結束前用另一把確認。" : "由你提案，再交由另一位管理員覆核。") :
+          hosted && deploy ? data.web?.phase === "resume" ? "先前的核准已結束。請核對剩餘交易與費用，已確認的交易不會重送。" :
+            "CAFECA 已備妥部署內容。請核對費用，再用自己的兩把 Passkey 依序確認。" :
+            hosted ? "合約已部署。核對結果後用兩把 Passkey 儲存設定，這一步不會送出新交易。" : guidance[topic]}
       </p>}
     </div>
     {own ? <Notice>請另一位管理員登入開站檢查，核對同一份提案。期限內不必重新提案。</Notice> :
       checked ? <>
-        <Review view={checked.view} pending={!!pending} />
+        <Review view={checked.view} pending={!!pending} hosted={hosted} />
         {!pending && <Field label="操作原因" hint="會寫入稽核紀錄，請避免個資及金鑰。">
           <input className={inputCls} disabled={busy} autoComplete="off" value={reason} placeholder="請簡述這次操作的用途"
             maxLength={120} onChange={e => setReason(e.target.value)} />
@@ -275,7 +290,7 @@ export function Approval({ data, task, poll, refresh, busy, setBusy }: {
         {!pending && <p className="text-xs text-ink-2">證明有效至 {date(until)}，提案後最長五分鐘內完成覆核。</p>}
       </> : <>
         {funds && !pending && <Available funds={funds} />}
-        {budget && !pending && <p className="text-sm font-medium">本批計畫 {budget.count} 筆 · 上限 {bolt(budget.maximum)} BOLT</p>}
+        {budget && !pending && data.web?.phase !== "resume" && <p className="text-sm font-medium">本批計畫 {budget.count} 筆 · 上限 {bolt(budget.maximum)} BOLT</p>}
         {directory ? <Field label="金鑰版本摘要">
           <input data-testid="key-version" autoComplete="off" spellCheck={false} className={inputCls} value={keys} disabled={busy}
             onChange={e => { setError(""); setKeys(e.target.value.trim()); }} maxLength={64} />

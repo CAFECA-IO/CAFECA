@@ -9,7 +9,7 @@ import type { registeredClients } from "@/server/federation/clients";
 
 const endpoint = "/api/admin/federation";
 type Data = Awaited<ReturnType<typeof registeredClients>>;
-type Challenge = { host: string; value: string; proof: string };
+type Challenge = { secondKey?: boolean; host: string; value: string; proof: string };
 const empty = { name: "", redirect: "", login: "A", evidence: "", disclosureRp: "" };
 const errors: Record<string, string> = {
   origin_reserved: "這個來源已有登記。請核對舊機構的歸屬，不會自動轉讓。",
@@ -18,6 +18,7 @@ const errors: Record<string, string> = {
   invalid_redirect: "請輸入完整的 HTTPS 回呼網址，只使用固定路徑，不含參數或片段。",
   rp_mismatch: "請確認調閱機構的狀態、DPA 與來源網址。",
   missing_evidence: "請輸入 6 至 80 字的審查編號，限英文、數字、點、底線和連字號。",
+  second_key_required: "請回到原提案人的帳號，用另一把已驗證的 Passkey 確認。",
   pilot_second_key_required: "請在同一版授權下，改用另一把已驗證的 Passkey 確認。",
   challenge_expired: "驗證已逾時，請重新產生 TXT 紀錄。",
 };
@@ -86,7 +87,7 @@ export function LoginClients() {
         ))}
         {record ? (
           <div className="space-y-3 break-all">
-            <p>請在 30 分鐘內新增下列 DNS TXT 紀錄，生效後再確認。{allowed && "試辦站須改用另一把已驗證的 Passkey。"}</p>
+            <p>請在 30 分鐘內新增下列 DNS TXT 紀錄，生效後再確認。{record.secondKey && "請改用另一把已驗證的 Passkey。"}</p>
             <code className="block rounded-lg bg-surface-2 p-3">{record.host}<br />{record.value}</code>
             <Button busy={busy} onClick={() => act("confirm")}>核對網域並換發密鑰</Button>
             <Button variant="ghost" disabled={busy} onClick={() => setRecord(undefined)}>取消</Button>

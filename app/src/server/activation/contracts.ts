@@ -1,5 +1,5 @@
 import "server-only";
-import { getAddress, parseAbi, zeroHash, type Address, type Hex } from "viem";
+import { getAddress, parseAbi, zeroHash, type Address, type Hex, type PublicClient } from "viem";
 import { deploymentSnapshot, deploymentTag, type Deployment } from "@/lib/config";
 import { changedFields, publicDeployment } from "@/lib/deployment";
 import { BORG_NODE, requireStableChain } from "../borg-node";
@@ -7,13 +7,14 @@ import { ownerConfig } from "../borg/config";
 import { predictOwner } from "../borg/owner";
 import { HttpError } from "../http-error";
 import type { Store } from "../store";
-import { decisionValid, release, type Decision, type Review } from "./approval";
+import { deploymentCertificate, executionPlan } from "./web-mandate";
+import { decisionValid, release, type Decision, type Review, type Release } from "./approval";
 import { inspectAt, projectReader } from "./contract-chain";
 import { address, components, deployment, validateRoles, verifyArtifact, type Roles } from "./contract-policy";
 import { pilotOwner, pilotWallet, planPin } from "./pilot";
 import { protocol } from "./program";
 import { recheckReceipts, type Receipts } from "./reconciliation";
-import { certified, digestPattern, exact, hashOf, preapprovedKey, requireCondition, withinWindow, type Certificate } from "./trust";
+import { certified, digestPattern, exact, hashOf, preapprovedKey, requireCondition, webDeployment, withinWindow, type Certificate } from "./trust";
 
 type Binding = { receipts?: Receipts; anchor: string; release: string; revision: number; block: number; blockHash: Hex; issued: number; expires: number };
 export type Manifest = Binding & {
@@ -23,7 +24,7 @@ export type ManagedVersion = {
   revision: number; who: string; at: number; reason: string; deployment: Deployment;
   decision: Decision; manifest: Certificate<Manifest>; confirmed?: { at: number; block: number; release: string };
 };
-type OwnerManifest = Binding & { factory: Address; code: Hex; protocol: Address; previous: Address | null };
+export type OwnerManifest = Binding & { factory: Address; code: Hex; protocol: Address; previous: Address | null };
 const binding = "anchor release revision block blockHash issued expires";
 export const hexDigest = (s: unknown): s is Hex => typeof s === "string" && /^0x[a-f0-9]{64}$/.test(s);
 
@@ -35,8 +36,8 @@ function validateBinding(b: Binding, revision: number) {
   return r;
 }
 
-export function manifestOf(input: unknown) {
-  const m = certified<Manifest>("contracts", input, [preapprovedKey("CONTRACT")]);
+export function manifestOf(input: unknown, r?: Release) {
+  const m = webDeployment() ? deploymentCertificate<Manifest>("contracts", input, r ?? release()) : certified<Manifest>("contracts", input, [preapprovedKey("CONTRACT")]);
   exact(m, binding + " deployment roles code events walletVector" + (Object.hasOwn(m, "receipts") ? " receipts" : ""));
   const d = deployment(m.deployment, BORG_NODE.chainId);
   const keys = components(d);
@@ -80,18 +81,19 @@ export async function contractReview(s: Store, candidate: unknown) {
   const { m, d } = manifestOf(candidate);
   const current = s.activation?.contracts?.current;
   const r = validateBinding(m, current?.revision ?? 0);
-  requireCondition(!!r.pilot === Object.hasOwn(m, "receipts"), "PILOT_RECEIPTS_REQUIRED");
-  if (r.pilot) {
+  const scope = executionPlan(r);
+  requireCondition(!!scope === Object.hasOwn(m, "receipts"), "PILOT_RECEIPTS_REQUIRED");
+  if (scope) {
     requireCondition(s.activation?.directory?.installed && (!s.activation.pilotPlans ||
-      s.activation.pilotPlans === planPin(r.pilot)), "PILOT_PLAN_LOCKED", 409);
-    pilotWallet(r.pilot, d, m.roles);
+      s.activation.pilotPlans === planPin(scope)), "PILOT_PLAN_LOCKED", 409);
+    pilotWallet(scope, d, m.roles);
   }
   requireCondition(Number(process.env.CAFECA_ACTIVE_REVISION ?? 0) === m.revision, "等待程序重啟", 409);
   checkContinuity(s, d);
   const first = await finalized();
   requireCondition(first.height >= m.block, "HEIGHT_NOT_READY", 503);
-  if (r.pilot) {
-    const receipts = await recheckReceipts(projectReader(), r.pilot, "wallet", m.receipts, { height: m.block, hash: m.blockHash });
+  if (scope) {
+    const receipts = await recheckReceipts(projectReader(), scope, "wallet", m.receipts, { height: m.block, hash: m.blockHash });
     requireCondition(d.startBlock === receipts.first, "PILOT_HISTORY_REQUIRED");
   }
   const links = await verifyAt(m, d, m.block, m.blockHash);
@@ -128,16 +130,24 @@ export function scanComplete(s: Store, d: Deployment, height: number) {
   return s.keyDirectoryDeployment === deploymentTag(d) && (s.keyDirectorySync?.lastBlock ?? -1) >= height;
 }
 
-export async function verifyReadback(s: Store, browser: unknown) {
+export class PendingScan extends HttpError {
+  constructor() { super(409, "金鑰事件仍在同步，請等候掃描完成後再啟用。"); }
+}
+
+// Info: (20261228 - Luphia) 驗證與啟用使用同一個已確認高度。索引未到時先釋放資料鎖，保留尚未使用的 Passkey 挑戰。
+export async function prepareReadback(s: Store, browser: unknown) {
   const current = loaded(s);
   const d = current.deployment;
   requireCondition(hashOf(browser) === hashOf(publicDeployment(d)), "BROWSER_REVISION_MISMATCH", 409);
   const { m } = manifestOf(current.manifest);
   const head = await finalized();
-  requireCondition(head.height >= m.block && scanComplete(s, d, head.height), "等待金鑰事件重掃完成", 409);
-  await verifyAt(m, d, m.block, m.blockHash);
-  await verifyAt(m, d, head.height, head.hash);
-  current.confirmed = { block: head.height, at: Date.now(), release: hashOf(release()) };
+  requireCondition(head.height >= m.block, "RELOAD_REQUIRED", 409);
+  if (!scanComplete(s, d, head.height)) throw new PendingScan();
+  return async () => {
+    await verifyAt(m, d, m.block, m.blockHash);
+    await verifyAt(m, d, head.height, head.hash);
+    current.confirmed = { block: head.height, at: Date.now(), release: hashOf(release()) };
+  };
 }
 
 const confirmations = new Map<string, Promise<number>>();
@@ -160,8 +170,8 @@ export async function requireLiveContracts(s: Store, wallet = true) {
   return { version: current.revision, roles: m.roles, evidence: current.decision.digest, height: head.height };
 }
 
-export function ownerManifestOf(candidate: unknown) {
-  const m = certified<OwnerManifest>("owner", candidate, [preapprovedKey("CONTRACT")]);
+export function ownerManifestOf(candidate: unknown, r?: Release) {
+  const m = webDeployment() ? deploymentCertificate<OwnerManifest>("owner", candidate, r ?? release()) : certified<OwnerManifest>("owner", candidate, [preapprovedKey("CONTRACT")]);
   exact(m, binding + " factory code protocol previous" + (Object.hasOwn(m, "receipts") ? " receipts" : ""));
   requireCondition(address(m.factory) && m.protocol === protocol && (m.previous === null || address(m.previous)) &&
     hexDigest(m.code), "OWNER_FACTORY_LOCKED", 409);
@@ -173,12 +183,13 @@ export async function ownerReview(s: Store, candidate: unknown) {
   const a = ownerConfig(s.borgSettings ?? {});
   const prior = a.ownerFactory.value ?? null;
   const r = validateBinding(m, s.activation?.contracts?.current.revision ?? 0);
-  requireCondition(!!r.pilot === Object.hasOwn(m, "receipts"), "PILOT_RECEIPTS_REQUIRED");
-  if (r.pilot) {
-    requireCondition(s.activation?.pilotPlans === planPin(r.pilot), "PILOT_PLAN_LOCKED", 409);
+  const scope = executionPlan(r);
+  requireCondition(!!scope === Object.hasOwn(m, "receipts"), "PILOT_RECEIPTS_REQUIRED");
+  if (scope) {
+    requireCondition(s.activation?.pilotPlans === planPin(scope), "PILOT_PLAN_LOCKED", 409);
     await requireLiveContracts(s);
-    pilotOwner(r.pilot, m.factory);
-    await recheckReceipts(projectReader(), r.pilot, "owner", m.receipts, { height: m.block, hash: m.blockHash });
+    pilotOwner(scope, m.factory);
+    await recheckReceipts(projectReader(), scope, "owner", m.receipts, { height: m.block, hash: m.blockHash });
   }
   requireCondition(a.protocol.value.toLowerCase() === protocol &&
     a.ownerFactory.source !== "env" && prior === m.previous &&
@@ -190,8 +201,8 @@ export async function ownerReview(s: Store, candidate: unknown) {
   return { review, factory: getAddress(m.factory), code: m.code, receipts: m.receipts };
 }
 
-export async function verifyOwnerAt(m: Pick<OwnerManifest, "factory" | "code">, b: { height: number; hash: Hex }) {
-  const client = projectReader();
+export async function verifyOwnerAt(m: Pick<OwnerManifest, "factory" | "code">, b: { height: number; hash: Hex },
+  client: PublicClient = projectReader()) {
   const abi = parseAbi(["function protocol() view returns (address)", "function predict(bytes32,bytes32,bytes32,bytes32) view returns (address)"]);
   const blockNumber = BigInt(b.height);
   const get = { abi, address: m.factory, blockNumber };

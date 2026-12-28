@@ -33,6 +33,7 @@ async function main() {
   requireCondition(process.argv.length === 3, "PILOT_COMMAND_INVALID");
   if (action === "status") return supplyStatus();
   if (action === "roster") return supplyRoster();
+  if (action === "web-devices") return supplyRoster(true);
   if (action === "check") return checkPilotCopy();
   if (action === "testers") return sealedTesters(JSON.parse(await line()));
   if (action === "seal" || action === "digest") {

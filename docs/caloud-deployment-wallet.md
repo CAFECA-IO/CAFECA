@@ -12,7 +12,7 @@
 | 已確認無法領足 | 只顯示目前差額的付款 QR Code | 核對鏈、收款地址及金額，掃碼轉帳一次 |
 | 交易、節點或證據待查 | 暫停核准並隱藏 QR Code | 等待核對，勿重送或補款 |
 
-網站等待時每 12 秒重新讀取狀態。餘額入帳後自動前往下一步，不會自動核准合約。試辦站由同一管理員用兩把不同 Passkey，正式站仍由兩名管理員核准。其他功能如私密登入的驗收報告有獨立流程。
+網站等待時會自動重新讀取狀態。餘額入帳後自動前往下一步，不會自動核准合約。[網站部署](caloud-web-deployment.md)由同一管理員用兩把不同 Passkey 依序確認，核准後可以離開網頁。其他功能如私密登入的驗收報告有獨立流程。
 
 ## 適用範圍與金額
 
@@ -79,6 +79,8 @@
 各卷與網路的完整名稱以 `<namespace>_` 開頭。包含交付卷 `cafeca-orders` 在內的持久卷應事先由 Runner 配置正確擁有者及權限。工作程序不會在掛載缺失時自動改用新卷。機密供應端在受保護的記憶體檔案系統 `/run/cafeca/<namespace>/<anchor>/` 以 UID 1000、0400 準備獨立的 `cafeca-deploy-wrap` 與 `cafeca-claim-wrap`。每份為 32 個隨機位元組的 64 碼小寫十六進位表示，或 Caloud 的 32 碼隨機英數值。檔案只供對應工作唯讀掛入 `/run/secrets/`，不可放入映像或一般專案變數。混用掛載與環境值時會中止。包裝鑰與錢包加密卷分開復原，網站與備份均不得持有兩者的組合。
 
 ### 隔離工作與後續簽核
+
+採用 `web-v1` 時，完成創世及一次性領獎核對後，改用[限定授權與常駐服務](caloud-web-deployment.md#維運人員的一次性開站準備)。下列人工交付與逐次站外簽核只適用原模式，禁止混用。
 
 1. 使用 [部署錢包工作程序](../app/scripts/deployment-wallet.mts) 的獨立建置版 `node scripts/deployment-wallet.cjs`。從 `/app` 啟動。帶入經查核的公開站台設定、當版提交、`CAFECA_WORKER_ANCHOR`、`CAFECA_DEPLOY_WORKER=1`、`CALOUD_ENV=production`、`CAFECA_BORG_PROFILE=dedicated-v1`、`CAFECA_BORG_NODE=1` 與 `BORG_CHAIN_ID=13303498`。不得繼承登入、控制卷、出塊或其他職務的機密。
 2. **僅新創世**，在隔離環境分別以 `CAFECA_FIRST_GENESIS=1` 執行 `provision deploy` 與 `provision claim`。只接受空卷，且不得帶有既有創世雜湊或發布授權。每一職責以獨立隨機金鑰加密保存。核對各自的 `verify <職責> <公開地址>` 輸出，另存已加密的卷與獨立復原材料，實際還原並比對兩個公開地址後再啟動出塊。遺失時停止，不可補產。

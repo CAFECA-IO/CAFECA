@@ -265,7 +265,7 @@ export async function adminUpdateSettings(by: string, p: Patch, authorize?: Auth
 
 /** Info: (20261220 - Luphia) 只讀驗證既有工廠。與錢包部署分開，沿用 Borg 自己的 RPC、協定與會員鎖定規則。 */
 export async function adminImportFactory(by: string, address: unknown, expected: unknown, save: boolean) {
-  requireCondition(!guarded() || !save, "請改用雙人核准的工廠匯入", 403);
+  requireCondition(!guarded() || !save, "請從開站檢查核准並匯入工廠", 403);
   const d = await borgConfigDetail();
   if (d.ownerFactory.source === "env") throw new HttpError(409, "工廠地址由環境變數設定");
   if (await ownersExist()) throw new HttpError(409, "已有會員的主人合約由目前的工廠建立，不能更換");

@@ -9,7 +9,7 @@ import { approvalPayload } from "@/server/activation/approval";
 import { program } from "@/server/activation/program";
 import { hashOf } from "@/server/activation/trust";
 import { BORG_NODE } from "@/server/borg-node";
-import { alternatives, bolt, canReview, nextTask, type Status } from "./workflow";
+import { alternatives, balanceText, bolt, canReview, nextTask, type Status } from "./workflow";
 import { checkPreview, contentDigest, readProof } from "./proof";
 
 const task = (state: Status) => {
@@ -56,6 +56,39 @@ test("試辦開站逐步顯示管理前置條件、目錄、工單、收據、�
   const fresh = await status();
   assert.equal(task(fresh), "wallet/deploy");
   assert.deepEqual(alternatives(fresh, nextTask(fresh)), ["import"]);
+  const live = { ...fresh, web: { kind: "wallet", phase: "review", confirmed: 0, total: 29, at: Date.now(), digest: null,
+    issue: "none" } } as const;
+  const named = { ...live, purpose: "service" as const, pilot: { ...dual.pilot },
+    individual: { ...live.individual, active: true, ready: true } };
+  for (const site of [live, named]) {
+    const notReady = nextTask({ ...site, release: null });
+    assert.equal(notReady.action, "service");
+    assert.equal(notReady.title, "等待開站授權");
+    assert(!/第二位|交給|匯出/.test(notReady.hint));
+    assert.equal(task(site), "wallet/deploy");
+    assert.deepEqual(alternatives(site, nextTask(site)), []);
+    for (const [phase, title] of [["offline", "離線"], ["sending", "正在部署"], ["signing", "正在簽署"],
+      ["checking", "核對部署結果"], ["stopped", "暫停"]] as const) {
+      const step = nextTask({ ...site, web: { ...site.web, phase } });
+      assert.ok(step.action === "service" && step.title.includes(title));
+    }
+    const receipt = nextTask({ ...site, web: { ...site.web, phase: "stopped", issue: "receipt" } });
+    assert.ok(receipt.action === "service" && receipt.hint.includes("不會重送"));
+    assert.equal(task({ ...site, web: { ...site.web, phase: "resume", confirmed: 7 } }), "wallet/deploy");
+    assert.equal(task({ ...site, web: { ...site.web, phase: "import", confirmed: 29 } }), "wallet/import");
+    const owner = { ...site, contracts: { ...site.contracts, status: "enabled" }, web: { ...site.web, kind: "owner", total: 1 } } as const;
+    assert.equal(task(owner), "owner/deploy");
+    assert.equal(task({ ...owner, web: { ...owner.web, phase: "import", confirmed: 1 } }), "owner/borg");
+    // Info: (20261228 - Luphia) 工作程序完成或已退出，都要以站台實際啟用的設定為準。
+    assert.equal(task({ ...owner, web: { ...owner.web, phase: "complete" } }), "owner/service");
+    const done = { ...owner, ownerReady: true, web: { ...owner.web, phase: "offline" } } as const;
+    for (const callbacks of [[], ["https://a.example/cb", "https://b.example/cb"]]) {
+      const step = nextTask({ ...done, pilot: { ...done.pilot, callbacks } });
+      assert.equal(step.action, done.pilot.active && callbacks.length !== 2 ? "wait" : "clients");
+      assert.equal(step.title, "合約部署與設定已完成");
+      assert.match(step.hint, /關閉頁面/);
+    }
+  }
   const formal = { ...dual, directory: fresh.directory };
   assert.equal(task(formal), "wallet/import");
   assert.equal(task({ ...formal, lastOrderKind: "owner" }), "owner/borg");
@@ -109,6 +142,10 @@ test("試辦開站逐步顯示管理前置條件、目錄、工單、收據、�
   assert.equal(bolt(view.execution!.fees), "0.001954884");
   assert.equal(bolt("1"), "0.000000000000000001");
   assert.equal(bolt("0"), "0");
+  assert.equal(balanceText("1"), "小於 0.000001");
+  assert.equal(balanceText("10000000000000000001"), "約 10");
+  assert.equal(balanceText("9300000000000000000000"), "9300");
+  assert.equal(balanceText("3255350050000000000"), "約 3.25535");
   const proposal = approvalPayload("deploy", candidate, view.base, "試辦站工單核對", null);
   const first = await approveOperation(f.first.intent(f.staff, "activation", proposal), proposal);
   assert.ok("pending" in first && first.pending);

@@ -11,7 +11,7 @@ import type { Topic } from "@/server/activation/approval";
 import { Approval } from "./approval";
 import { ClientStatus, SiteDetails } from "./details";
 import { download, TrialPanel } from "./pilot";
-import { explain } from "./proof";
+import { contentDigest, explain } from "./proof";
 import { alternatives, approvalTask, canReview, date, nextTask, single, stages, topics, type Phase, type Status, type Task } from "./workflow";
 
 const endpoint = "/api/admin/activation";
@@ -25,7 +25,7 @@ function Progress({ data: d, task }: { data: Status; task: Task }) {
     owner: d.ownerReady, acceptance: task.action === "done",
   };
   return <ol className="flex gap-1.5 sm:gap-3" aria-label="開站進度" data-testid="pilot-progress">
-    {(Object.keys(stages) as Phase[]).filter(phase => phase !== "owner" || d.pilot.active || d.owner ||
+    {(Object.keys(stages) as Phase[]).filter(phase => phase !== "owner" || d.web || d.pilot.active || d.owner ||
       d.lastOrderKind === "owner" || task.phase === "owner").map((phase, i) => {
       const here = phase === task.phase;
       const done = complete[phase];
@@ -47,25 +47,35 @@ function Current({ data, task, busy, refresh, readback }: {
   data: Status; task: Exclude<Task, { action: "approve" }>; busy: boolean; refresh: () => void; readback: () => void;
 }) {
   const { action, title, hint } = task;
+  const live = data.web && (action === "service" || action === "scan" || action === "sync" || action === "reload");
+  const batch = data.web && data.web.kind === task.phase && action === "service" ? data.web : null;
   return <div className="grid gap-4">
     <div>
       <h2 className="text-xl font-semibold sm:text-2xl" data-testid="current-task">{title}</h2>
       <p className="mt-2 text-sm leading-6 text-ink-2">{hint}</p>
     </div>
-    <div>
+    {batch && (batch.confirmed > 0 || batch.phase === "sending") && <div role="status" className="grid gap-2">
+      <div className="flex items-baseline justify-between text-sm"><span>鏈上已確認</span>
+        <span className="font-semibold tabular-nums">{batch.confirmed} / {batch.total} 筆</span></div>
+      <div aria-label="已確認的交易" role="progressbar" aria-valuemin={0} aria-valuenow={batch.confirmed} aria-valuemax={batch.total}
+        className="h-2 w-full overflow-hidden rounded-full bg-line">
+        <div className="h-full rounded-full bg-brand" style={{ width: (100 * batch.confirmed / batch.total) + "%" }} />
+      </div>
+    </div>}
+    {live ? <p className="text-sm text-ink-2" role="status">進度會自動更新</p> : <div>
       {action === "staff" ? <Link href="/admin/staff" className={linkStyle}>前往人員管理</Link> :
-        action === "grant" ? <Button testId="pilot-export" onClick={() => download("roster", data.pilot.request)}>匯出名冊摘要</Button> :
+        action === "grant" ? <Button testId="pilot-export" onClick={() => download("roster", data.individual?.request ?? data.pilot.request)}>匯出名冊摘要</Button> :
         action === "clients" ? <Link href="/admin/rp" className={linkStyle}>前往機構登記</Link> :
         action === "readback" ? <Button testId="activation-readback" busy={busy} onClick={readback}>用 Passkey 核對並啟用</Button> :
         action === "reload" ? <Button onClick={() => window.location.reload()}>重新載入頁面</Button> :
         <Button busy={busy} onClick={refresh}>重新檢查進度</Button>}
-    </div>
+    </div>}
   </div>;
 }
 
 function IssuedOrder({ data, refresh }: { data: Status; refresh: () => void }) {
   const order = data.order;
-  if (!order || !canReview(data) || !data.stable.ready ||
+  if (data.web || !order || !canReview(data) || !data.stable.ready ||
     (order.request.body.plan.kind === "owner" ? data.ownerReady : data.contracts.revision > 0)) return null;
   return <details className="mt-4 border-t border-line pt-3 text-sm">
     <summary className="cursor-pointer font-medium text-brand">需要手動交付已核准的工單？</summary>
@@ -89,25 +99,68 @@ export default function ActivationPage() {
   const focus = useRef<HTMLElement>(null);
   const confirm = useConfirm();
   const latest = useRef(0);
+  const resume = useRef(false);
+  const failures = useRef(0);
+  const [retry, setRetry] = useState(0);
   const load = useCallback(async () => {
     const request = ++latest.current;
     try {
       const state = await adminCall<Status>(endpoint);
       if (request !== latest.current) return;
+      const digest = state.contracts.browser;
+      if (state.web && digest && (state.contracts.status === "readback" || state.contracts.status === "scanning") &&
+        (!window.__CAFECA_DEPLOYMENT__ || await contentDigest(window.__CAFECA_DEPLOYMENT__) !== digest)) {
+        if (request !== latest.current) return;
+        const once = "cafeca:activation:" + digest;
+        if (!sessionStorage.getItem(once)) {
+          sessionStorage.setItem(once, "1");
+          window.location.reload();
+          return;
+        }
+        resume.current = false;
+        throw new Error("請重新載入頁面以取得本站最新的合約設定。");
+      }
+      if (request !== latest.current) return;
+      resume.current = !!state.web && !state.ownerReady;
+      failures.current = 0;
+      setRetry(0);
       setData(state);
       setLogin(false);
       setError("");
     } catch (e) {
       if (request !== latest.current) return;
+      const status = (e as { status?: number }).status;
+      if (resume.current && (!status || status >= 500) && ++failures.current <= 6) {
+        setRetry(failures.current);
+        setError("正在重新連線，請稍候。系統只會重新查詢進度。");
+        return;
+      }
+      setRetry(0);
       setData(undefined);
-      if ((e as { status?: number }).status === 401) setLogin(true);
-      else setError(errMsg(e));
+      if (status === 401) setLogin(true);
+      else setError(failures.current > 6 ? "暫時無法連線。請重新檢查進度，先前的操作不會重送。" : errMsg(e));
     }
   }, []);
   useEffect(() => {
     const id = window.setTimeout(load, 0);
     return () => clearTimeout(id);
   }, [load]);
+  useEffect(() => {
+    if (!data?.web || busy) return;
+    const task = nextTask(data);
+    const reviewing = (task.phase === "wallet" || task.phase === "owner") &&
+      (task.action === "readback" || task.action === "approve" && data.web.phase !== "funds");
+    if (!retry && !reviewing && !["service", "sync", "scan", "reload"].includes(task.action)) return;
+    const check = () => { if (!document.hidden) void load(); };
+    const timer = window.setTimeout(check, retry ? Math.min(retry * 1500, 10_000) : reviewing ? 12_000 : 4000);
+    document.addEventListener("visibilitychange", check);
+    return () => { clearTimeout(timer); document.removeEventListener("visibilitychange", check); };
+  }, [data, busy, load, retry]);
+  // Info: (20261228 - Luphia) 使用者已開啟 Passkey 提示時，稍早的背景查詢不得蓋過核准結果。
+  const pendingApproval = (active: boolean) => {
+    if (active) ++latest.current;
+    setBusy(active);
+  };
   if (login) return <AdminLogin title="開站檢查" onDone={load} />;
   if (!data) return <AdminPage title="開站檢查">{error ? <>
     <Notice tone="danger">{error}</Notice><Button onClick={load}>重新檢查</Button>
@@ -120,7 +173,7 @@ export default function ActivationPage() {
   const task = chosen ? approvalTask(data, chosen) : current;
   const step = task.action === "approve" ? task.topic : task.action;
   const acceptance = task.phase === "acceptance";
-  const slot = deliverySlot(step, task.phase, data.pilot.active);
+  const slot = deliverySlot(step, task.phase, data.pilot.active || !!data.web);
   const proof = slot && data.deliveries?.[slot];
   const key = [data.me, data.release?.digest, step, task.phase, data.contracts.revision, data.lastOrderKind,
     proof?.state === "ready" ? proof.reference.digest : null].join("/");
@@ -138,7 +191,7 @@ export default function ActivationPage() {
   const verify = async (action: "readback" | "pause") => {
     if (busy) return;
     if (action === "pause" && await confirm({ title: "暫停所有機構登入？", body: "立即停止簽發與既有存取，恢復時須重做驗收。", confirmLabel: "暫停", tone: "danger" }) === false) return;
-    setBusy(true);
+    pendingApproval(true);
     try {
       await authorizedCall(endpoint, "activation", action === "readback" ?
         { action, revision: data.contracts.revision, deployment: window.__CAFECA_DEPLOYMENT__ } : { action, epoch: data.epoch });
@@ -160,8 +213,8 @@ export default function ActivationPage() {
           <span className="flex items-center gap-1.5 text-xs text-ink-2"><span className="size-2 rounded-full bg-ok" />BORG {data.node.chainId} 已同步</span>}
       </div>
       {error && <div role="alert" className="mb-3"><Notice tone="danger">{error}</Notice></div>}
-      {task.action === "approve" ?
-        <Approval key={key} poll={load} data={data} task={task} busy={busy} setBusy={setBusy}
+      {retry ? <p role="status" className="text-sm">先前送出的操作不會重送。</p> : task.action === "approve" ?
+        <Approval key={key} poll={load} data={data} task={task} busy={busy} setBusy={pendingApproval}
           refresh={async () => { await load(); setManual(undefined); }} /> :
         <Current data={data} task={task} busy={busy} refresh={refresh} readback={() => verify("readback")} />}
     </section>

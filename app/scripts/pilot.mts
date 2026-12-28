@@ -1,6 +1,6 @@
 import { lstatSync, readFileSync } from "node:fs";
 import { mergeInstitutions } from "../sdk/acceptance";
-import { checkPilotRequest, managedPilot, prepareAcceptance, preparePilot } from "../src/server/activation/pilot-tools";
+import { checkPilotRequest, managedPilot, prepareAcceptance, preparePilot, webPilot } from "../src/server/activation/pilot-tools";
 import { pilotLimits } from "../src/server/activation/pilot";
 import { hashOf, parseStation, requireCondition } from "../src/server/activation/trust";
 
@@ -18,6 +18,10 @@ function file(path: string, sensitive = false): unknown {
 function run() {
   const [cmd, ...args] = process.argv.slice(2);
   requireCondition(!process.env.CALOUD_ENV && !process.env.DEPLOYER_PRIVATE_KEY, "OFFLINE_ONLY");
+  if (cmd === "web" && args.length === 4) {
+    const [profile, prior, roster, evidence] = args;
+    return webPilot(parseStation(file(profile)), file(prior), file(roster), file(evidence));
+  }
   if (cmd === "managed" && args.length === 5) {
     const [profile, roster, evidence, allocation, limits] = args;
     return managedPilot(parseStation(file(profile)), file(roster), file(evidence), file(allocation), file(limits));
@@ -43,6 +47,7 @@ function run() {
     { sdk: file(args[2]), manual: file(args[3]) });
   console.error([
     "npm run --silent pilot -- release station.json roster.json evidence.json wallet.draft.json owner.draft.json",
+    "web station.json previous-certificate.json roster.json web-evidence.json",
     "managed station.json roster.json evidence.json allocation.json limits.json",
     "review station.json request.json", "trial trial.json tags.json",
     "merge result.json station-a.json station-b.json", "sdk sdk.json",

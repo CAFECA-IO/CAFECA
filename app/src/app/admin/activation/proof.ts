@@ -45,6 +45,10 @@ export function checkPreview(view: Preview, topic: Topic, hash: string, pending?
 }
 
 const issues: Record<string, string> = {
+  WEB_NOT_READY: "部署進度已變更，請重新檢查。原操作不會自動重送。",
+  WEB_OPERATOR: "請使用此次開站授權的同一位管理員和兩把已驗證 Passkey。",
+  WEB_STATION: "站台暫時無法核實此次核准。請重新檢查目前的進度。",
+  WEB_NOT_PROVISIONED: "開站計畫尚未啟用，請等候站台完成授權。",
   RECONCILE_NONCE: "部署序號與鏈上紀錄不同。請先核對交易收據，勿重送。",
   RECONCILE_PREVIOUS_ORDER: "先前工單仍有效或進度不符。請先核對派送紀錄與收據。",
   CREATE_OCCUPIED: "預測地址已有合約。請先確認原部署結果，勿重送。",

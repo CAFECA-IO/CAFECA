@@ -31,7 +31,8 @@ const NETWORK = loadNetwork();
 loadLocalDeployment(NETWORK);
 
 // Info: (20261224 - Luphia) 掛載的身分資料、代表權佐證、文件和通訊紀錄只屬於執行中的環境。
-const runtimeOnly = ["./funding-ledger/**/*", "./deployment-inbox/**/*", "./wallet-vault/**/*", "**/account.sealed",
+const runtimeOnly = ["./funding-ledger/**/*", "./deployment-inbox/**/*", "./deployment-outbox/**/*", "./deployment-authority/**/*",
+  "./deployment-ledger/**/*", "**/*.web-commission.json", "./wallet-vault/**/*", "**/account.sealed",
   "./data/**/*", "./data-next/**/*", "./migration-control/**/*", "./.migration-*/**/*",
   "**/.cafeca-*", "**/*.station-private.json", "**/one-time-code.txt", "**/*.station-packet.json", "**/*.station-signed.json",
   "**/store.json", "**/store.json.*", "**/document.env", "**/rp-key.json",

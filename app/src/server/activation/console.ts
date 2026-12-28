@@ -1,7 +1,9 @@
 import "server-only";
+import { discardVotes } from "./web-files";
 import { deliveryTopics, type DeliverySlot, type DeliveryState } from "@/lib/activation-delivery";
 import type { Funding } from "@/lib/activation-funding";
 import { deploymentSnapshot, PILOT_CHAIN } from "@/lib/config";
+import { publicDeployment } from "@/lib/deployment";
 import { loginScopes } from "@/lib/acceptance";
 import { verifyAudit } from "../audit";
 import { chainWindow, nodeStatus } from "../borg-node";
@@ -9,13 +11,14 @@ import { directory } from "../federation/vault";
 import { frozen } from "../data-root";
 import { HttpError } from "../http-error";
 import { read, update, type Staff, type Store } from "../store";
-import { decide, decisionValid, operatorFingerprint, pilotRequestState, release, trustDigest, type Release, type Decision, type Review, type Topic } from "./approval";
+import { decide, decisionValid, operatorFingerprint, personalRequestState, pilotRequestState, release, trustDigest, type Release, type Decision, type Review, type Topic } from "./approval";
+import { personalOperator } from "./operator-policy";
 import { projectReader } from "./contract-chain";
 import { deliveryState } from "./delivery";
 import { inspectFunding } from "./funding";
 import { visibleFunding } from "./funding-ledger";
 import { controlRecord } from "./control";
-import { contractReview, loaded, ownerReview, scanComplete, storeContracts, verifyReadback } from "./contracts";
+import { contractReview, loaded, ownerReview, PendingScan, prepareReadback, scanComplete, storeContracts } from "./contracts";
 import { deploymentReview, type WorkOrder } from "./deployment";
 import { directoryRetry, directoryReview } from "./directory";
 import { flushEnrollmentAudit } from "./enrollment";
@@ -23,7 +26,10 @@ import { currentApprover, type StaffIntent } from "./intent";
 import { randomToken } from "./passkey";
 import { pilotLimits, planPin, verifySoloRoster } from "./pilot";
 import { applyPrivacy, party, privacyReview, trialProgress } from "./private";
-import { exact, guarded, hashOf, requireCondition, station } from "./trust";
+import { exact, guarded, hashOf, requireCondition, station, webDeployment } from "./trust";
+import { publishGate, siteGate } from "./web-gate";
+import { deviceList, executionPlan, mandate } from "./web-mandate";
+import { progress, requireDeliveryReady, stopped } from "./web-progress";
 
 function optional<T>(get: () => T) {
   try { return get(); } catch { return null; }
@@ -39,11 +45,13 @@ export async function activationStatus(me: Staff) {
   const stable = chainWindow(node);
   const stored = a?.contracts?.current;
   const active = optional(() => loaded(s));
+  const fingerprint = operatorFingerprint(me);
+  const personalRequest = personalRequestState(s, me, site, record, audit.ok);
   const pending = Object.values(a?.pending ?? {}).filter(p => p.expires > Date.now() && r && p.release === hashOf(r));
   const isCurrent = (d: Decision) => !!r && !!optional(() => { decisionValid(s, d, r); return true; });
   const roster = Object.values(s.staff ?? {}).filter(x => x.active && x.roles.includes("admin")).map(x => ({
     id: x.id, label: x.name, devices: x.passkeys.filter(k => k.verifiedAt).length, fingerprint: operatorFingerprint(x),
-    approved: !!r?.operators.includes(operatorFingerprint(x)),
+    approved: !!r && (r.operatorKeys ? personalOperator(r, x, operatorFingerprint(x)) : r.operators.includes(operatorFingerprint(x))),
   }));
   const { eligible, signers, verified, canRequest, request } = pilotRequestState(s, me, site, record, audit.ok);
   const solo = r?.pilot;
@@ -72,11 +80,27 @@ export async function activationStatus(me: Staff) {
   const original = order?.request.body.plan.kind;
   const phase = !stored && !original && !deploymentSnapshot().deployed ? "wallet" :
     status === "enabled" && !a?.owner && original !== "owner" ? "owner" : null;
+  const hosted = webDeployment();
+  const kind = status === "enabled" ? "owner" : "wallet";
+  const web = hosted ? optional(() => {
+    if (!r) return stopped(kind, "expired");
+    const m = mandate(r);
+    if (m.operator !== fingerprint || hashOf(deviceList(me)) !== hashOf(m.devices)) return stopped(kind, "operator");
+    const state = progress(m, kind);
+    if (state.phase === "offline" && a?.owner && isCurrent(a.owner.decision) &&
+        status === "enabled" && active?.confirmed?.release === m.release) {
+      return { ...state, kind: "owner" as const, issue: "none" as const, phase: "complete" as const, confirmed: 1, total: 1 };
+    }
+    if (state.phase === "review" || state.phase === "resume") {
+      if (order && hashOf(order.request) === state.digest) return { ...state, phase: "signing" as const, digest: null };
+    }
+    return state;
+  }) ?? stopped(kind, "provision") : null;
   const allowed = !!record?.claimed && !frozen() && audit.ok && !process.env.CAFECA_ADMIN_SETUP && !process.env.CAFECA_ADMIN_RECOVERY &&
     !process.env.DEPLOYER_PRIVATE_KEY && stable.ready && !!r?.operators.includes(operatorFingerprint(me));
   if (r && allowed && (!solo || (soloReady && a?.directory?.installed && s.federation))) {
     for (const slot of Object.keys(deliveryTopics) as DeliverySlot[]) {
-      if (r.pilot ? slot !== "deployment" : slot !== "wallet" && slot !== "owner") deliveries[slot] = deliveryState(slot, r);
+      if (r.pilot || hosted ? slot !== "deployment" : slot !== "wallet" && slot !== "owner") deliveries[slot] = deliveryState(slot, r);
     }
     if (solo?.chainId === PILOT_CHAIN && phase && node.source === "project" && node.height && node.blockHash) {
       try {
@@ -87,7 +111,8 @@ export async function activationStatus(me: Staff) {
     }
   }
   return {
-    deliveries, funding,
+    deliveries, funding, web,
+    individual: { active: !!r?.operatorKeys, request: personalRequest, ready: !!r?.operatorKeys && personalOperator(r, me, fingerprint) },
     pilot: {
       eligible, active: !!solo, ready: soloReady, callbacks: solo?.callbacks ?? [], scopes: solo?.scopes ?? [],
       deadline: r && solo ? Math.min(r.expires, Date.now() + 86_400_000) : null,
@@ -103,17 +128,19 @@ export async function activationStatus(me: Staff) {
     directory: { installed: !!a?.directory?.installed && !!s.federation, retry: directoryRetry(s, r), operation: a?.directory?.decision.id, keys: a?.directory?.keys },
     contracts: { status, revision: stored?.revision ?? 0, active: Number(process.env.CAFECA_ACTIVE_REVISION ?? 0),
       height: s.keyDirectorySync?.lastBlock, automatic: process.env.CAFECA_SUPERVISED === "1",
+      browser: hosted && active ? hashOf(publicDeployment(active.deployment)) : null,
       evidence: active?.decision.digest, wallet: deploymentSnapshot().deployed,
       history: a?.contracts?.previous.map(v => ({ revision: v.revision, at: v.at, digest: v.decision.digest })) ?? [] },
     owner: a?.owner?.factory, ownerReady: !!a?.owner && isCurrent(a.owner.decision) && stable.ready,
     // Info: (20261228 - Luphia) 過期工單可能已有交易。只保留其類別提示先核對收據，不延長可匯出或派送的期限。
     lastOrderKind: order?.request.body.plan.kind ?? null,
-    order: order && isCurrent(order.decision) && order.decision.expires > Date.now() ? order : null,
+    order: !hosted && order && isCurrent(order.decision) && order.decision.expires > Date.now() ? order : null,
   };
 }
 
 function pinOrders(a: NonNullable<Store["activation"]>, r: Release) {
-  if (r.pilot) a.pilotPlans ??= planPin(r.pilot);
+  const scope = executionPlan(r);
+  if (scope) a.pilotPlans ??= planPin(scope);
 }
 
 type Evaluated = {
@@ -130,6 +157,12 @@ async function evaluate(s: Store, topic: unknown, input: unknown): Promise<Evalu
   requireCondition((await verifyAudit()).ok, "AUDIT_CHANGED", 503);
   const r = release();
   if (r.pilot) requireCondition(!a.pilotPlans || a.pilotPlans === planPin(r.pilot), "PILOT_PLAN_LOCKED", 409);
+  if (webDeployment() && (topic === "deploy" || topic === "import" || topic === "borg")) {
+    const m = requireDeliveryReady(r, topic, input);
+    const { stage, order } = siteGate(s, r, m);
+    const state = progress(m, "wallet");
+    requireCondition(stage === state.kind && (!order || hashOf(order.request) !== state.digest), "WEB_NOT_READY", 409);
+  }
   if (topic === "directory") {
     const review = directoryReview(s, input);
     return { review, apply(decision) {
@@ -169,19 +202,36 @@ export async function previewOperation(topic: unknown, candidate: unknown) {
 }
 
 export async function approveOperation(intent: StaffIntent, raw: Record<string, unknown>) {
+  for (let pass = 0; ; pass++) {
+    try { return await commitOperation(intent, raw); }
+    catch (error) {
+      if (!(error instanceof PendingScan) || raw.action !== "readback" || pass >= 3 || !webDeployment()) throw error;
+      const { syncKeyDirectory } = await import("../passkey-auth/key-sync");
+      await syncKeyDirectory({ force: true });
+    }
+  }
+}
+
+async function commitOperation(intent: StaffIntent, raw: Record<string, unknown>) {
   const result = await update(async s => {
     const a = s.activation;
     requireCondition(a && !a.recovery?.active && !a.audit?.length, "STATION_NOT_READY", 503);
     if (raw.action === "readback" || raw.action === "pause") {
-      const me = await currentApprover(s, intent, "activation", raw);
       if (raw.action === "readback") {
         exact(raw, "action deployment revision");
         requireCondition(a.contracts?.current.revision === raw.revision, "RELOAD_REQUIRED", 409);
+      } else exact(raw, "action epoch");
+      const apply = raw.action === "readback" ? await prepareReadback(s, raw.deployment) : null;
+      const me = await currentApprover(s, intent, "activation", raw);
+      if (apply) {
         const r = release();
         if (r.pilot) verifySoloRoster(s, r, me);
-        await verifyReadback(s, raw.deployment);
+        if (webDeployment()) {
+          const m = mandate(r);
+          requireCondition(m.operator === operatorFingerprint(me) && siteGate(s, r, m).stage === "readback", "WEB_OPERATOR", 403);
+        }
+        await apply();
       } else {
-        exact(raw, "action epoch");
         const p = a.privacy;
         requireCondition(p && p.epoch === raw.epoch, "請重新載入目前授權", 409);
         a.privacy = { epoch: p.epoch + 1, permits: {}, probes: {} };
@@ -192,12 +242,18 @@ export async function approveOperation(intent: StaffIntent, raw: Record<string, 
       return { approved: true, automatic: false };
     }
     const plan = await evaluate(s, raw.topic as Topic, raw.candidate);
+    if (webDeployment() && (raw.topic === "deploy" || raw.topic === "import" || raw.topic === "borg")) {
+      const m = requireDeliveryReady(release(), raw.topic, raw.candidate);
+      requireCondition(m.operator === operatorFingerprint(intent.staff), "WEB_OPERATOR", 403);
+    }
     const { pending, decision } = await decide(s, intent, raw, plan.review);
     if (pending) return { approved: false, pending, automatic: false };
     const changed = plan.apply(decision);
+    if (webDeployment() && (raw.topic === "import" || raw.topic === "borg")) discardVotes();
     return { approved: true, automatic: changed?.automatic ?? false, revision: changed?.revision };
   });
   await flushEnrollmentAudit();
+  if (webDeployment()) await publishGate();
   return result;
 }
 

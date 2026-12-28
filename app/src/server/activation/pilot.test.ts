@@ -16,7 +16,7 @@ import { program } from "./program";
 import { hashOf } from "./trust";
 import { deployment } from "./contract-policy";
 
-test("限時試辦只承認獨立簽章用途、單一原認領管理員、兩把不同憑證及精確站台，正式站無單人模式", async t => {
+test("限時試辦只承認獨立簽章用途、單一原認領管理員、兩把不同憑證及精確站台，正式站不接受試辦授權", async t => {
   const f = await soloFixture();
   const { site, profile, body, publish, staff, install, roster, first } = f;
   t.mock.method(globalThis, "fetch", fakeNode({ metrics: { base: 0 } }));
@@ -76,7 +76,7 @@ test("限時試辦只承認獨立簽章用途、單一原認領管理員、兩�
   assert.deepEqual(release(), body);
 });
 
-test("正式用途只接受兩位管理員，原提案人即使換成備援憑證仍不得覆核", async t => {
+test("既有正式雙人授權維持原簽署條件，不因管理員換成備援憑證自行降級", async t => {
   const { first, second } = await administrators("service");
   t.mock.method(globalThis, "fetch", fakeNode({ metrics: { base: 0 } }));
   process.env.CAFECA_ADMIN_SETUP = "";

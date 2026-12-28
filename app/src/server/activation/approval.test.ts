@@ -11,7 +11,7 @@ import { confirmDirectory, directoryReview, installDirectory, keyVersion } from 
 import { flushEnrollmentAudit } from "./enrollment";
 import { hashOf } from "./trust";
 
-test("只有經雙人名冊核准的兩位管理員能分別簽署，部署改版、篡改或複用證據均無效", async () => {
+test("既有雙人名冊綁定兩位管理員分別簽署，部署改版、篡改或複用證據均無效", async () => {
   const { first, second } = await administrators();
   const review = directoryReview(await read(), { keys: hashOf("keys") });
   const request = (id: string | null) => approvalPayload("directory", { keys: hashOf("keys") }, review.base, "建立目錄", id);

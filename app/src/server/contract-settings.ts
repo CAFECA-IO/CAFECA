@@ -2,7 +2,7 @@ import "server-only";
 import { createHash, createHmac, randomUUID, timingSafeEqual } from "node:crypto";
 import { promises as fs } from "node:fs";
 import path from "node:path";
-import { deploymentSnapshot, NETWORK, type Deployment } from "@/lib/config";
+import { deploymentSnapshot, initializeDeployment, NETWORK, type Deployment } from "@/lib/config";
 import { changedFields, parseDeployment } from "@/lib/deployment";
 import { writeAudit } from "./audit";
 import { checkContracts, type ContractReader } from "./contract-checks";
@@ -52,6 +52,7 @@ export async function loadContractSettings() {
   if (guarded() && !saved) delete process.env.CAFECA_DEPLOYMENT;
   if (saved) process.env.CAFECA_DEPLOYMENT = JSON.stringify(saved.current.deployment);
   process.env.CAFECA_ACTIVE_REVISION = String(saved?.current.revision ?? 0);
+  if (process.env.CAFECA_DEPLOYMENT_MODE === "web-v1") initializeDeployment();
 }
 
 export async function contractSettings() {
@@ -89,7 +90,7 @@ function sign(who: string, checked: Awaited<ReturnType<typeof checkContracts>>, 
 
 type RequestBody = { revision?: unknown; deployment?: unknown; expires?: unknown; token?: unknown; reason?: unknown };
 export async function previewContracts(who: string, body: RequestBody, reader?: ContractReader) {
-  requireCondition(!guarded(), "請從開站檢查匯入雙人核准清單", 403);
+  requireCondition(!guarded(), "請從開站檢查核准並匯入清單", 403);
   ensureCurrent(body.revision, await readVersions());
   const input = normalize(body.deployment);
   const active = deploymentSnapshot();
@@ -109,7 +110,7 @@ let saving = false;
 
 export async function applyContracts(who: string, body: RequestBody, reader?: ContractReader) {
   requireWritable();
-  requireCondition(!guarded(), "請從開站檢查匯入雙人核准清單", 403);
+  requireCondition(!guarded(), "請從開站檢查核准並匯入清單", 403);
   const reason = typeof body.reason === "string" ? body.reason.trim() : "";
   if (!reason || reason.length > 200 || /(?:0x)?[a-f\d]{64}/i.test(reason)) throw new HttpError(400, "請填寫 1 至 200 字的變更原因，避免含有金鑰或雜湊");
   const { token, expires } = body;

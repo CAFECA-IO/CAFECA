@@ -37,8 +37,8 @@ export function directoryReview(s: Store, candidate: unknown): Review {
   requireCondition(typeof candidate.keys === "string" && digestPattern.test(candidate.keys) &&
     (!prior || retry) && !s.federation && emptyForOpening(s, true), "DIRECTORY_NOT_EMPTY", 409);
   const staff = Object.values(s.staff ?? {});
-  requireCondition((r.pilot ? staff.length === 1 : staff.length > 1) && staff.every(st => st.passkeys.length > 0 && st.passkeys.every(k => !!k.publicKey && !!k.verifiedAt)),
-    r.pilot ? "請確認試辦名冊和裝置驗證" : "請先邀請第二位人員並完成裝置驗證", 409);
+  requireCondition((r.pilot ? staff.length === 1 : staff.length >= (r.operatorKeys ? 1 : 2)) && staff.every(st => st.passkeys.length > 0 && st.passkeys.every(k => !!k.publicKey && !!k.verifiedAt)),
+    r.pilot ? "請確認試辦名冊和裝置驗證" : "請確認核准名冊及所有人員的裝置驗證", 409);
   return {
     topic: "directory", summary: (retry ? "重新核准未安裝的目錄，" : "") + "保留 " + staff.length + " 名人員與原有權限，首次建立加密私密目錄",
     evidence: candidate.keys, expires: r.expires,

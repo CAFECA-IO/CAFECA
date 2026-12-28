@@ -24,7 +24,7 @@ export async function POST(req: Request) {
     if (p.action === "challenge" || p.action === "renew") {
       await update(authorize);
       const r = guarded() && release();
-      const auth = r && r.pilot ? { key, release: hashOf(r) } : undefined;
+      const auth = r && (r.pilot || r.operatorKeys) ? { key, release: hashOf(r) } : undefined;
       return p.action === "challenge" ? domainChallenge(id, p, undefined, undefined, auth) :
         manageClient(id, p.id, p.action, undefined, auth);
     }

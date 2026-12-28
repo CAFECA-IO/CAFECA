@@ -5,8 +5,10 @@ import { generatePrivateKey, privateKeyToAccount } from "viem/accounts";
 import { BORG_NODE } from "@/server/borg-node";
 import { verifyAudit } from "@/server/audit";
 import { inviteStaff } from "@/server/kyc-review";
-import { read } from "@/server/store";
-import { approvalPayload, operatorFingerprint, trustDigest, type Topic } from "@/server/activation/approval";
+import { read, update } from "@/server/store";
+import { initialize } from "@/server/federation/vault";
+import { operatorKeyPins } from "@/server/activation/operator-policy";
+import { approvalPayload, operatorFingerprint, trustDigest, type Release, type Topic } from "@/server/activation/approval";
 import { approveOperation, previewOperation } from "@/server/activation/console";
 import { startStation } from "@/server/activation/control";
 import { confirmDirectory, installDirectory, keyVersion } from "@/server/activation/directory";
@@ -36,14 +38,16 @@ export function syntheticPlans() {
     owner: { revision: 1, plan: { kind: "owner" as const, roles, nonce: 29, ...fee, maximum: "100936050000000" }, completed: [] } };
 }
 
-export async function soloFixture() {
-  const site = await fixture(testOrigin);
+export async function soloFixture(purpose: "pilot" | "service" = "pilot") {
+  const service = purpose === "service";
+  const issuer = service ? "https://service.example" : testOrigin;
+  const site = await fixture(issuer, purpose);
   const profile = parseStation(site.profile);
-  const first = device(testOrigin), backup = device(testOrigin);
+  const first = device(issuer), backup = device(issuer);
   const enroll = async (key: typeof first, code: string, kind: "first" | "invite") => {
-    const a = await beginEnrollment(kind, code, testOrigin, "合成管理員");
-    const b = await checkRegistration(a.nonce, testOrigin, key.register(a.publicOptions.challenge));
-    return finishEnrollment(b.nonce, testOrigin, key.prove(b.publicOptions.challenge));
+    const a = await beginEnrollment(kind, code, issuer, "合成管理員");
+    const b = await checkRegistration(a.nonce, issuer, key.register(a.publicOptions.challenge));
+    return finishEnrollment(b.nonce, issuer, key.prove(b.publicOptions.challenge));
   };
   const user = await enroll(first, site.code, "first");
   const add = { action: "invite", staffId: user.id };
@@ -63,17 +67,21 @@ export async function soloFixture() {
   writeFileSync("node.health", JSON.stringify({ at: now, healthySince: now - 360_000, height: 42,
     hash: "0x" + "f".repeat(64), tip: 42, ok: true, peers: 1 }));
   const plans = syntheticPlans();
-  const roster = { origin: testOrigin, project: profile.project, anchor: site.anchor, commit: process.env.CALOUD_COMMIT!,
+  const roster = { origin: issuer, project: profile.project, anchor: site.anchor, commit: process.env.CALOUD_COMMIT!,
     trust: trustDigest(), operators: [operatorFingerprint(staff)], credentials: credentialPins(staff) };
   const evidence = { image: hashOf("image"), compose: hashOf("compose"), runner: hashOf("runner"), restore: hashOf("restore"),
     callbacks, scopes: ["openid"], expires: Date.now() + 3_600_000 };
-  const body = preparePilot(profile, roster, evidence, plans.wallet, plans.owner);
-  const publish = (input: unknown = body, purpose = "pilot-release") =>
+  const body: Release = service ? {
+    anchor: site.anchor, commit: roster.commit, image: evidence.image, compose: evidence.compose, runner: evidence.runner,
+    restore: evidence.restore, isolation: "production-only", trust: roster.trust, operators: roster.operators,
+    operatorKeys: { [roster.operators[0]]: operatorKeyPins(staff) }, issued: now, expires: evidence.expires,
+  } : preparePilot(profile, roster, evidence, plans.wallet, plans.owner);
+  const publish = (input: unknown = body, purpose = service ? "release" : "pilot-release") =>
     process.env.CAFECA_RELEASE = encode(site.certificate(purpose, input));
   publish();
   const approve = async (topic: Topic, candidate: unknown) => {
     const view = await previewOperation(topic, candidate);
-    const a = approvalPayload(topic, candidate, view.base, "核對封閉試辦", null);
+    const a = approvalPayload(topic, candidate, view.base, "核對本機測試", null);
     const result = await approveOperation(first.intent(staff, "activation", a), a);
     assert.ok("pending" in result && result.pending);
     const b = { ...a, proposal: result.pending.id };
@@ -82,8 +90,17 @@ export async function soloFixture() {
     return result.pending.id;
   };
   const install = async () => {
-    const keys = await keyVersion();
+    const keys = service ? hashOf("synthetic-directory") : await keyVersion();
     const operation = await approve("directory", { keys });
+    // Info: (20261228 - Luphia) 正式站權限測試從已有目錄的合成快照開始，不模擬硬體金鑰或更改啟動安全檢查。
+    if (service) {
+      await update(async s => {
+        await initialize(s, "private");
+        s.activation!.directory!.installed = Date.now();
+        s.activation!.directory!.operation = operation;
+      });
+      return keys;
+    }
     const ticket = { anchor: site.anchor, operation, snapshot: hashOf(await read()), audit: (await verifyAudit()).head,
       restore: hashOf("verified"), keys, issued: Date.now(), expires: Date.now() + 60_000, verified: "stopped-and-restored" };
     process.env.CAFECA_INSTALL_DIRECTORY = encode(site.certificate("directory", ticket));

@@ -20,6 +20,7 @@ RUN CAFECA_STANDALONE=1 npm run build && test -s .next/standalone/server.js \
   && test -s .next/standalone/scripts/pilot-supply.cjs \
   && test -s .next/standalone/scripts/deploy-worker.cjs \
   && test -s .next/standalone/scripts/deployment-wallet.cjs \
+  && test -s .next/standalone/scripts/web-deployment.cjs \
   && test -s .next/standalone/scripts/activation-evidence.cjs
 
 FROM node:${NODE_VERSION}-bookworm-slim AS runtime
@@ -50,8 +51,9 @@ COPY --from=build --chown=node:node /app/scripts/borg-repair.mjs /app/scripts/bo
 COPY --from=build --chown=node:node /app/scripts/borg/genesis.json ./scripts/borg/genesis.json
 # Info: (20261207 - Luphia) data/ 放在 Caloud 的 named volume（store.json、事件索引、KYC 檔案）
 RUN mkdir -p /app/data /app/deployments /app/borg-bootstrap /app/borg-history-init /app/borg-evidence \
-  && install -d -m 0700 -o node -g node /app/deployment-inbox /app/funding-ledger \
+  && install -d -m 0700 -o node -g node /app/deployment-inbox /app/deployment-outbox /app/funding-ledger \
   && printf 'CAFECA public deliveries\n' > /app/deployment-inbox/.scope \
+  && printf 'CAFECA admin proofs\n' > /app/deployment-outbox/.scope \
   && printf 'CAFECA reward receipts\n' > /app/funding-ledger/.scope \
   && printf 'CAFECA dedicated reader\n' > /app/borg-evidence/.scope \
   && chown node:node /app/data /app/deployments /app/borg-bootstrap /app/borg-history-init /app/borg-evidence

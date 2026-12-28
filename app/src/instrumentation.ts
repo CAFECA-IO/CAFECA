@@ -44,6 +44,7 @@ export async function register() {
     // Info: (20261220 - Luphia) Caloud 的一般驗證可能帶入正式環境變數，臨時容器不應同步或送出交易。
     if (process.env.CALOUD_ENV === "verify") return;
     await (await import("./server/federation/startup")).checkFederation();
+    if (process.env.CAFECA_DEPLOYMENT_MODE === "web-v1") (await import("./server/activation/web-gate")).startGate();
     // Info: (20261207 - Luphia) 上鏈佇列與金鑰目錄同步（失敗不影響服務）
     (await import("./server/anchor/worker")).startBackgroundJobs();
     // Info: (20261210 - Luphia) Borg drone 的對話與警戒（BORG_ENABLED=1 才執行；ADR-15）

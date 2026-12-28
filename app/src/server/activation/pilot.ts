@@ -6,7 +6,7 @@ import type { Address } from "viem";
 import type { Release } from "./approval";
 import { address, components, type Roles } from "./contract-policy";
 import { program, type Program } from "./program";
-import { digestPattern, exact, hashOf, requireCondition, type Station } from "./trust";
+import { digestPattern, exact, hashOf, requireCondition, webDeployment, type Station } from "./trust";
 
 // Info: (20261226 - Luphia) 只接受兩位保管金鑰另簽的 Caloud 試辦發布。站台用途、卷和世代仍由原認領指紋決定。
 export const pilotBudget = 23_000_000_000_000_000n;
@@ -15,12 +15,14 @@ export const pilotScopes = ["openid", "openid l2", "openid l2 pairwise_id"] as c
 export const claimGas = 120_000n;
 export const claimGasPrice = 30_000_000n;
 export const claimBudget = claimGas * claimGasPrice;
-export type MiningPolicy = { seat: 1; owner: Address; sponsor: Address; until: number; feeWei: string };
+export type MiningPolicy = { seat: 1; owner: Address; sponsor: Address; until: number; feeWei: string; claimed?: string };
 export type PilotPolicy = {
   mining?: MiningPolicy;
   v: 1; origin: string; project: string; chainId: number; genesis: string; budgetWei: string;
   credentials: string[]; callbacks: string[]; scopes: string[]; wallet: Program; owner: Program;
 };
+
+export type PlanScope = Pick<PilotPolicy, "chainId" | "genesis" | "wallet" | "owner" | "mining">;
 
 function pilotBinding(site: Station) {
   return site.purpose === "pilot" && site.environment === "production" && site.origin === "https://" + site.rpId &&
@@ -50,10 +52,10 @@ export function verifySoloRoster(s: Store, r: Release, st: Staff) {
 }
 
 // Info: (20261226 - Luphia) 一份政策一次綁定兩張工單及所有 nonce。續接只能扣掉已終局的前綴，換發布不能重新取得另一筆額度。
-export const planPin = (p: PilotPolicy) => hashOf([p.chainId, p.genesis, p.wallet, p.owner,
+export const planPin = (p: PlanScope) => hashOf([p.chainId, p.genesis, p.wallet, p.owner,
   ...(p.mining ? [p.mining.seat, p.mining.owner, p.mining.sponsor] : [])]);
 let cached: { pin: string; wallet: ReturnType<typeof program>; owner: ReturnType<typeof program> } | undefined;
-function plans(p: PilotPolicy) {
+export function plans(p: PlanScope) {
   const pin = planPin(p);
   if (cached?.pin === pin) return cached;
   const wallet = program(p.wallet, p.chainId), owner = program(p.owner, p.chainId);
@@ -81,7 +83,10 @@ export function pilotLimits(p: PilotPolicy) {
 
 export function validateMining(p: PilotPolicy, window: Pick<Release, "issued" | "expires">) {
   const m = p.mining;
-  exact(m, "seat owner sponsor until feeWei");
+  const settled = !!m && Object.hasOwn(m, "claimed");
+  exact(m, "seat owner sponsor until feeWei" + (settled ? " claimed" : ""));
+  if (settled) requireCondition(webDeployment() && typeof m.claimed === "string" &&
+    /^0x(?!0{64}$)[0-9a-f]{64}$/.test(m.claimed), "MINING_RECEIPT_INVALID");
   const { wallet, owner } = plans(p);
   const r = wallet.plan.roles;
   const reserved = [r.deployer, r.anchor, ...r.members, r.wallet!.kyc, r.wallet!.card, r.wallet!.guardian, r.wallet!.relay,
@@ -89,7 +94,7 @@ export function validateMining(p: PilotPolicy, window: Pick<Release, "issued" | 
   requireCondition(p.chainId === PILOT_CHAIN && p.wallet.nonce === 0 && m.seat === 1 &&
     address(m.owner) && address(m.sponsor) && m.owner.toLowerCase() !== m.sponsor.toLowerCase() &&
     [m.owner, m.sponsor].every(x => BigInt(x) > 65535n && !reserved.includes(x.toLowerCase())) &&
-    Number.isSafeInteger(m.until) && m.until > window.issued && m.until < window.expires &&
+    Number.isSafeInteger(m.until) && m.until > (settled ? 0 : window.issued) && m.until < window.expires &&
     m.feeWei === String(claimBudget) && wallet.ceiling + owner.ceiling + claimBudget <= pilotBudget,
   "MINING_POLICY_INVALID");
 }
@@ -121,7 +126,7 @@ export function validatePilot(p: PilotPolicy, site: Station, window?: Pick<Relea
   }
 }
 
-export function pilotOrder(p: PilotPolicy, b: ReturnType<typeof program>, revision: number) {
+export function pilotOrder(p: PlanScope, b: ReturnType<typeof program>, revision: number) {
   const expected = plans(p);
   requireCondition((b.plan.kind === "wallet" && revision === 0 && expected.wallet.digest === b.digest) ||
     (b.plan.kind === "owner" && revision >= 1 && expected.owner.digest === b.digest), "PILOT_ORDER_CHANGED", 409);
@@ -132,13 +137,13 @@ export function pilotClient(p: PilotPolicy, client: { redirect?: unknown; login?
     client.login === "A" && !client.disclosureRp, "PILOT_CLIENT_NOT_ALLOWED", 403);
 }
 
-export function pilotWallet(p: PilotPolicy, d: Deployment, roles: Roles) {
+export function pilotWallet(p: PlanScope, d: Deployment, roles: Roles) {
   const { wallet } = plans(p);
   const fields = components(wallet.wallet as Deployment);
   requireCondition(d.deployed && hashOf(roles) === hashOf(p.wallet.roles) && fields.length === components(d).length &&
     fields.every(k => wallet.wallet[k]?.toLowerCase() === d[k]?.toLowerCase()), "PILOT_WALLET_CHANGED", 409);
 }
 
-export function pilotOwner(p: PilotPolicy, factory: string) {
+export function pilotOwner(p: PlanScope, factory: string) {
   requireCondition(plans(p).owner.ownerFactory?.toLowerCase() === factory.toLowerCase(), "PILOT_FACTORY_CHANGED", 409);
 }

@@ -9,7 +9,7 @@ import { program, type Program } from "./program";
 import type { Release } from "./approval";
 import { pilotBudget, pilotScopes, validatePilot } from "./pilot";
 import { validateChecks, type Acceptance } from "./private";
-import { digestPattern, exact, hashOf, requireCondition, withinWindow, type Station } from "./trust";
+import { certified, digestPattern, exact, hashOf, requireCondition, webDeployment, withinWindow, type Station } from "./trust";
 
 const digest = (value: unknown) => typeof value === "string" && digestPattern.test(value) && !/^0+$/.test(value);
 const day = 86_400_000;
@@ -74,6 +74,24 @@ export function managedPilot(site: Station, roster: unknown, evidence: unknown, 
   const { until, ...proof } = evidence;
   return preparePilot(site, roster, { ...proof, mining: { ...mining, owner: a.proposer, until } },
     order("wallet", wallet), order("owner", council));
+}
+
+// Info: (20261228 - Luphia) 已有領獎紀錄時，沿用同一份雙簽授權內的兩個計畫。新申請不能改人、縮減憑證或再次要求領獎。
+export function webPilot(site: Station, prior: unknown, roster: unknown, evidence: unknown) {
+  exact(roster, "origin project anchor commit trust operators credentials");
+  exact(evidence, "image compose runner restore expires claimed");
+  const old = checkPilotRequest(certified("pilot-release", prior, site.custodians), site);
+  const p = old.pilot!;
+  const { origin, project, anchor, commit, trust, operators, credentials } = roster;
+  const { image, compose, runner, restore, expires, claimed } = evidence;
+  requireCondition(webDeployment() && dedicated && p.mining && !p.mining.claimed && p.scopes.join(" ") === "openid" &&
+    origin === site.origin && project === site.project && anchor === old.anchor && old.commit !== commit &&
+    old.trust !== trust && hashOf(operators) === hashOf(old.operators) && hashOf(credentials) === hashOf(p.credentials),
+  "WEB_UPGRADE_MISMATCH");
+  return checkPilotRequest({
+    anchor, commit, image, compose, runner, restore, isolation: "synthetic-only", trust, operators,
+    issued: Date.now(), expires, pilot: { ...p, mining: { ...p.mining, claimed } },
+  }, site);
 }
 
 // Info: (20261226 - Luphia) SDK 只證實實際跑過的項目。其餘案例需有同一輪、同一範圍的獨立查核摘要，不能用預設通過值補齊。

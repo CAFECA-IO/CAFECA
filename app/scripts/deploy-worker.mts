@@ -3,13 +3,13 @@ import { BORG_NODE } from "../src/server/borg-node";
 import { projectReader } from "../src/server/activation/contract-chain";
 import { finalized } from "../src/server/activation/contracts";
 import { deliver, dispatchProof } from "../src/server/activation/worker";
-import { digestPattern, publicWorkerEnvironment, requireCondition } from "../src/server/activation/trust";
+import { digestPattern, publicWorkerEnvironment, requireCondition, webDeployment } from "../src/server/activation/trust";
 
 // Info: (20261225 - Luphia) 獨立工作程序。預設僅核對，無 HTTP 收件端、任意 RPC、伺服器簽章、改設定或自動重試功能。
 async function run() {
   const [mode, file, dir] = process.argv.slice(2);
   const anchor = process.env.CAFECA_WORKER_ANCHOR;
-  requireCondition(process.argv.length === 5 && ["check", "submit"].includes(mode) && process.env.CAFECA_DEPLOY_WORKER === "1" &&
+  requireCondition(!webDeployment() && process.argv.length === 5 && ["check", "submit"].includes(mode) && process.env.CAFECA_DEPLOY_WORKER === "1" &&
     anchor && digestPattern.test(anchor) && process.env.CAFECA_BORG_NODE === "1" &&
     publicWorkerEnvironment(),
   "ISOLATION_REQUIRED");

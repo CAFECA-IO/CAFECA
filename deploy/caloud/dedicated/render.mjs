@@ -90,13 +90,51 @@ function replaceUnopened(base, spec, trust) {
   return { ...attachDelivery(yaml, sha(yaml)), trust };
 }
 
+// Info: (20261228 - Luphia) 只升級既有、已領獎的專用試辦鏈。網站可寫核准資料，不能取得簽署卷、派送紀錄或 Docker 權限。
+function webProfile(base, spec, domain) {
+  const { origin, previousCommit, previousGenesis, previousSupply, revision } = spec;
+  need(Object.keys(spec).sort().join() === "allocation launcher mode origin previousCommit previousCompose previousGenesis previousSupply revision".split(" ").sort().join());
+  const original = nodeServices(spec);
+  const services = original.services.replaceAll("borg-cafeca-1-", "borg-cafeca-2-")
+    .replace("_SEAT_WRAP", "_SEAT2_WRAP").replace("_READER_WRAP", "_READER2_WRAP");
+  const volumes = original.volumes.replaceAll("borg-cafeca-1-", "borg-cafeca-2-") +
+    "  cafeca-orders: null\n  cafeca-reward-status: null\n";
+  const before = sha(JSON.stringify([...domain, "13303498", "dedicated-v1"]));
+  const trust = sha(JSON.stringify([...domain, "13303498", "dedicated-v1", "web-v1"]));
+  const regex = /      CAFECA_PREVIOUS_SUPPLY: '([0-9a-f]{64})'\n      CAFECA_PREVIOUS_COMMIT: '([0-9a-f]{40})'\n      CAFECA_PREVIOUS_GENESIS: '(0x[0-9a-f]{64})'\n/g;
+  const from = [...base.matchAll(regex)];
+  need(from.length === 1 && from[0][1] !== previousSupply && from[0][2] !== previousCommit &&
+    from[0][3] !== previousGenesis && /^0x(?!0{64}$)[a-f0-9]{64}$/.test(previousGenesis) &&
+    base.includes('"$$CALOUD_ORIGIN" = ' + origin + " ]") && base.split(previousCommit).length === 3 &&
+    base.split(services).length === 2 && base.endsWith(volumes) &&
+    !/wallet-vault|deployment-(?:authority|ledger|outbox)|cafeca-order-(?:authority|ledger|requests)|docker\.sock|CAFECA_(?:REWARD_WRAP|DEPLOY_WALLET_WRAP|DEPLOYMENT_MODE|WEB_ROLE)/.test(base));
+  let yaml = base.replaceAll(previousCommit, () => revision).replace(regex, () =>
+    "      CAFECA_PREVIOUS_SUPPLY: '" + previousSupply + "'\n      CAFECA_PREVIOUS_COMMIT: '" + previousCommit +
+    "'\n      CAFECA_PREVIOUS_GENESIS: '" + previousGenesis + "'\n      CAFECA_DEPLOYMENT_MODE: web-v1\n");
+  const once = (a, b) => {
+    need(yaml.split(a).length === 2 && yaml.split(a)[0].match(/^  [a-z0-9-]+:$/gm)?.at(-1) === "  app:");
+    yaml = yaml.replace(a, () => b);
+  };
+  once(before, trust);
+  once("e.CAFECA_BORG_PROFILE])", "e.CAFECA_BORG_PROFILE,e.CAFECA_DEPLOYMENT_MODE])");
+  const unset = "CAFECA_PROOF_VOLUME CAFECA_PREVIOUS_COMMIT CAFECA_PREVIOUS_GENESIS";
+  once(unset, unset + " CAFECA_DEPLOYMENT_MODE");
+  const input = "      - cafeca-orders:/app/deployment-inbox:ro\n      - cafeca-reward-status:/app/funding-ledger:ro\n";
+  once(input, input + "      - cafeca-order-requests:/app/deployment-outbox\n");
+  yaml += "  cafeca-order-requests: null\n";
+  need(yaml.includes(services) && yaml.split("CAFECA_DEPLOYMENT_MODE").length === 4);
+  return { yaml, template: sha(yaml), trust };
+}
+
 // Info: (20261228 - Luphia) 此轉換只適用於 sealed-v1 試辦站。任何舊設定、來源摘要或核准金鑰不一致都必須先重新查核。
 export function render(base, spec) {
   const { previousCompose, previousCommit, previousSupply, revision, origin } = spec;
   need(sha(base) === previousCompose && digest(previousSupply) &&
     commit(previousCommit) && commit(revision) && revision !== previousCommit);
-  const { services, volumes } = nodeServices(spec);
   const domain = signerDomain(base);
+  if (spec.mode === "web-v1") return webProfile(base, spec, domain);
+  need(!Object.hasOwn(spec, "mode"));
+  const { services, volumes } = nodeServices(spec);
   const prior = sha(JSON.stringify([...domain, "28222"]));
   const trust = sha(JSON.stringify([...domain, "13303498", "dedicated-v1"]));
   if (Object.hasOwn(spec, "previousGenesis")) return replaceUnopened(base, spec, trust);

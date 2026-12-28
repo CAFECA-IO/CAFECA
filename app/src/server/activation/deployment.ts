@@ -12,7 +12,8 @@ import { finalized, hexDigest, requireLiveContracts } from "./contracts";
 import { pilotOrder, planPin } from "./pilot";
 import { program, type Program } from "./program";
 import { finalizedStep, remaining, type Compiled } from "./transactions";
-import { certified, exact, hashOf, preapprovedKey, requireCondition, withinWindow, type Certificate } from "./trust";
+import { deploymentCertificate, executionPlan, mandate } from "./web-mandate";
+import { exact, hashOf, preapprovedKey, requireCondition, webDeployment, withinWindow, type Certificate } from "./trust";
 
 export type Plan = {
   anchor: string; release: string; revision: number; chainId: number; genesis: Hex; issued: number; expires: number;
@@ -21,7 +22,7 @@ export type Plan = {
 export type WorkOrder = { request: Certificate<Plan>; decision: Decision };
 
 export function verifyPlan(candidate: unknown, r: Release) {
-  const b = certified<Plan>("deployment", candidate, [preapprovedKey("CONTRACT")]);
+  const b = deploymentCertificate<Plan>("deployment", candidate, r);
   exact(b, "anchor release revision chainId genesis issued expires plan digest completed");
   preapprovedKey("WORKER");
   requireCondition(b.chainId === BORG_NODE.chainId && b.genesis === BORG_NODE.genesis && b.anchor === r.anchor &&
@@ -31,22 +32,31 @@ export function verifyPlan(candidate: unknown, r: Release) {
   const built = program(b.plan, b.chainId);
   requireCondition(b.digest === built.digest && Array.isArray(b.completed) && b.completed.length < built.steps.length &&
     b.completed.every(hexDigest) && b.completed.length === new Set(b.completed).size, "PLAN_MISMATCH");
-  if (r.pilot) pilotOrder(r.pilot, built, b.revision);
+  const scope = executionPlan(r);
+  if (scope) pilotOrder(scope, built, b.revision);
+  if (webDeployment()) requireCondition(b.revision === (b.plan.kind === "owner" ? 1 : 0), "WEB_REVISION");
   return { b, built };
 }
+
+// Info: (20261228 - Luphia) 只有另簽授權的網站流程從最後核准重新計算派送時間。過期提案不能開始，執行不會超過工單或發布期限。
+export const dispatchDeadline = (order: WorkOrder, r: Release) => Math.min(order.request.body.expires, r.expires,
+  webDeployment() ? order.decision.approved + 300_000 : order.decision.expires);
 
 export function verifiedOrder(order: WorkOrder, r: Release) {
   exact(order, "request decision");
   const d = order.decision;
   exact(d, "id candidate topic release base digest reason summary author operator key issued expires approver reviewer approved" +
-    (r.pilot ? " confirmationKey" : ""));
+    (r.pilot || r.operatorKeys ? " confirmationKey" : ""));
   const { b, built } = verifyPlan(order.request, r);
   decisionRoster(d, r);
   requireCondition(d.topic === "deploy" && d.candidate === hashOf(order.request) &&
     d.digest === hashOf([d.release, d.topic, d.base, d.reason, d.summary, b, order.request]) &&
-    withinWindow(d.issued, d.expires, 300_000) && d.issued >= Math.max(b.issued, r.issued) &&
+    withinWindow(d.issued, d.expires, 300_000, webDeployment() ? d.approved : Date.now()) &&
+    dispatchDeadline(order, r) > Date.now() && d.issued >= Math.max(b.issued, r.issued) &&
     Number.isSafeInteger(d.approved) && d.issued <= d.approved && d.approved <= Date.now() &&
     d.expires <= Math.min(b.expires, r.expires), "ORDER_NOT_CURRENT");
+  if (webDeployment()) requireCondition(d.operator === mandate(r).operator && d.approver === d.author && d.confirmationKey,
+    "WEB_OPERATOR");
   return { built, b, d };
 }
 
@@ -75,8 +85,9 @@ export async function deploymentReview(s: Store, candidate: unknown) {
   const a = s.activation;
   const owner = b.plan.kind === "owner";
   const previous = a?.order;
-  if (r.pilot) {
-    requireCondition(a?.directory?.installed && (!a.pilotPlans || a.pilotPlans === planPin(r.pilot)), "PILOT_PLAN_LOCKED", 409);
+  const scope = executionPlan(r);
+  if (scope) {
+    requireCondition(a?.directory?.installed && (!a.pilotPlans || a.pilotPlans === planPin(scope)), "PILOT_PLAN_LOCKED", 409);
     if (owner) {
       await requireLiveContracts(s);
     }
@@ -86,8 +97,8 @@ export async function deploymentReview(s: Store, candidate: unknown) {
       !a?.contracts && !Object.keys(s.identities ?? {}).length), "USE_EXISTING_DEPLOYMENT", 409);
   if (previous) {
     const prior = previous.request.body;
-    const settled = owner && r.pilot && prior.plan.kind === "wallet" && a?.contracts?.current.manifest.body.receipts;
-    requireCondition((previous.decision.expires <= Date.now() || settled) && hashOf(prior) !== hashOf(b) &&
+    const settled = owner && scope && prior.plan.kind === "wallet" && a?.contracts?.current.manifest.body.receipts;
+    requireCondition((dispatchDeadline(previous, r) <= Date.now() || settled) && hashOf(prior) !== hashOf(b) &&
       (prior.plan.kind !== b.plan.kind || (prior.digest === b.digest && b.completed.length >= prior.completed.length &&
         prior.completed.every((hash, i) => hash === b.completed[i]))), "RECONCILE_PREVIOUS_ORDER", 409);
   }

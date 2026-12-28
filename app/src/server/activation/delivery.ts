@@ -4,9 +4,11 @@ import { join } from "node:path";
 import { deliveryTopics, type DeliverySlot, type DeliveryState } from "@/lib/activation-delivery";
 import { release, type Release } from "./approval";
 import { hexDigest, manifestOf, ownerManifestOf } from "./contracts";
+import { requireDeliveryReady } from "./web-progress";
+import { executionPlan } from "./web-mandate";
 import { pilotOwner, pilotWallet } from "./pilot";
-import { verifyPlan } from "./deployment";
-import { digestPattern, exact, hashOf, requireCondition, withinWindow } from "./trust";
+import { dispatchDeadline, type WorkOrder, verifyPlan } from "./deployment";
+import { digestPattern, exact, hashOf, requireCondition, webDeployment, withinWindow } from "./trust";
 
 const paths = (slot: DeliverySlot) => {
   requireCondition(Object.hasOwn(deliveryTopics, slot), "UNKNOWN_DELIVERY");
@@ -41,19 +43,20 @@ function read(slot: DeliverySlot, publishing = false) {
 }
 
 function validate(slot: DeliverySlot, input: unknown, r: Release) {
+  const scope = executionPlan(r);
   const b = (() => {
     if (slot === "contracts") {
-      const { m, d } = manifestOf(input);
-      if (r.pilot) pilotWallet(r.pilot, d, m.roles);
+      const { m, d } = manifestOf(input, r);
+      if (scope) pilotWallet(scope, d, m.roles);
       return m;
     }
     if (slot === "factory") {
-      const m = ownerManifestOf(input);
-      if (r.pilot) pilotOwner(r.pilot, m.factory);
+      const m = ownerManifestOf(input, r);
+      if (scope) pilotOwner(scope, m.factory);
       return m;
     }
     const { b: order } = verifyPlan(input, r);
-    requireCondition(r.pilot ? order.plan.kind === slot : slot === "deployment", "DELIVERY_KIND");
+    requireCondition(scope ? order.plan.kind === slot : slot === "deployment", "DELIVERY_KIND");
     return order;
   })();
   requireCondition(b.anchor === r.anchor && b.release === hashOf(r), "DELIVERY_CHANGED", 409);
@@ -61,8 +64,8 @@ function validate(slot: DeliverySlot, input: unknown, r: Release) {
   // Info: (20261228 - Luphia) 公開證明先核對格式和部署範圍，預覽及兩次核准仍各自向鏈上查證。
   if ("block" in b) {
     requireCondition(Number.isSafeInteger(b.block) && b.block > 0 && hexDigest(b.blockHash) &&
-      Number.isSafeInteger(b.revision) && b.revision >= 0 && !!r.pilot === Object.hasOwn(b, "receipts"), "DELIVERY_KIND");
-    if (r.pilot) {
+      Number.isSafeInteger(b.revision) && b.revision >= 0 && !!scope === Object.hasOwn(b, "receipts"), "DELIVERY_KIND");
+    if (scope) {
       const rows = b.receipts;
       exact(rows, "hashes first last feeWei");
       requireCondition(Array.isArray(rows.hashes) && rows.hashes.length === (slot === "factory" ? 1 : 29) &&
@@ -95,13 +98,15 @@ export function resolveDelivery(payload: Record<string, unknown>) {
   requireCondition(deliveryTopics[slot] === payload.topic, "DELIVERY_KIND");
   const candidate = read(slot);
   requireCondition(candidate, missing, 409);
-  const { reference } = validate(slot, candidate, release());
+  const r = release();
+  const { reference } = validate(slot, candidate, r);
+  if (webDeployment()) requireDeliveryReady(r, payload.topic, candidate);
   requireCondition(reference.digest === ref.digest, "DELIVERY_CHANGED", 409);
   return { ...payload, candidate };
 }
 
 // Info: (20261228 - Luphia) 只在獨立交付端使用。重複的相同內容可讀回，不能蓋掉仍有效的本版簽章。
-export function publishDelivery(slot: DeliverySlot, input: unknown, r: Release) {
+export function publishDelivery(slot: DeliverySlot, input: unknown, r: Release, superseded?: WorkOrder) {
   const verified = validate(slot, input, r);
   const { dir, file, tmp } = paths(slot);
   const s = stat(dir);
@@ -112,7 +117,14 @@ export function publishDelivery(slot: DeliverySlot, input: unknown, r: Release) 
   if (previous) {
     if (hashOf(previous) === verified.reference.digest) return verified;
     const prior = (previous as { body?: { release?: string; expires?: number } }).body;
-    requireCondition(prior && (prior.release !== hashOf(r) || (prior.expires ?? Infinity) <= Date.now()), "DELIVERY_PENDING");
+    if (superseded && webDeployment()) {
+      const a = verifyPlan(previous, r).b, b = verifyPlan(input, r).b;
+      requireCondition((slot === "wallet" || slot === "owner") && slot === a.plan.kind &&
+        dispatchDeadline(superseded, r) <= Date.now() && hashOf(superseded.request) === hashOf(previous) &&
+        a.digest === b.digest && a.completed.every((h, i) => h === b.completed[i]), "DELIVERY_PENDING");
+    } else {
+      requireCondition(prior && (prior.release !== hashOf(r) || (prior.expires ?? Infinity) <= Date.now()), "DELIVERY_PENDING");
+    }
   }
   writeFileSync(tmp, content, { mode: 0o600, flag: "wx", flush: true });
   requireCondition(hashOf(read(slot, true)) === hashOf(previous), "DELIVERY_CHANGED");

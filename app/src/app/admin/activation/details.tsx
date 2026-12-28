@@ -26,7 +26,7 @@ export function SiteDetails({ data: d }: { data: Status }) {
     {d.pilot.eligible && <Panel title="單人試辦">
       <p className="text-sm leading-6 text-ink-2">僅限本站、測試鏈與指定驗收身分。兩把 Passkey 由同一人使用，無法證明有兩人分權。</p>
       {d.pilot.credentials.map(pin => <p key={pin} className="mt-2 break-all font-mono text-xs">{pin}</p>)}
-      {d.pilot.request && d.pilot.ready && <Button className="mt-3" size="sm" variant="secondary"
+      {!d.web && d.pilot.request && d.pilot.ready && <Button className="mt-3" size="sm" variant="secondary"
         onClick={() => download("roster", d.pilot.request)}>匯出名冊摘要</Button>}
     </Panel>}
     <DeploymentPanel data={d} />

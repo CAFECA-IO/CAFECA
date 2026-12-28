@@ -279,6 +279,25 @@ test("站台換版必須核對先前完整模板與三把原核准鑰，保留�
     previousLauncher: spec.launcher, previousGenesis: "0x" + sha("original"), previousSupply: sha("sealed again"),
     revision: "e".repeat(40), launcher: sha("new version"), allocation: sha("new addresses") };
   const updated = render(prior, replace);
+  const web = { mode: "web-v1", previousCompose: updated.template, previousCommit: replace.revision,
+    origin: spec.origin, previousGenesis: "0x" + sha("same genesis"), previousSupply: sha("rewarded"),
+    launcher: replace.launcher, allocation: replace.allocation, revision: "f".repeat(40) };
+  const hosted = render(updated.yaml, web);
+  assert.equal(hosted.trust, sha(JSON.stringify(["trust", ...keys, null, null, null, "1", "13303498", "dedicated-v1", "web-v1"])));
+  assert.equal(hosted.template, sha(hosted.yaml));
+  assert.equal(hosted.yaml.split("  borg-producer:")[1].split("\nvolumes:")[0], updated.yaml.split("  borg-producer:")[1].split("\nvolumes:")[0]);
+  assert.match(hosted.yaml, /cafeca-order-requests:\/app\/deployment-outbox\n/);
+  assert.match(hosted.yaml, /CAFECA_PREVIOUS_GENESIS CAFECA_DEPLOYMENT_MODE\n/);
+  assert(!/docker\.sock|wallet-vault|deployment-authority|deployment-ledger|CAFECA_DEPLOY_WALLET_WRAP/.test(hosted.yaml));
+  for (const change of [{ previousSupply: replace.previousSupply }, { origin: "https://badsite1.caloud.tw" },
+    { previousGenesis: replace.previousGenesis }, { mode: "web" }, { issuer: true }, { allocation: sha("new") }]) {
+    assert.throws(() => render(updated.yaml, { ...web, ...change }));
+  }
+  for (const mutate of [s => s.replace("deployment-inbox:ro", "deployment-inbox"), s => s.replace(keys[0], "9".repeat(43)),
+    s => s.replace("services:", "services:\n# docker.sock")]) {
+    const invalid = mutate(updated.yaml);
+    assert.throws(() => render(invalid, { ...web, previousCompose: sha(invalid) }));
+  }
   assert.equal(updated.trust, result.trust);
   assert.equal(sha(updated.yaml), updated.template);
   assert.equal(updated.yaml.split(replace.previousCommit).length, 2);

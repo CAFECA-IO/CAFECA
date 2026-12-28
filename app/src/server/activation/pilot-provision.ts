@@ -8,13 +8,14 @@ import { parseSupply, readSupply, saveSupply, type Supply } from "./pilot-file";
 import { checkSupplyAudit, checkVolumes, pendingChainReview, supplyEnvironment, unwrap, validateRelease, verifyMaterial, wrap, wrappingSecret } from "./pilot-supply";
 import { materials, receiveOnce } from "./pilot-transfer";
 import { testerTags } from "./private";
-import { certified, decodeSetting, digestPattern, exact, hashOf, requireCondition, station } from "./trust";
+import { certified, decodeSetting, digestPattern, exact, hashOf, requireCondition, station, webDeployment } from "./trust";
+import { deviceList } from "./web-mandate";
 
 export type Exchange = (challenge: string, fingerprint: string) => Promise<string>;
 type Pin = string | null;
 type Action = "grant" | "provision" | "recover" | "arm";
 
-export async function supplyRoster() {
+export async function supplyRoster(web = false) {
   supplyEnvironment();
   requireCondition(process.env.CAFECA_MAINTENANCE_REVIEW === "1", "MAINTENANCE_ONLY");
   const s = await read();
@@ -24,6 +25,10 @@ export async function supplyRoster() {
   requireCondition(actor && !a.audit?.length, "PILOT_ROSTER_CHANGED");
   const { request } = pilotRequestState(s, actor, station(), c, audit.ok);
   requireCondition(request, "PILOT_ROSTER_CHANGED");
+  if (web) {
+    requireCondition(webDeployment() && request.operators.length === 1, "WEB_OPERATOR");
+    return { operator: request.operators[0], devices: deviceList(actor) };
+  }
   return request;
 }
 
@@ -118,6 +123,10 @@ function reissue(s: Store, prior: Supply, previous: Pin, r: Release, damaged = f
   }
   requireCondition(old.anchor === r.anchor && Number.isSafeInteger(old.issued) && r.issued > old.issued,
     "PILOT_REISSUE_REQUIRED", 409);
+  if (webDeployment() && old.trust !== r.trust) {
+    requireCondition(!damaged && pendingChainReview(s, prior, previous, r), "PILOT_TRANSITION_INVALID", 409);
+    return;
+  }
   if (old.pilot?.genesis !== r.pilot?.genesis || old.pilot?.chainId !== r.pilot?.chainId) {
     requireCondition(!damaged && pendingChainReview(s, prior, previous, r), "PILOT_TRANSITION_INVALID", 409);
   }

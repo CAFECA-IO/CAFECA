@@ -14,7 +14,7 @@ CAFECA 能辨識使用者及機構。網站可從其他途徑取得電子郵件�
 
 ## 首次啟用
 
-**Caloud 新站**　先完成站台綁定與兩名管理員備援，再由站外保管人驗證還原，透過[受限初始化](caloud-operations.md#建立私密目錄)保留人員和稽核。請遵守下列金鑰隔離原則。下方 `init-private` 和直接安裝指令僅適用於非託管的空白本機實驗站。禁止對已受站台控制紀錄保護的資料手動換檔。
+**Caloud 新站**　先完成站台綁定及[管理員名冊](caloud-operations.md#核准方式)核准。採個人名冊時，只需一位管理員驗證兩把不同的 Passkey，再由站外保管人驗證還原，透過[受限初始化](caloud-operations.md#建立私密目錄)保留人員和稽核。請遵守下列金鑰隔離原則。下方 `init-private` 和直接安裝指令僅適用於非託管的空白本機實驗站。禁止對已受站台控制紀錄保護的資料手動換檔。
 
 1. 確定長期的 `PUBLIC_ORIGIN` 與 Passkey RP ID。正式使用 HTTPS，固定原站來源。每個環境使用獨立金鑰與資料卷。單站只可有一個寫入程序。
 2. 設定 `CAFECA_FEDERATION=private`。準備獨立的 `SESSION_SECRET`、`CAFECA_RECORD_SECRET` 和 `CAFECA_IDENTITY_VAULT_KEY`。前兩項建議各用至少 32 隨機位元組的十六進位字串，最後一項固定為非零的 32 位元組十六進位字串，無 `0x`。不得把同一秘密改名或換編碼重用。

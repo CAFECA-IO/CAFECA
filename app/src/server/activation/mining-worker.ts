@@ -14,7 +14,7 @@ type Head = () => Promise<FundingHead>;
 // Info: (20261228 - Luphia) 獨立的代付程序在首批部署前工作。只核准一席完整的已結算獎勵，不簽部署或一般轉帳。
 export async function harvest(client: PublicClient, v: Vault, dir: string, latest: Head) {
   const r = signedRelease(v.anchor), p = r.pilot, m = p?.mining;
-  requireCondition(v.role === "claim" && p && m, "NO_MINING_APPROVAL");
+  requireCondition(v.role === "claim" && p && m && !m.claimed, "NO_MINING_APPROVAL");
   walletIdentity(v, m.sponsor);
   const current = async () => inspectFunding(client, p, "wallet", await latest());
   const f = await current();

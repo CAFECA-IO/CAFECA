@@ -2,6 +2,7 @@ import { createPrivateKey, generateKeyPairSync, randomBytes, sign } from "node:c
 import { lstatSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
+import { checkOperatorKeys } from "../src/server/activation/operator-policy";
 import { grantDigest } from "../src/server/activation/control";
 import { certified, digestPattern, exact, hashOf, parseStation, requireCondition, signedBytes } from "../src/server/activation/trust";
 
@@ -32,7 +33,13 @@ const formats: Record<string, string> = {
 function requestBody(purpose: string, path: string) {
   const body = json(path);
   requireCondition(Object.hasOwn(formats, purpose));
-  exact(body, formats[purpose] + (["contracts", "owner"].includes(purpose) && Object.hasOwn(body, "receipts") ? " receipts" : ""));
+  const personal = purpose === "release" && Object.hasOwn(body, "operatorKeys");
+  exact(body, formats[purpose] + (personal ? " operatorKeys" :
+    ["contracts", "owner"].includes(purpose) && Object.hasOwn(body, "receipts") ? " receipts" : ""));
+  if (personal) {
+    requireCondition(body.isolation === "production-only", "OPERATOR_POLICY_INVALID");
+    checkOperatorKeys(body.operators, body.operatorKeys);
+  }
   const lifetime = ["managed-sign", "dispatch"].includes(purpose) ? 300_000 : purpose === "recovery" ? 900_000 :
     purpose === "directory" ? 3_600_000 : ["release", "pilot-release"].includes(purpose) ? 30 * 86_400_000 : 86_400_000;
   const { anchor, issued, expires } = body;

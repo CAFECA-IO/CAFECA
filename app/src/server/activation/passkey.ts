@@ -100,12 +100,22 @@ type Pending = { at: number; action: string; id: string; challenge: string; orig
 const state = globalThis as typeof globalThis & { __staffProofs?: Map<string, Pending> };
 const proofs = state.__staffProofs ??= new Map();
 
+export function proofIssued(nonce: string) {
+  const proof = proofs.get(hashOf(nonce));
+  requireCondition(proof, "請重新確認此項操作", 409);
+  return proof.at;
+}
+
+export function staffChallenge(origin: string, action: string, id: string | undefined,
+  version: number | undefined, at: number, nonce: string) {
+  return Buffer.from(hashOf(["staff", origin, action, id, version, at, nonce]), "hex").toString("base64url");
+}
+
 export function newProof(origin: string, action: string, staff?: Staff) {
   const nonce = randomToken(), at = Date.now();
   for (const [key, item] of proofs) if (item.at + 300_000 <= at) proofs.delete(key);
   requireCondition(proofs.size < 512, "請稍後重試", 429);
-  const digest = hashOf(["staff", origin, action, staff?.id, staff?.sessionVersion, at, nonce]);
-  const challenge = Buffer.from(digest, "hex").toString("base64url");
+  const challenge = staffChallenge(origin, action, staff?.id, staff?.sessionVersion, at, nonce);
   proofs.set(hashOf(nonce), { at, action, id: staff?.id ?? "", challenge, origin, version: staff?.sessionVersion ?? 0 });
   return { nonce, challenge };
 }

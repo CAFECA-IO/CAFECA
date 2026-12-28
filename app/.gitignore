@@ -61,5 +61,9 @@ rp-key.json
 # Info: (20261228 - Luphia) 專用錢包與工單交接卷只在執行期間掛載。
 **/wallet-vault
 **/deployment-inbox
+**/deployment-outbox
+**/deployment-ledger
+**/deployment-authority
+**/*.web-commission.json
 **/funding-ledger
 **/account.sealed

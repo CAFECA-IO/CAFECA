@@ -4,6 +4,7 @@ import { isoCBOR } from "@simplewebauthn/server/helpers";
 import { sandbox } from "./sandbox";
 import { hashOf, signedBytes } from "../server/activation/trust";
 import { controlRecord, grantDigest, startStation } from "../server/activation/control";
+import { staffAction } from "../server/activation/intent";
 import { newProof } from "../server/activation/passkey";
 import { read, type Staff } from "../server/store";
 
@@ -48,7 +49,7 @@ export function device(issuer = origin) {
   }
   function intent(staff: Staff, scope: string, payload: unknown) {
     const session = "synthetic";
-    const { nonce, challenge } = newProof(origin, hashOf(["admin", session, origin, scope, payload]), staff);
+    const { nonce, challenge } = newProof(origin, staffAction({ staff, origin, session }, scope, payload), staff);
     return { staff, origin, session, nonce, proof: prove(challenge) };
   }
   const pointHex = (v: string) => "0x" + Buffer.from(v, "base64url").toString("hex");

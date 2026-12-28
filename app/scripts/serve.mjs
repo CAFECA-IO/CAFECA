@@ -15,6 +15,10 @@ delete process.env.CAFECA_PILOT_WRAP_KEY;
 delete process.env.CAFECA_BORG_GENESIS;
 delete process.env.CAFECA_AWAITING_CHAIN;
 const dedicated = process.env.CAFECA_BORG_PROFILE === "dedicated-v1";
+const web = process.env.CAFECA_DEPLOYMENT_MODE === "web-v1";
+if (process.env.CAFECA_DEPLOYMENT_MODE && (!web || process.env.CALOUD_ENV !== "production" ||
+    process.env.CAFECA_PROOF_VOLUME !== "1" || process.env.CAFECA_BORG_NODE !== "1" || process.env.BORG_BOOTNODE ||
+    !process.env.CAFECA_STATION || process.env.CAFECA_BACKGROUND_JOBS === "off")) throw new Error("WEB_DEPLOYMENT_PROFILE");
 if (process.env.CAFECA_BORG_PROFILE && !dedicated) throw new Error("BORG_PROFILE_INVALID");
 if (dedicated && (process.env.CALOUD_ENV !== "production" || process.env.CAFECA_BORG_NODE !== "1" ||
     process.env.BORG_CHAIN_ID !== "13303498" || process.env.BORG_BOOTNODE || process.env.BORG_CHECKPOINT))
@@ -31,9 +35,10 @@ function localProof() {
   const dir = mkdtempSync(join(tmpdir(), "cafeca-chain-"));
   return { proofFile: join(dir, "proof"), stop() { rmSync(dir, { recursive: true, force: true }); } };
 }
+const shared = web && !dedicated ? localProof() : undefined;
 const peer = dedicated ? localProof() : startBorgPeer(process.env);
 const monitor = new AbortController();
-const watch = dedicated ? watchDedicated(peer.proofFile, monitor.signal) : watchBorg(process.env, peer, monitor.signal);
+const watch = dedicated ? watchDedicated(peer.proofFile, monitor.signal) : watchBorg(process.env, peer, monitor.signal, shared?.proofFile);
 void watch.catch(() => {
   if (!monitor.signal.aborted) console.error("[BORG] WATCH_FAILED");
 });
@@ -66,6 +71,7 @@ function start() {
     else {
       monitor.abort();
       peer?.stop();
+      shared?.stop();
       process.exitCode = stopping ? 0 : (code ?? 1);
     }
   });

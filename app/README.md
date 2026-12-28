@@ -8,13 +8,15 @@
 
 企業核准、委任及代理管理要求新版 `MemberValidator.membership`。更新 ABI 不會改變已部署的合約。查不到角色任期或正式資格時拒絕授權。先在 `contracts/` 執行 `forge test --offline`，再於此目錄依序執行 `npm run test:registry-chain` 和 `npm run test:identity-chain`。測試只連接臨時 Anvil。
 
-**Caloud 每個環境各自啟動一個 [BorgChain 跟隨節點](../docs/caloud.md#borgchain-自有節點)**，連接 Borg 測試網（chain ID 28222）。
+**[使用網站部署及配置合約](../docs/caloud-web-deployment.md)**　開站授權完成後，一名管理員以兩把不同的 Passkey 就能核准兩批合約及設定。Runner 逐筆查收據，網站重載後再由管理員核對啟用。站外 Mac 可離線，不用傳檔。
+
+Caloud 預設使用 [BorgChain 跟隨節點](../docs/caloud.md#borgchain-自有節點)連接測試網 28222。專用試辦鏈使用 13303498，各自有獨立的創世及資料卷。
 
 - **網路**：`CAFECA_NETWORK`（預設 `borgchain`；`local`＝本機 Anvil；舊的 `boltchain-testnet` 只保留給既有開發資料，存證不遷移），定義在 `deployments/networks.json`。
 - **環境與合約**：`CAFECA_ENV`＝`development`（預設）、`staging`、`production`，**每個環境部署自己的合約、使用自己的金鑰**：
   - 本機開發用 `.env.local`。託管站只使用環境專屬的機密注入。保管人、部署者與治理簽署人保持在網站外。
-  - `deployments/<network>.<env>.json` 限本機工具。Caloud 管理員在「開站檢查」選「查看下一步」，按目前任務核對工單或匯入清單。BORG 主人合約工廠獨立覆核。參見[試辦操作](../docs/caloud-pilot.md#borg-工單續作及讀回)與[雙人核准](../docs/caloud-operations.md)。
-  - **部署結果不進 git**。在 `/admin/contracts` 查現況，到 `/admin/activation` 匯入已簽署清單，正式站經雙人核准後重載，再比對瀏覽器、節點與事件重掃進度。託管站不載入 `CAFECA_DEPLOYMENT` 覆寫。
+  - `deployments/<network>.<env>.json` 限本機工具。Caloud 管理員在「開站檢查」核對目前這一步的部署內容或結果。BORG 主人合約工廠獨立核准。參見[網站部署](../docs/caloud-web-deployment.md)與[開站操作手冊](../docs/caloud-operations.md)。
+  - **部署結果不進 git**。在 `/admin/contracts` 查現況，到 `/admin/activation` 匯入已簽署清單，依發布名冊核准後重載，再比對瀏覽器、節點與事件重掃進度。託管站不載入 `CAFECA_DEPLOYMENT` 覆寫。
 - **身分查驗**　登入、條款與調閱同意使用鏈下 Passkey 目錄。機構需要 L2 時必須再以自有節點核對已確認區塊、實名資格及復原狀態。
 - **存證**　上鏈佇列見 `src/server/anchor/`。託管站分開配置 `ANCHOR_PRIVATE_KEY` 與 `OPERATOR_PRIVATE_KEY`。延遲時先檢查自有節點、角色及合約讀回。
 - **Caloud** 從儲存庫根目錄匯入，使用 [Compose](../.caloud/compose.yml) 和[驗證設定](../.caloud/verify.yml)。環境變數、資料保存與既有 App 映像流程見[部署指南](../docs/caloud.md)。
@@ -22,7 +24,7 @@
 
 [CAFECA 部署錢包](../docs/caloud-deployment-wallet.md)由獨立工作程序自動建立及保管。專用試辦鏈使用 BORG 出塊獎勵，餘額不足且確認無法取得獎勵時，管理頁才會顯示差額 QR Code。管理員只核對費用及使用 Passkey 核准，不上傳錢包、工單或部署結果。
 
-[Caloud 單人試辦](../docs/caloud-pilot.md)從 `/admin/activation` 檢查原認領人的備援憑證、名冊與有效期。使用 `npm run pilot` 在站外組裝試辦憑據、檢視兩張工單的總額及合併兩個機構的驗收證據。每個機構在獨立的 HTTPS 反向代理後執行 [openid 範例](examples/private-pilot/server.mts)。正式用途維持雙人核准，網站程序不持有部署私鑰。
+[Caloud 單人試辦](../docs/caloud-pilot.md)從 `/admin/activation` 檢查原認領人的備援憑證、名冊與有效期。使用 `npm run pilot` 在站外組裝試辦憑據、檢視兩張工單的總額及合併兩個機構的驗收證據。每個機構在獨立的 HTTPS 反向代理後執行 [openid 範例](examples/private-pilot/server.mts)。正式用途以個人憑證名冊綁定每位管理員和備援憑證。網站程序不持有部署私鑰。
 
 ## 啟動
 

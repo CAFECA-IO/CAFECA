@@ -1,5 +1,5 @@
 import "server-only";
-import { getAddress, isAddressEqual, parseAbi, type Address, type Hex, type PublicClient } from "viem";
+import { getAddress, isAddressEqual, parseAbi, parseEventLogs, type Address, type Hex, type PublicClient } from "viem";
 import { PILOT_CHAIN } from "@/lib/config";
 import type { Funding } from "@/lib/activation-funding";
 import { claimBudget, claimGasPrice, pilotLimits, type PilotPolicy } from "./pilot";
@@ -27,6 +27,26 @@ async function inspectAccount(client: PublicClient, address: Address, blockNumbe
   return { balance, confirmed, pending };
 }
 
+// Info: (20261228 - Luphia) 同鏈換版只接受已結算的原領獎收據。先核對交易、付款者、事件與區塊，不能藉換版取得第二筆代付。
+async function settledReward(client: PublicClient, p: PilotPolicy, height: bigint) {
+  const m = p.mining;
+  if (!m?.claimed) return;
+  const { claimData, claimTransaction } = await import("./mining-transaction");
+  const hash = m.claimed as Hex;
+  const [tx, rc] = await Promise.all([client.getTransaction({ hash }), client.getTransactionReceipt({ hash })]);
+  const block = await client.getBlock({ blockNumber: rc.blockNumber });
+  requireCondition(rc.status === "success" && rc.transactionHash === hash && rc.blockNumber <= height &&
+    block.hash === rc.blockHash && tx.blockHash === rc.blockHash && tx.blockNumber === rc.blockNumber &&
+    tx.hash === hash && tx.type === "eip1559" && tx.chainId === p.chainId && tx.nonce === 0 && tx.value === 0n &&
+    tx.input === claimData && tx.to && isAddressEqual(tx.to, rewards) && isAddressEqual(tx.from, m.sponsor) &&
+    tx.gas === claimTransaction.gas && tx.maxFeePerGas === claimTransaction.maxFeePerGas &&
+    tx.maxPriorityFeePerGas === claimTransaction.maxPriorityFeePerGas && rc.gasUsed * rc.effectiveGasPrice <= claimBudget,
+  "RECONCILE_REWARD");
+  const events = parseEventLogs({ abi: rewardAbi, eventName: "Claimed", logs: rc.logs.filter(log => isAddressEqual(rewards, log.address)) });
+  requireCondition(events.length === 1 && events[0].args.id === m.seat && events[0].args.amount > 0n &&
+    isAddressEqual(events[0].args.to, p.wallet.roles.deployer), "REWARD_NOT_RECEIVED");
+}
+
 // Info: (20261228 - Luphia) 不從網頁接受地址、鏈或金額。未派送前預留兩批的最高支出，第二批只看還沒使用的一批。
 export async function inspectFunding(client: PublicClient, p: PilotPolicy, phase: FundingPhase, head: FundingHead): Promise<Funding> {
   const address = getAddress(p.wallet.roles.deployer);
@@ -40,6 +60,7 @@ export async function inspectFunding(client: PublicClient, p: PilotPolicy, phase
   requireCondition(chainId === PILOT_CHAIN && chainId === p.chainId && genesis.hash === p.genesis && block.number === blockNumber &&
     head.height > 0 && block.hash === head.hash && now - time <= 60_000 && time - now <= 5000, "CHAIN_NOT_FRESH");
   requireCondition(deployer.confirmed === p[phase].nonce && deployer.pending === deployer.confirmed, "RECONCILE_NONCE");
+  await settledReward(client, p, blockNumber);
   const { maximum, orders } = pilotLimits(p);
   const targetWei = phase === "wallet" ? maximum : orders[1].maximum;
   const balance = deployer.balance;
@@ -59,6 +80,7 @@ export async function inspectFunding(client: PublicClient, p: PilotPolicy, phase
     }));
   }
   const m = p.mining;
+  if (m?.claimed) return { state: "blocked" };
   if (!m) return { ...info, state: "transfer", reason: "no-route" };
   const [seat, amount, sponsor] = await Promise.all([
     client.readContract({ address: staking, abi: rewardAbi, functionName: "validator", args: [m.seat], blockNumber }),

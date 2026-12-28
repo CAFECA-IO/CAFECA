@@ -16,7 +16,7 @@ import { flushEnrollmentAudit } from "./enrollment";
 import { pilotSite, verifySoloRoster } from "./pilot";
 import { type Box, hasSupplyFile, parseSupply, readSupply, saveSupply, type Supply } from "./pilot-file";
 import { materials } from "./pilot-transfer";
-import { certified, decodeSetting, digestPattern, hashOf, requireCondition, station, withinWindow } from "./trust";
+import { certified, decodeSetting, digestPattern, hashOf, requireCondition, station, webDeployment, withinWindow } from "./trust";
 import { sharedGenesis } from "./chain-profile";
 
 // Info: (20261227 - Luphia) 只允許已認領的 Caloud production 試辦站。一般部署、正式 HSM 站及舊容器設定不可混入。
@@ -149,6 +149,21 @@ async function activate(s: Store, r: Release, packet: Supply, previous: string, 
   publishDirectoryMaterial(source, r.expires);
 }
 
+// Info: (20261228 - Luphia) 既有領獎站換成網頁部署時固定原創世、兩張計畫和原名冊，只能補入已核對的領獎交易。
+export function webUpgrade(prior: Release, next?: Release) {
+  const p = prior.pilot;
+  if (!webDeployment() || prior.trust !== trustDigest(false) || p?.chainId !== PILOT_CHAIN ||
+    !p.mining || p.mining.claimed || prior.commit !== process.env.CAFECA_PREVIOUS_COMMIT ||
+    p.genesis !== process.env.CAFECA_PREVIOUS_GENESIS || !/^0x(?!0{64}$)[0-9a-f]{64}$/.test(p.genesis) ||
+    p.genesis === sharedGenesis) return false;
+  if (!next) return true;
+  const candidate = next.pilot;
+  if (!candidate?.mining?.claimed) return false;
+  const { claimed, ...existing } = candidate.mining;
+  return /^0x(?!0{64}$)[0-9a-f]{64}$/.test(claimed) && next.trust === trustDigest() &&
+    hashOf(next.operators) === hashOf(prior.operators) && hashOf({ ...candidate, mining: existing }) === hashOf(p);
+}
+
 // Info: (20261228 - Luphia) 只在保管人已核對的舊封裝尚未換版時宣告停寫。不能用舊授權解封、啟用登入或核准工單。
 export function pendingChainReview(s: Store, packet: Supply, previous: string | null, next?: Release) {
   if (!dedicated || !previous || previous !== process.env.CAFECA_PREVIOUS_SUPPLY) return false;
@@ -168,7 +183,7 @@ export function pendingChainReview(s: Store, packet: Supply, previous: string | 
       next.pilot.wallet.roles.deployer.toLowerCase() !== p.wallet.roles.deployer.toLowerCase()));
   requireCondition(prior.anchor === c.anchor && prior.commit !== process.env.CALOUD_COMMIT &&
     prior.isolation === "synthetic-only" && withinWindow(prior.issued, prior.expires, 7 * 86400000) &&
-    p?.origin === site.origin && p.project === site.project && (shared || restarting) && p.scopes.join(" ") === "openid" &&
+    p?.origin === site.origin && p.project === site.project && (webDeployment() ? webUpgrade(prior, next) : shared || restarting) && p.scopes.join(" ") === "openid" &&
     prior.operators.length === 1 && member && operatorFingerprint(member) === prior.operators[0] &&
     a.directory?.installed && packet.box?.keys === a.directory.keys && !packet.ticket &&
     !a.order && !a.privacy && !a.pilotCohort && !a.pilotClients && !a.audit?.length && !Object.keys(a.pending ?? {}).length &&

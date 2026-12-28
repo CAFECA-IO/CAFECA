@@ -5,7 +5,7 @@ import QRCode from "qrcode";
 import { CheckIcon } from "@/components/icons";
 import { Notice } from "@/components/ui";
 import { quoteLifetime, transferRequest, type Funding } from "@/lib/activation-funding";
-import { bolt, date } from "./workflow";
+import { balanceText, bolt, date } from "./workflow";
 
 type Transfer = Extract<Funding, { state: "transfer" }>;
 const reasons: Record<Transfer["reason"], string> = {
@@ -67,7 +67,9 @@ export function Available({ funds }: { funds: Extract<Funding, { state: "ready" 
   return <div className="flex items-center justify-between gap-3 rounded-2xl bg-surface-2 p-4" data-testid="funded">
     <div className="min-w-0">
       <p className="text-sm text-ink-2">CAFECA 部署錢包</p>
-      <p className="mt-1 break-all text-lg font-semibold tabular-nums">{bolt(funds.balanceWei)} BOLT</p>
+      <p className="mt-1 break-words text-lg font-semibold tabular-nums" title={bolt(funds.balanceWei) + " BOLT"}>
+        {balanceText(funds.balanceWei)} BOLT
+      </p>
     </div>
     <p className="flex shrink-0 items-center gap-1.5 text-sm font-medium text-ok"><CheckIcon className="size-4" />餘額充足</p>
   </div>;

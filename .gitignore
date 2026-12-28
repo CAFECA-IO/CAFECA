@@ -64,3 +64,10 @@ app/data-next/
 **/one-time-code.txt
 **/*.station-packet.json
 **/*.station-signed.json
+**/deployment-inbox/
+**/deployment-outbox/
+**/deployment-ledger/
+**/deployment-authority/
+**/wallet-vault/
+**/funding-ledger/
+**/*.web-commission.json

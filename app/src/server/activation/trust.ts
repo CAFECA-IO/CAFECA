@@ -6,6 +6,11 @@ export const hashOf = (value: unknown) => createHash("sha256").update(JSON.strin
 export const digestPattern = /^[a-f0-9]{64}$/;
 export const signedBytes = (purpose: string, body: unknown) =>
   Buffer.from(JSON.stringify(["CAFECA/activation/2", purpose, body]));
+export function webDeployment() {
+  const mode = process.env.CAFECA_DEPLOYMENT_MODE;
+  requireCondition(!mode || mode === "web-v1", "DEPLOYMENT_MODE_INVALID");
+  return mode === "web-v1";
+}
 export const guarded = () => !!(process.env.CALOUD_ENV || process.env.CAFECA_STATION || process.env.CAFECA_MODE === "production");
 
 // Info: (20261227 - Luphia) 工單與公開鏈上查核只用公開材料。避免工作容器取得網站、紀錄或目錄包裝金鑰。

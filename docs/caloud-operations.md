@@ -5,9 +5,10 @@
 | 執行位置 | 可以做的事 | 不可帶入的資料 |
 | --- | --- | --- |
 | 保管人各自的站外工作站 | 核實站台、還原報告、操作人員，獨立簽署指定用途 | 其他保管人的私鑰、業務卷 |
-| 管理網站 `/admin/activation` | 核對證據、提案、第二人核准、讀回與停發 | 部署私鑰、簽章原料、原始交易、機構密鑰 |
+| 管理網站 `/admin/activation` | 核對證據、提案、依名冊確認、讀回與停發 | 部署私鑰、簽章原料、原始交易、機構密鑰 |
 | 停寫的隔離維護環境 | 還原、核對原卷和控制卷、產生版本及名冊摘要 | 其他站台或驗證容器的設定 |
-| 專案內網的唯讀證據程式、一次性部署程序 | 檢查固定節點，重建計畫及校驗已簽封包 | 業務卷、網站密鑰、部署及治理私鑰 |
+| 網站部署的隔離簽署端 | 只為限定計畫核實兩次憑證及簽署 | 業務卷、網站密鑰、領獎金鑰、治理私鑰、對外網路 |
+| 專案內網的唯讀證據程式、派送程序 | 檢查固定節點，重建計畫及校驗已簽封包 | 業務卷、網站密鑰、部署及治理私鑰 |
 | 機構與驗收端 | 機構各自持有客戶端密鑰，隔離驗收端只保留測試件數 | 真實會員代號、錢包地址、Passkey、公民身分資料 |
 
 ## 準備站台
@@ -47,7 +48,9 @@ npm run station -- profile "$STATION_FILE"
 
 ## 核准方式
 
-正式站和一般雙人試辦依本頁流程。符合 [Caloud 單人試辦](caloud-pilot.md)條件的站台，認領後由本人新增並驗證備援，不必邀請第二人。只在專用的 `pilot-release` 有效時，以另一把 Passkey 確認站內開站提案。依專頁準備名冊、兩張固定工單、全量收據及兩家機構證據。站外保管、目錄安裝及派送所需的簽章不變。
+認領後由本人新增並驗證另一把 Passkey。新正式站可採個人憑證名冊。符合 [Caloud 單人試辦](caloud-pilot.md)條件者使用專用的 `pilot-release`。兩者都可由同一帳號完成站內提案及確認。站外保管、目錄安裝及鏈上治理的簽章不變。
+
+開啟 `web-v1` 的管理員請直接使用[網站部署步驟](caloud-web-deployment.md#管理員操作)。兩批部署和設定全程留在開站頁。後文的人工交付、逐次簽核與派送命令只適用於舊模式。
 
 ## 認領與名冊
 
@@ -64,22 +67,23 @@ npm run --silent station -- combine claim "$REQUEST" "$STATION_FILE" "$SIG_A" "$
 - 未認領而需換發時，先移除舊摘要並重啟以撤銷。尚未認領的正式模式此時使用準備開關並保留兩卷，確認 `STATION_REQUEST` 回報原流水號。確認無舊保留寫入後，用該號替代 `first`。不要透過刪檔重開。
 - 使用雙人流程時在 `/admin/staff` 邀請第二人。邀請碼 15 分鐘內於 `/admin/join` 使用一次。各人另為自己新增一把專用備援 Passkey，分開驗證。同步到多台裝置的同一把 Passkey 仍只算一把。角色、裝置與邀請異動需新簽章。首位只有 `admin`，不自動取得實名審核及資料調閱權。
 
-核准一般雙人名冊前，雙方獨立核對 `/admin/activation` 的站台、信任摘要及管理人員指紋。保管人建立 [Release](../app/src/server/activation/approval.ts) 請求，同樣以 `sign release` 及 `combine release` 取得 `CAFECA_RELEASE`，重新載入同一核准版本。
+核准名冊前，操作員與保管人核對 `/admin/activation` 的站台、信任摘要及管理人員指紋。保管人建立 [Release](../app/src/server/activation/approval.ts) 請求，同樣以 `sign release` 及 `combine release` 取得 `CAFECA_RELEASE`，重新載入同一核准版本。
 
 | 欄位 | 來源 |
 | --- | --- |
 | `anchor`、`commit`、`trust` | 站台指紋、完整 40 碼提交、核准的公鑰與執行設定摘要 |
 | `image`、`compose`、`runner`、`restore` | 站外核實的映像、解析後設定、Runner 身分證據及還原報告，各為 64 碼小寫 SHA-256，不含 `sha256:` |
-| `isolation`、`operators` | `pilot` 用 `synthetic-only`，`service` 用 `production-only`。至少兩個已核對的在職管理員指紋 |
+| `isolation`、`operators` | `pilot` 用 `synthetic-only`，`service` 用 `production-only`。使用個人憑證名冊時可只列一個在職管理員指紋。舊一般名冊至少兩人 |
+| `operatorKeys` | 正式站個人憑證名冊。鍵為每個管理員指紋，值為已驗證的 Passkey 識別摘要陣列，至少兩個，依字典順序排列。所有憑證及公鑰需互異 |
 | `issued`、`expires` | Unix 毫秒整數。發布憑據最多 30 天。期滿前排程重新驗證 |
 
 站外簽章涵蓋 UTF-8 `JSON.stringify(["CAFECA/activation/2", purpose, body])`，不可排序或更改欄位。簽章為無填充 base64url。兩把保管人金鑰按照站台清單順序排列。所有用途、欄位與期限見 [station.mts](../app/scripts/station.mts)。維運者須獨立查核真實證據，應用只驗證簽章、摘要及當前可觀測條件。
 
-使用 `release` 的開站提案必須由名冊上的不同管理員各使用新的 Passkey 挑戰。核對同一份公開資料、理由與目前版本，五分鐘內覆核。提案人不可自行核准。變更版本、名冊、來源或簽署設定時，重新取得發布證據並重新核准受影響的清單及試辦。到期時停用受影響的操作，不能繼續沿用舊證據。
+有 `operatorKeys` 的正式發布按個人名冊核准，提案人在五分鐘內以本人另一把已驗證的 Passkey 確認。沒有此欄位的舊一般名冊繼續由另一名管理員覆核，不因剩下一人就自動降低限制。變更版本、名冊、裝置、來源或簽署設定時，重新取得發布證據並核准受影響的清單。
 
 ## 建立私密目錄
 
-雙人流程先建立兩名管理員並驗證備援。符合[單人資格](caloud-pilot.md#先安裝私密目錄)時僅保留原認領人與備援憑證。在會員、機構或其他業務資料寫入前完成。所有未用邀請須先結清。若不需要機構登入，保持停用，不要建立空目錄。
+正式站可使用已核准的個人名冊。舊雙人名冊由兩名管理員各自驗證備援。符合[單人資格](caloud-pilot.md#先安裝私密目錄)時僅保留原認領人與備援憑證。在會員、機構或其他業務資料寫入前完成。所有未用邀請須先結清。若不需要機構登入，保持停用，不要建立空目錄。
 
 1. 在隔離維護環境準備同一站台資料和預計使用的獨立密鑰。設定 `CAFECA_MAINTENANCE_REVIEW=1`、`CAFECA_KEY_VERSION` 及[簽發與加密設定](identity-services.md#首次啟用)。執行 `npm run --silent station:evidence -- keys`，只交付版本摘要。禁止在執行中的網站或驗證容器做這一步。
 2. 在開站頁選首次建立目錄，依核准方式確認相同摘要。停止網站、排程與所有寫入者。確認稽核已送達，完整還原後在相同布局的隔離副本執行 `npm run --silent station:evidence -- snapshot`。比對站外紀錄，確認 `anchor`、`snapshot`、`audit`、`count`、`operation`、`keys`。保留兩卷原件，別改 `store.json`。
@@ -90,7 +94,7 @@ npm run --silent station -- combine claim "$REQUEST" "$STATION_FILE" "$SIG_A" "$
 
 管理員在開站頁只核對並簽核。工單、錢包與工廠清單均透過[隔離交付端](caloud-deployment-wallet.md#維運端接線)發送。網站唯讀掛載 `/app/deployment-inbox`，不接收瀏覽器提供的工單內文、錢包或私鑰。簽章與摘要不符時先查部署版本、有效期與交付紀錄。
 
-以下列出一般雙人流程。單人試辦只收[原計畫的交易雜湊](caloud-pilot.md#borg-工單續作及讀回)，由工具重建地址及角色。
+本節列出原人工維運流程。單人試辦只收[原計畫的交易雜湊](caloud-pilot.md#borg-工單續作及讀回)，由工具重建地址及角色。
 
 託管站預設只查既有部署。以 `GET /api/rpc/health`、[唯讀觀察](../deploy/caloud/observe.mjs)及自有節點日誌，確認完整歷史和至少五分鐘連續同高核對。暫時落後、錯鏈、重新載入、後端金鑰重掃未完成都要等。不要調低條件或改用外部 RPC。
 
@@ -107,7 +111,7 @@ npm run --silent station:evidence -- owner "$OWNER_INPUT" > "$OWNER_REQUEST"
 - 合約審核端驗證來源、角色、申請人、費用及編譯物，簽署指定 `contracts` 或 `owner`。以 `npm run --silent station -- proof "$PURPOSE" "$REQUEST" "$PUBLIC_KEY" "$SIGNATURE"` 生成公開 JSON。不得附加密鑰、環境設定、任意 RPC 或指令。
 - 交付端將已驗章內容經標準輸入交給 `deployment-wallet.cjs publish contracts` 或 `publish factory`，分別交付錢包及主人合約工廠清單。網站每次預覽及簽核會重新驗章與查鏈。
 
-開站頁選「匯入錢包與錨定合約」或「匯入主人合約工廠」，雙人分別核對當前與目標。錢包與存證設定會建立新版本，等監督程序重載或由維運端受控重啟，重新整理瀏覽器，等金鑰事件重掃完成再執行讀回。後續上鏈操作仍查自有節點。版本不一致、治理或程式有異時停止，先查明差異，舊版本須重新審核才能再用。
+開站頁選「匯入錢包與錨定合約」或「匯入主人合約工廠」，依名冊核對當前與目標。錢包與存證設定會建立新版本，等監督程序重載或由維運端受控重啟，重新整理瀏覽器，等金鑰事件重掃完成再執行讀回。後續上鏈操作仍查自有節點。版本不一致、治理或程式有異時停止，先查明差異，舊版本須重新審核才能再用。
 
 ## 確定需要新建時
 
@@ -131,11 +135,11 @@ npm run --silent station:evidence -- dispatch "$ORDER" "$SIGNED" > "$REQUEST"
 
 ## 雙機構驗收
 
-本節為雙人流程。單人試辦須依[兩個獨立驗收後端](caloud-pilot.md#兩個獨立驗收後端)操作。所有範圍均綁定已讀回的錢包證據，結果須含本輪代號、證據摘要和實際站內活動。
+本節為一般站台流程。單人試辦須依[兩個獨立驗收後端](caloud-pilot.md#兩個獨立驗收後端)操作。所有範圍均綁定已讀回的錢包證據，結果須含本輪代號、證據摘要和實際站內活動。
 
 1. 在 `/admin/rp` 核對歸屬、精確 HTTPS 回呼、DNS 與 DPA。每家機構各自持有一次顯示的密鑰。選兩家不同主機的驗收後端，不可使用本站主機。先用最小 `openid`，第二階段才考慮實名、同人識別或收據。
 2. 在隔離維護環境使用 `npm run --silent station:evidence -- testers "$TEST_KEYS"`。新站先由測試人員在該 RP ID 備妥三把獨立驗收 Passkey，將三組 `{qx,qy}` 公開座標以陣列放入 0600 的私有檔，座標為 32 位元組小寫 `0x` 十六進位。須有已確認的錢包版本。也能輸入三個事先核對的專用測試帳戶地址。工具只輸出站內 HMAC 標記。不得使用真實會員或後台 Passkey。
-3. 由開站頁取得當前的版本、機構與範圍。驗收端建立 [Acceptance](../app/src/server/activation/private.ts)，使用 `sign pilot`、`proof pilot` 或等效的外部簽署端。開站頁選「啟動雙站測試」並經雙人核准。只允許指定帳戶，最長一天。網站 `/start` 在試辦期間只提供原有 Passkey 登入及指定測試身分登記。
+3. 由開站頁取得當前的版本、機構與範圍。驗收端建立 [Acceptance](../app/src/server/activation/private.ts)，使用 `sign pilot`、`proof pilot` 或等效的外部簽署端。開站頁選「啟動雙站測試」並依名冊核准。只允許指定帳戶，最長一天。網站 `/start` 在試辦期間只提供原有 Passkey 登入及指定測試身分登記。
 
 | 欄位 | 核對內容 |
 | --- | --- |

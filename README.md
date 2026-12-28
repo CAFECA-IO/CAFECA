@@ -31,7 +31,9 @@
 
 快速開始請見各目錄的 README。從 GitHub 匯入 [Caloud 部署](docs/caloud.md) 時，使用儲存庫根目錄，對外服務選 `app`，連接埠填 `10002`。
 
-Caloud 上的管理員先依[認領流程](docs/caloud-operations.md)建立專用及備援 Passkey，從 `/admin/activation` 核對私密目錄、合約工單及機構驗收。正式站須由兩位不同管理員核准。取得站外雙簽的 [Caloud 單人試辦](docs/caloud-pilot.md)允許原認領人使用兩把不同的 Passkey，限 BORG 測試鏈、兩家指定機構及三個測試身分。自有 BORG 節點必須保有完整歷史並連續五分鐘與參考站同高相符。[公開預檢](deploy/caloud/observe.mjs)分別報告版本、節點與各項功能。暫用網域僅供指定身分驗收。
+Caloud 管理員先依[認領流程](docs/caloud-operations.md)建立並驗證兩把不同的 Passkey。啟用[網站部署](docs/caloud-web-deployment.md)後，一位管理員就能從 `/admin/activation` 依序核准錢包與存證、確認設定、啟用錢包，再部署並設定主人合約工廠。網站顯示目前要做的一步與交易進度。日常操作不需終端機、上傳錢包或讓保管金鑰的 Mac 保持連線。
+
+站外人員在開站時一次核准限定計畫。網站不能讀取部署私鑰。新正式站使用個人憑證名冊，已發布的舊雙人名冊須重新授權才會改用新規則。[Caloud 單人試辦](docs/caloud-pilot.md)另限原認領人、BORG 測試鏈、指定機構及合成身分。節點需保有完整歷史，連續五分鐘與參考站同高相符。[公開預檢](deploy/caloud/observe.mjs)分別報告版本、節點與各項功能。
 
 舊站配對、資料移交與重播工具已[獨立封存](docs/archive/legacy-migration.md)。主線不提供跨站遷移。零知識證明僅在 [experiments](experiments/README.md) 使用合成資料驗證。
 
@@ -86,7 +88,7 @@ BORG 代理功能由站台設定開關。企業代理對話可用 `AGENT_CHAT=0`
 
 Caloud 部署會各自啟動 [BorgChain 跟隨節點](docs/caloud.md#borgchain-自有節點)。錢包、合約驗證和存證使用專案內網。可在管理後台「設定 → 合約地址」或 `/api/rpc/health` 檢查同步狀態。
 
-**[CAFECA 專用試辦鏈](docs/caloud-dedicated-borg.md)** 使用獨立的 Borg 創世、四席 PoS 和鏈號 `0xCAFECA`（13303498）。網站只連內網 `borg-reader:8555`，在站內查詢交易與地址。測試 BOLT 由創世配置，與下表的公用測試網隔離。兩位保管鑰共同確認新鏈和發布，管理員以兩把 Passkey 逐筆核准工單及設定。既有站台未啟用這個設定時沿用下表。
+**[CAFECA 專用試辦鏈](docs/caloud-dedicated-borg.md)** 使用獨立的 Borg 創世、四席 PoS 和鏈號 `0xCAFECA`（13303498）。網站只連內網 `borg-reader:8555`，在站內查詢交易與地址。測試 BOLT 由創世配置，與下表的公用測試網隔離。兩位保管鑰共同確認新鏈和發布，管理員以兩把 Passkey 分批核准工單及設定。既有站台未啟用這個設定時沿用下表。
 
 | 項目 | 預設（BorgChain 測試網） | 舊（Boltchain 測試網，已停用） |
 | --- | --- | --- |

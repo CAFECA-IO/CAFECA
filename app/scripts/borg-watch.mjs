@@ -103,7 +103,7 @@ export function retryDelay(failures) {
  * 發布識別限制命令的生命週期。共用卷只傳送兩種固定狀態，不傳入參數或可執行檔。
  * 連續五分鐘正常才清掉退避。重新啟動監測時一律重新取樣。
  */
-export async function watchBorg(env, peer, signal) {
+export async function watchBorg(env, peer, signal, sharedHealth) {
   if (!peer || env.CALOUD_ENV !== "production" || env.BORG_BOOTNODE || env.CAFECA_BORG_NODE !== "1") return;
   const generation = env.CALOUD_DEPLOYED_AT;
   const enabled = env.CAFECA_BORG_WATCH === "1" && !!generation && env.CAFECA_STORAGE_LOCKED !== "1";
@@ -121,6 +121,8 @@ export async function watchBorg(env, peer, signal) {
     const state = observeProgress(previous, sample, Date.now());
     previous = state;
     publish(peer.proofFile + ".health", JSON.stringify(state));
+    // Info: (20261228 - Luphia) 一般站只共享同步結果，握手和暫存挑戰仍只保留在網站的記憶體目錄。
+    if (sharedHealth) publish(sharedHealth + ".health", JSON.stringify(state));
     if (state.ok) {
       if (misses >= 2) console.info("[BORG] FOLLOWING", state.height);
       misses = 0;

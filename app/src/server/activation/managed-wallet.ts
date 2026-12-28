@@ -6,14 +6,20 @@ import { getAddress, hexToBytes, isAddressEqual, toHex, type Address, type Hex }
 import { generatePrivateKey, privateKeyToAccount } from "viem/accounts";
 import { PILOT_CHAIN } from "@/lib/config";
 import { signedRelease } from "./approval";
-import { verifiedOrder, type WorkOrder } from "./deployment";
+import { openCommission } from "./web-authority";
+import { policyVault, readEntry, writeEntry } from "./web-files";
+import { gate } from "./web-gate";
+import { mandate } from "./web-mandate";
+import { verifyVotes, type Votes } from "./web-votes";
+import { planPin } from "./pilot";
+import { dispatchDeadline, verifiedOrder, type WorkOrder } from "./deployment";
 import { unsignedBatch, verifyRaw } from "./transactions";
-import { certified, digestPattern, exact, hashOf, preapprovedKey, requireCondition, station, withinWindow } from "./trust";
+import { certified, digestPattern, exact, hashOf, preapprovedKey, requireCondition, station, webDeployment, withinWindow } from "./trust";
 
-export type Vault = { dir: string; anchor: string; role: "deploy" | "claim"; wrap: Buffer };
+export type Vault = { dir: string; anchor: string; role: "deploy" | "claim"; wrap: Buffer; chainId?: number };
 const location = (v: Vault) => join(v.dir, "account.sealed");
 const context = (v: Vault, address: Address) =>
-  Buffer.from(JSON.stringify(["CAFECA/BORG/account/1", v.anchor, PILOT_CHAIN, v.role, address]));
+  Buffer.from(JSON.stringify(["CAFECA/BORG/account/1", v.anchor, v.chainId ?? PILOT_CHAIN, v.role, address]));
 
 export function privateDirectory(dir: string) {
   const st = lstatSync(dir);
@@ -96,7 +102,7 @@ function open(v: Vault, expected: Address) {
 }
 
 export function walletIdentity(v: Vault, address: Address) {
-  return { chainId: PILOT_CHAIN, anchor: v.anchor, role: v.role, address: open(v, address).address };
+  return { chainId: v.chainId ?? PILOT_CHAIN, anchor: v.anchor, role: v.role, address: open(v, address).address };
 }
 
 // Info: (20261228 - Luphia) 領款端只持有單獨的代付鑰。不能裝載部署卷或傳入任意交易目的地。
@@ -104,7 +110,7 @@ export async function signClaim(v: Vault, recipient: Address) {
   const { claimData, claimTransaction } = await import("./mining-transaction");
   const r = signedRelease(v.anchor);
   const m = r.pilot?.mining;
-  requireCondition(v.role === "claim" && m && Date.now() < m.until && isAddressEqual(m.sponsor, recipient), "CLAIM_REFUSED");
+  requireCondition(v.role === "claim" && m && !m.claimed && Date.now() < m.until && isAddressEqual(m.sponsor, recipient), "CLAIM_REFUSED");
   return open(v, m.sponsor).signTransaction({ ...claimTransaction, data: claimData });
 }
 
@@ -112,7 +118,7 @@ export async function signClaim(v: Vault, recipient: Address) {
 export async function signManagedOrder(v: Vault, input: unknown) {
   exact(input, "order authorization signatures");
   const r = signedRelease(v.anchor);
-  requireCondition(v.role === "deploy" && r.pilot?.mining, "MANAGED_SIGNER_REQUIRED");
+  requireCondition(!webDeployment() && v.role === "deploy" && r.pilot?.mining, "MANAGED_SIGNER_REQUIRED");
   const { built, b, d } = verifiedOrder(input.order as WorkOrder, r);
   const permit = certified<{ order: string; anchor: string; release: string; issued: number; expires: number }>("managed-sign", input.authorization,
     [preapprovedKey("WORKER"), ...station().custodians]);
@@ -120,15 +126,56 @@ export async function signManagedOrder(v: Vault, input: unknown) {
   requireCondition(permit.anchor === v.anchor && permit.release === d.release && permit.order === hashOf(input.order) &&
     permit.issued >= d.approved && permit.expires <= d.expires &&
     withinWindow(permit.issued, permit.expires, 300_000), "SIGNATURE_NOT_AUTHORIZED");
-  const offset = b.completed.length;
-  const txs = await unsignedBatch(built, offset, b.chainId, input.signatures as Record<string, Hex[]>);
-  const account = open(v, r.pilot.wallet.roles.deployer);
+  return signSteps(v, built, b.completed.length, b.chainId, input.signatures as Record<string, Hex[]>, permit.expires);
+}
+
+async function signSteps(v: Vault, built: ReturnType<typeof verifiedOrder>["built"], offset: number,
+  chainId: number, signatures: Record<string, Hex[]>, expires: number) {
+  const txs = await unsignedBatch(built, offset, chainId, signatures);
+  const account = open(v, built.plan.roles.deployer);
   const signed: Hex[] = [];
   for (const [i, tx] of txs.entries()) {
-    requireCondition(Date.now() < permit.expires, "SIGNATURE_EXPIRED");
+    requireCondition(Date.now() < expires, "SIGNATURE_EXPIRED");
     const raw = await account.signTransaction(tx);
-    await verifyRaw(built, offset + i, b.chainId, raw);
+    await verifyRaw(built, offset + i, chainId, raw);
     signed.push(raw);
   }
   return signed;
+}
+
+export const signedList = (plan: string, kind: string) => kind + "-" + plan + ".json";
+
+// Info: (20261228 - Luphia) 先查限額、真實的兩次 WebAuthn 與已簽前綴，再打開治理封套。每份決議只消耗一次，原始交易只走程序管道。
+export async function signWebOrder(v: Vault, order: WorkOrder, votes: Votes) {
+  const r = signedRelease(v.anchor);
+  const m = mandate(r);
+  requireCondition(v.role === "deploy" && (v.chainId ?? PILOT_CHAIN) === m.plan.chainId, "WEB_VAULT");
+  const { b, built } = verifiedOrder(order, r);
+  gate(m, order);
+  await verifyVotes(m, order, votes);
+  gate(m, order);
+  const id = hashOf(order);
+  const expires = dispatchDeadline(order, r);
+  const prefix = b.completed;
+  const file = signedList(planPin(m.plan), b.plan.kind);
+  const previous = readEntry<{ hashes: Hex[] }>(policyVault(), file);
+  requireCondition(!prefix.length || (previous && prefix.every((h, i) => previous.hashes[i] === h)), "WEB_PREFIX");
+  requireCondition(Date.now() < expires, "SIGNATURE_EXPIRED");
+  // Info: (20261228 - Luphia) 以簽名挑戰包含的工單和提案識別碼防重放，不能靠改寫核准時間或 JSON 欄位順序重用證明。
+  const once = hashOf([m.anchor, m.release, order.decision.candidate, order.decision.id]);
+  writeEntry(policyVault(), "decision-" + once + ".json", { id, expires }, true);
+  const authority = openCommission(v, r, m);
+  const all = b.plan.kind === "wallet" ? await authority.governance() : {};
+  const signatures: Record<string, Hex[]> = {};
+  for (const { council } of built.steps.slice(prefix.length)) if (council) signatures[council.digest] = all[council.digest];
+  const signed = await signSteps(v, built, prefix.length, b.chainId, signatures, expires);
+  const hashes = await Promise.all(signed.map((raw, i) => verifyRaw(built, prefix.length + i, b.chainId, raw)));
+  const list = { hashes: [...prefix, ...hashes] };
+  if (previous === null) writeEntry(policyVault(), file, list, true);
+  requireCondition(hashOf(previous ?? readEntry(policyVault(), file)) === hashOf(list), "WEB_SIGNATURE_CHANGED");
+  gate(m, order);
+  const authorization = authority.certify("dispatch", { order: id, anchor: r.anchor, release: m.release,
+    issued: Date.now(), expires, hashes });
+  requireCondition(Date.now() < expires, "SIGNATURE_EXPIRED");
+  return { order, authorization, signed };
 }

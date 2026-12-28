@@ -117,6 +117,11 @@ function loadDeployment(): Deployment {
 }
 
 let deploymentCache: Deployment | null = null;
+
+// Info: (20261228 - Luphia) 開站初始化可能先讀到尚未部署的設定。只在 Node 啟動讀回已核准版本後重建快取，請求途中不切換版本。
+export function initializeDeployment() {
+  if (typeof window === "undefined") deploymentCache = loadDeployment();
+}
 /** Info: (20261207 - Luphia) 讀取時才載入（瀏覽器端要等 layout 注入的值） */
 export const DEPLOYMENT: Deployment = new Proxy({} as Deployment, {
   get: (_t, k) => (deploymentCache ??= loadDeployment())[k as keyof Deployment],

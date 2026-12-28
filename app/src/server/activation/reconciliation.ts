@@ -1,6 +1,6 @@
 import "server-only";
 import type { Hex, PublicClient } from "viem";
-import { type PilotPolicy } from "./pilot";
+import { type PlanScope } from "./pilot";
 import { program } from "./program";
 import { verifiedReceipt } from "./transactions";
 import { exact, hashOf, requireCondition } from "./trust";
@@ -10,7 +10,7 @@ type Kind = "wallet" | "owner";
 export type Receipts = { hashes: Hex[]; first: number; last: number; feeWei: string };
 
 // Info: (20261226 - Luphia) 任何人取得的收據清單都須可由本站重算。以首筆高度重掃歷史，拒絕從較晚的區塊開始。
-export async function reconcile(client: PublicClient, p: PilotPolicy, kind: Kind, hashes: unknown, head: Head): Promise<Receipts> {
+export async function reconcile(client: PublicClient, p: PlanScope, kind: Kind, hashes: unknown, head: Head): Promise<Receipts> {
   const built = program(p[kind], p.chainId);
   requireCondition(Array.isArray(hashes) && hashes.length === built.steps.length && hashes.every(h =>
     typeof h === "string" && /^0x[0-9a-f]{64}$/.test(h)) && new Set(hashes).size === hashes.length, "PILOT_RECEIPTS_REQUIRED");
@@ -30,7 +30,7 @@ export async function reconcile(client: PublicClient, p: PilotPolicy, kind: Kind
   return { hashes, first, last, feeWei: String(fee) };
 }
 
-export async function recheckReceipts(client: PublicClient, p: PilotPolicy, kind: Kind, input: unknown, head: Head) {
+export async function recheckReceipts(client: PublicClient, p: PlanScope, kind: Kind, input: unknown, head: Head) {
   exact(input, "hashes first last feeWei");
   const actual = await reconcile(client, p, kind, input.hashes, head);
   requireCondition(hashOf(actual) === hashOf(input), "PILOT_RECEIPT_MISMATCH");

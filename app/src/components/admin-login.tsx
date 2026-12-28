@@ -155,7 +155,7 @@ export function Enrollment({ invite = false, expiresAt, onDone }: { invite?: boo
         </Field>
       </> : <>
         <Notice tone="ok">{begin.name}，{confirm ? "裝置已建立 Passkey。請使用同一把完成測試登入，成功後才會啟用權限。" : "請在這台裝置建立管理後台專用的 Passkey，與錢包分開使用。"}</Notice>
-        <p className="text-sm text-ink-2">這把 Passkey 僅適用於 {window.location.hostname}。{!invite && "首先授予管理角色，請再邀請另一位管理員，各自設定備援裝置。"}</p>
+        <p className="text-sm text-ink-2">這把 Passkey 僅適用於 {window.location.hostname}。{!invite && "首位管理員註冊後，請先為自己新增並驗證一把備援 Passkey。"}</p>
       </>}
       {end && <p className="text-xs text-ink-3">請於 {new Date(end).toLocaleString("zh-TW")} 前完成</p>}
       <Button type="submit" className="w-full" busy={busy} disabled={!begin && ((!invite && !name.trim()) || !token.trim())}

@@ -12,9 +12,10 @@ import { generatePrivateKey, privateKeyToAccount } from "viem/accounts";
 import { checkGenesis, checkPlan, configureMining } from "../../deploy/caloud/dedicated/start.cjs";
 import { runWalletStage } from "../../deploy/caloud/dedicated/run-wallet.mjs";
 
-const full = process.argv[3] === "--full";
+const web = ["--web", "--web-full"].includes(process.argv[3]);
+const full = ["--full", "--web-full"].includes(process.argv[3]);
 const topUp = process.argv[3] === "--top-up";
-assert.equal(process.argv.length, full || topUp ? 4 : 3);
+assert.equal(process.argv.length, full || topUp || web ? 4 : 3);
 assert(!Object.keys(process.env).some(k => /^(CAFECA_|CALOUD_|BORG_|BORGCHAIN_|SESSION_SECRET|DEPLOYER_)/.test(k)));
 const exe = resolve(process.argv[2]);
 const app = resolve(import.meta.dirname, "..");
@@ -25,7 +26,8 @@ const encoded = data => Buffer.from(JSON.stringify(data)).toString("base64url");
 const hex = n => randomBytes(n).toString("hex");
 const owner = "0x" + hex(20);
 const chainId = 0xcafeca;
-const anchor = hex(32);
+let anchor = hex(32);
+let session;
 const origin = "https://testsite.caloud.tw";
 const keys = Array.from({ length: 5 }, () => generateKeyPairSync("ed25519"));
 const [a,b,contract,work,acceptance] = keys.map(k => k.publicKey.export({ format: "jwk" }).x);
@@ -105,6 +107,12 @@ try {
   accounts.proposer = owner;
   if (admin) accounts.platform = admin.address;
   Object.assign(amounts, { platform: 10000, proposer: 1000 });
+  if (web) {
+    const { enrollWebsite } = await import("../../experiments/identity-browser/web-deployment.mjs");
+    session = await enrollWebsite({ app, scratch, site, keys, fixture, output });
+    anchor = session.anchor;
+    fixture.CAFECA_WORKER_ANCHOR = anchor;
+  }
   const context = { namespace: "testsite-production", anchor, station: site, commit: fixture.CALOUD_COMMIT, image: hex(32) };
   const base = { chain: chainId, source: hex(20), sha256: hex(32), amounts, accounts };
   const { allocation: plan, digest } = await runStage("prepare", { ...context, base }, isolated);
@@ -153,10 +161,10 @@ try {
   const terms = { perTx: "1000000000000000", daily: "3000000000000000", deposit: "10000000000000000",
     stake: "10000000000000000", delay: 86400, tiers: [{ wei: "500000000000000", ops: 3 }, { wei: "1000000000000000", ops: 6 },
       { wei: "2000000000000000", ops: 12 }] };
-  const roster = { origin, project: site.project, anchor, commit: fixture.CALOUD_COMMIT, trust: trustDigest(),
+  const roster = web ? await session.roster(genesis) : { origin, project: site.project, anchor, commit: fixture.CALOUD_COMMIT, trust: trustDigest(),
     operators: [hex(32)], credentials: [hex(32), hex(32)].sort() };
   const evidence = { image: context.image, compose: hex(32), runner: hex(32), restore: hex(32), callbacks: [], scopes: ["openid"],
-    until: Date.now() + (full ? 1200_000 : topUp ? 12_000 : 150_000), expires: Date.now() + (full ? 1800_000 : 300_000) };
+    until: Date.now() + (full ? web ? 1800_000 : 1200_000 : topUp ? 12_000 : 150_000), expires: Date.now() + (web ? 3600_000 : full ? 1800_000 : 300_000) };
   for (const invalid of [{ ...plan, sha256: null }, { ...plan, source: "" },
     { ...plan, amounts: { ...plan.amounts, proposer: 1 } }]) {
     assert.throws(() => managedPilot(site, roster, evidence, invalid, terms), /MINING_ALLOCATION/);
@@ -183,7 +191,10 @@ try {
   const initial = await inspectFunding(client, body.pilot, "wallet", first);
   assert.equal(initial.balanceWei, "0");
   output({ stage: initial.state, height: first.height, chainId });
-  if (admin) {
+  if (web) {
+    await session.run({ app, scratch, site, fixture, keys, deploy, sponsor, council, body, plan, context, reader,
+      producer, latest, ledger, full, output, harvest, genesis });
+  } else if (admin) {
     // Info: (20261228 - Luphia) 領獎期限早於首個結算期。以合成管理帳戶模擬分次補款，兩次只轉當下差額的一部分或全部。
     const { visibleFunding } = await import("../src/server/activation/funding-ledger.ts");
     const { transferRequest } = await import("../src/lib/activation-funding.ts");
@@ -269,6 +280,7 @@ try {
     output({ stage: outcome.status, height: last.height, state: f.state, deployNonce, paid, feeWei: String(feeWei), local: true });
   }
 } finally {
+  await session?.close().catch(() => {});
   for (const proc of children.reverse()) {
     if (proc.exitCode === null && !proc.signalCode) proc.kill("SIGINT");
     for (let i = 0; i < 50 && proc.exitCode === null && !proc.signalCode; i++) await delay(100);

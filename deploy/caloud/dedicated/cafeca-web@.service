@@ -1,0 +1,39 @@
+[Unit]
+Description=CAFECA website deployment for authorized release %i
+After=docker.service
+Requires=docker.service
+StartLimitIntervalSec=300
+StartLimitBurst=4
+
+[Service]
+Type=simple
+User=root
+WorkingDirectory=/
+UMask=0077
+Environment=HOME=/nonexistent
+UnsetEnvironment=NODE_OPTIONS NODE_PATH DOCKER_HOST DOCKER_CONTEXT DOCKER_CONFIG
+RuntimeDirectory=cafeca-web-%i
+RuntimeDirectoryMode=0700
+LoadCredentialEncrypted=cafeca-deploy-wrap:/etc/cafeca/web/%i.cred
+ExecStart=/usr/bin/node /opt/cafeca/web-runner.mjs service /etc/cafeca/web/%i.json %i
+Restart=on-failure
+RestartSec=15
+TimeoutStopSec=40
+KillMode=mixed
+StandardInput=null
+StandardOutput=null
+StandardError=journal
+LimitCORE=0
+NoNewPrivileges=yes
+CapabilityBoundingSet=CAP_CHOWN
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+RestrictAddressFamilies=AF_UNIX
+ProtectKernelModules=yes
+ProtectKernelTunables=yes
+ProtectControlGroups=yes
+LockPersonality=yes
+
+[Install]
+WantedBy=multi-user.target

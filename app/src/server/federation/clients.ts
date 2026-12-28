@@ -59,7 +59,7 @@ export function domainChallenge(by: string, p: Omit<Enrollment, "login"> & { log
     by, clientId, revision, initiator, exp: Date.now() + 1800_000, name: p.name.trim(), redirect: p.redirect, origin: url.origin,
     login: p.login, evidence: p.evidence, disclosureRp: p.disclosureRp || undefined,
   }, "dns");
-  return { proof, host: "_cafeca-login." + url.hostname, value: "cafeca-login=" + hash(proof) };
+  return { proof, secondKey: !!initiator, host: "_cafeca-login." + url.hostname, value: "cafeca-login=" + hash(proof) };
 }
 
 export function challengeCredential(proof: string, by: string) {
@@ -84,6 +84,14 @@ export async function confirmClient(by: string, proof: string, resolver: (name: 
       const { release } = await import("@/server/activation/approval");
       const r = release();
       const { pilot } = r;
+      if (r.operatorKeys) {
+        const { operatorFingerprint } = await import("@/server/activation/approval");
+        const actor = s.staff?.[by];
+        const pins = actor && r.operatorKeys[operatorFingerprint(actor)];
+        ensure(authorize && actor?.active && p.initiator?.release === hashOf(r) && credential &&
+          p.initiator.key !== credential && pins?.includes(p.initiator.key) && pins.includes(credential),
+        "second_key_required", 403);
+      }
       if (pilot) {
         ensure(p.initiator?.release === hashOf(r) && credential && p.initiator.key !== credential &&
           pilot.credentials.includes(p.initiator.key) && pilot.credentials.includes(credential), "pilot_second_key_required", 403);
