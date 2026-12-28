@@ -19,7 +19,7 @@ const host = "127.0.0.1";
 const empty: NodeJS.ProcessEnv = { PATH: process.env.PATH, NODE_ENV: "production", NEXT_TELEMETRY_DISABLED: "1" };
 
 // Info: (20261227 - Luphia) 以臨時卷啟動實際的 standalone 與網站監督程序。所有測試只對回環位址發送 HTTP，停用節點、背景任務及對外回呼。
-async function launch(state: "off" | "locked" | "ready", environment: NodeJS.ProcessEnv) {
+async function launch(state: "off" | "locked" | "ready" | "review", environment: NodeJS.ProcessEnv) {
   const listener = createServer();
   listener.listen(0, host);
   await once(listener, "listening");
@@ -29,7 +29,7 @@ async function launch(state: "off" | "locked" | "ready", environment: NodeJS.Pro
   listener.close();
   await once(listener, "close");
   const child = spawn(process.execPath, [join(base, "scripts/serve.mjs")], { env: {
-    ...environment, ...empty, HOSTNAME: host, PORT: String(port), CAFECA_BACKGROUND_JOBS: "off", BORG_BOOTNODE: "disabled",
+    ...environment, ...empty, HOSTNAME: host, PORT: String(port), CAFECA_BACKGROUND_JOBS: "off", BORG_BOOTNODE: environment.CAFECA_BORG_PROFILE ? "" : "disabled",
   }, stdio: ["ignore", "pipe", "pipe"] });
   const stopped = once(child, "exit");
   let logs = "";
@@ -55,6 +55,10 @@ async function launch(state: "off" | "locked" | "ready", environment: NodeJS.Pro
       assert.equal(data.enabled, state === "ready");
       assert.equal(keys.status, state === "ready" ? 200 : 503);
       assert.equal(metadata.status, keys.status);
+    }
+    if (state === "review") {
+      assert.deepEqual(data, { protocol: "cafeca-private", enabled: false, versions: [], status: "awaiting-chain-review" });
+      assert(logs.includes("CHAIN_REVIEW_PENDING"));
     }
     const text = await keys.text();
     if (state === "ready") {
@@ -150,6 +154,36 @@ test("實際交付的 CLI 與全新網站程序可跨重啟核對登入公鑰，
   assert.deepEqual(await read(), installed);
   await exchange("recover");
   assert.equal(await launch("ready", process.env), keys);
+  assert.deepEqual(await read(), installed);
+  assert.deepEqual(await verifyAudit(), audit);
+
+  // Info: (20261228 - Luphia) 不重做認領和交接。只有同站台核准的新版可以重新封裝已安裝的目錄。
+  const pin = previous();
+  assert(pin);
+  const next = { ...process.env, CALOUD_COMMIT: "a".repeat(40), BORG_CHAIN_ID: "13303498",
+    CAFECA_BORG_PROFILE: "dedicated-v1", CAFECA_PREVIOUS_SUPPLY: pin };
+  const genesis = "0x" + "31".repeat(32);
+  const review = { ...next, CAFECA_MAINTENANCE_REVIEW: "1", CAFECA_BORG_GENESIS: genesis };
+  const roster = command("roster", undefined, review);
+  assert.equal(command("status", undefined, review).status, "REVIEW_REQUIRED");
+  assert.notEqual(roster.trust, f.policy.trust);
+  assert.deepEqual(roster.operators, f.policy.operators);
+  await launch("locked", { ...next, CAFECA_PREVIOUS_SUPPLY: "b".repeat(64) });
+  await launch("review", next);
+  const issued = Date.now();
+  const policy = { ...f.policy, issued, expires: issued + 7 * 86_400_000, commit: next.CALOUD_COMMIT, trust: roster.trust,
+    pilot: { ...f.f.body.pilot, chainId: 0xcafeca, genesis } };
+  const grant = { release: f.certify(policy), previous: pin };
+  command("grant", grant, { ...review, CAFECA_BORG_GENESIS: "0x" + "32".repeat(32) }, false);
+  command("grant", { ...grant, release: f.certify({ ...policy, expires: policy.expires + 1 }) }, review, false);
+  command("grant", grant, { ...review, CAFECA_PILOT_WRAP_KEY: randomWrapper() }, false);
+  assert.equal(previous(), pin);
+  assert.equal(command("grant", grant, review).status, "SEALED");
+  assert.notEqual(previous(), pin);
+  command("grant", grant, review, false);
+  assert.equal(command("check", undefined, review).keys, f.keys);
+  assert.equal(await launch("ready", next), keys);
+  assert.equal(await launch("ready", next), keys);
   assert.deepEqual(await read(), installed);
   assert.deepEqual(await verifyAudit(), audit);
 });

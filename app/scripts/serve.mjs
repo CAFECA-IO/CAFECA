@@ -1,17 +1,40 @@
 import { fork } from "node:child_process";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { bootstrapNode } from "./borg-prefetch.mjs";
 import { startBorgPeer } from "./borg-peer.mjs";
-import { watchBorg } from "./borg-watch.mjs";
+import { watchBorg, watchDedicated } from "./borg-watch.mjs";
 
 // Info: (20261227 - Luphia) 包裝金鑰只交給 production 的網站子程序。節點監看、同步和其他環境都不需要。
 const pilotWrap = process.env.CALOUD_ENV === "production" ? process.env.CAFECA_PILOT_WRAP_KEY : undefined;
 delete process.env.CAFECA_PILOT_WRAP_KEY;
-const peer = startBorgPeer(process.env);
+delete process.env.CAFECA_BORG_GENESIS;
+delete process.env.CAFECA_AWAITING_CHAIN;
+const dedicated = process.env.CAFECA_BORG_PROFILE === "dedicated-v1";
+if (process.env.CAFECA_BORG_PROFILE && !dedicated) throw new Error("BORG_PROFILE_INVALID");
+if (dedicated && (process.env.CALOUD_ENV !== "production" || process.env.CAFECA_BORG_NODE !== "1" ||
+    process.env.BORG_CHAIN_ID !== "13303498" || process.env.BORG_BOOTNODE || process.env.BORG_CHECKPOINT))
+  throw new Error("DEDICATED_BORG_MISMATCH");
+
+// Info: (20261228 - Luphia) 獨立網不啟動舊鏈橋接、快照或修補流程。父程序保存觀測時間，重載 Next.js 不會跳過驗收。
+function localProof() {
+  if (process.env.CAFECA_PROOF_VOLUME === "1") {
+    const proofFile = "/app/borg-evidence/peer";
+    const reset = () => rmSync(proofFile + ".health", { force: true });
+    reset();
+    return { proofFile, stop: reset };
+  }
+  const dir = mkdtempSync(join(tmpdir(), "cafeca-chain-"));
+  return { proofFile: join(dir, "proof"), stop() { rmSync(dir, { recursive: true, force: true }); } };
+}
+const peer = dedicated ? localProof() : startBorgPeer(process.env);
 const monitor = new AbortController();
-void watchBorg(process.env, peer, monitor.signal).catch(() => {
+const watch = dedicated ? watchDedicated(peer.proofFile, monitor.signal) : watchBorg(process.env, peer, monitor.signal);
+void watch.catch(() => {
   if (!monitor.signal.aborted) console.error("[BORG] WATCH_FAILED");
 });
-void bootstrapNode(process.env).catch((err) => console.error("[BORG] 初始化失敗", err.message));
+if (!dedicated) void bootstrapNode(process.env).catch((err) => console.error("[BORG] 初始化失敗", err.message));
 
 // Info: (20261220 - Luphia) 容器 PID 1 保持不變。等舊的 Next.js 程序結束後才啟動下一版，兩者不共寫 data。
 let child;

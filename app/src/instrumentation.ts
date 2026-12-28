@@ -19,6 +19,10 @@ export async function register() {
         await (await import("./server/activation/control")).startStation(read);
         await (await import("./server/activation/recovery")).startRecovery();
         const mode = await startPilotSupply();
+        if (mode === "chain-review") {
+          console.info("[CAFECA] CHAIN_REVIEW_PENDING");
+          return;
+        }
         if (process.env.CAFECA_STATION) {
           if (mode === "standard") {
             const { installDirectory, confirmDirectory } = await import("./server/activation/directory");

@@ -1,4 +1,5 @@
 import "server-only";
+import { dedicated } from "@/lib/config";
 import { controlRecord } from "./control";
 import { currentApprover, type StaffIntent } from "./intent";
 import { credentialPins, pilotClient, pilotSite, validatePilot, verifySoloRoster, type PilotPolicy } from "./pilot";
@@ -27,7 +28,7 @@ export function operatorFingerprint(st: Staff) {
 export function trustDigest() {
   const e = process.env;
   return hashOf(["trust", e.CAFECA_CONTRACT_SIGNER, e.CAFECA_WORKER_SIGNER, e.CAFECA_ACCEPTANCE_SIGNER,
-    e.CAFECA_MODE, e.CAFECA_ENV, e.CAFECA_NETWORK, e.CAFECA_BORG_NODE, e.BORG_CHAIN_ID]);
+    e.CAFECA_MODE, e.CAFECA_ENV, e.CAFECA_NETWORK, e.CAFECA_BORG_NODE, e.BORG_CHAIN_ID, ...(dedicated ? [e.CAFECA_BORG_PROFILE] : [])]);
 }
 
 // Info: (20261227 - Luphia) 換版時舊授權可能已不能啟動網站。隔離維護端與管理頁共用同一套名冊限制，只匯出公開摘要供重新核准。
@@ -61,6 +62,7 @@ export function signedRelease(anchor: string, setting = process.env.CAFECA_RELEA
   const solo = !!body && Object.hasOwn(body, "pilot");
   const r = certified<Release>(solo ? "pilot-release" : "release", envelope, site.custodians);
   exact(r, "anchor commit image compose runner restore isolation trust operators issued expires" + (solo ? " pilot" : ""));
+  if (dedicated) requireCondition(solo && withinWindow(r.issued, r.expires, 7 * 86_400_000), "PILOT_POLICY_REQUIRED");
   if (solo) {
     requireCondition(r.pilot && pilotSite(site), "PILOT_POLICY_REQUIRED");
     preapprovedKey("CONTRACT");

@@ -1,14 +1,12 @@
 import "server-only";
+import { dedicated } from "@/lib/config";
 import { frozen } from "../data-root";
 import { syncKeyDirectory } from "../passkey-auth/key-sync";
 import { processOutbox } from "./outbox";
 
 /**
- * Info: (20261207 - Luphia)
- * 背景工作（Node.js runtime 啟動時開始）：
- * - 每分鐘處理上鏈佇列；
- * - 每分鐘同步鏈下金鑰目錄（server/passkey-auth）。
- * 兩者失敗都只記錄，不影響登入與其他服務。
+ * Info: (20261228 - Luphia)
+ * 專用鏈每兩秒出塊，金鑰索引落後三塊時會停止核准。提高索引頻率，保留原有存證排程。
  */
 let timer: NodeJS.Timeout | null = null;
 
@@ -17,9 +15,14 @@ export function startBackgroundJobs() {
   const tick = () => {
     if (frozen()) return;
     processOutbox().catch((e) => console.warn("[anchor] 佇列處理失敗：", e instanceof Error ? e.message : e));
-    syncKeyDirectory().catch(() => undefined);
+    if (!dedicated) syncKeyDirectory().catch(() => undefined);
   };
   timer = setInterval(tick, process.env.CAFECA_STATION ? 12_000 : 60_000);
+  if (dedicated) {
+    const sync = () => { if (!frozen()) void syncKeyDirectory().catch(() => undefined); };
+    setInterval(sync, 2_000).unref();
+    sync();
+  }
   timer.unref?.();
   setTimeout(tick, 5_000).unref?.();
 }

@@ -2,14 +2,15 @@ import "server-only";
 import { existsSync, readFileSync } from "node:fs";
 import { http, type HttpTransportConfig } from "viem";
 import { guarded, requireCondition } from "./activation/trust";
-import { NETWORK } from "@/lib/config";
+import { dedicated, NETWORK, PILOT_CHAIN } from "@/lib/config";
+import { pilotGenesis, sharedGenesis } from "./activation/chain-profile";
 
 /** Info: (20261220 - Luphia) 與鏈重置前的網路共用 chain ID，必須另外比對區塊 0。只接受專案內指定的跟隨節點。 */
 export const BORG_NODE = {
-  rpc: "http://borg-node:8555",
-  metrics: "http://borg-node:9017/health",
-  chainId: 28222,
-  genesis: "0x57cf525af680a42954a35840de02baafba1521e5a4136a17f1f857108d22bc6c",
+  rpc: dedicated ? "http://borg-reader:8555" : "http://borg-node:8555",
+  metrics: dedicated ? "http://borg-reader:9017/health" : "http://borg-node:9017/health",
+  chainId: dedicated ? PILOT_CHAIN : 28222,
+  genesis: dedicated ? pilotGenesis() : sharedGenesis,
 } as const;
 
 export const projectNodeEnabled = () => process.env.CAFECA_BORG_NODE === "1";
@@ -65,7 +66,7 @@ export async function inspectNode(request: typeof fetch = fetch): Promise<NodeSt
       source: "project" as const, chainId, genesisHash: genesis.hash.toLowerCase(), height,
       historyBase: m.base, blockHash: head.hash.toLowerCase(), finalized: m.finalized, peers: m.peers, ageSeconds,
     };
-    if (NETWORK.key !== "borgchain" || NETWORK.chainId !== BORG_NODE.chainId || chainId !== BORG_NODE.chainId ||
+    if (NETWORK.key !== (dedicated ? "cafeca-borg" : "borgchain") || NETWORK.chainId !== BORG_NODE.chainId || chainId !== BORG_NODE.chainId ||
         m.chain_id !== chainId || data.genesisHash !== BORG_NODE.genesis) return { ...data, status: "wrong-chain" };
     if (!m.peers) return { ...data, status: "disconnected" };
     if (height === 0 || age < -15 || ageSeconds > 60 || Math.abs(height - m.head) > 1 || m.finalized !== m.head)
@@ -80,14 +81,16 @@ export async function inspectNode(request: typeof fetch = fetch): Promise<NodeSt
 }
 
 // Info: (20261220 - Luphia) 同批查詢共用探測，快取短於一個 6 秒區塊。外部瀏覽器不能指定探測目標。
+const cacheMs = dedicated ? 500 : 2500;
 let cached: { at: number; value: Promise<NodeStatus> } | undefined;
 export async function nodeStatus(): Promise<NodeStatus> {
   if (!projectNodeEnabled()) return { source: "external", status: "unmanaged" };
-  if (!cached || Date.now() - cached.at > 2500) cached = { at: Date.now(), value: inspectNode() };
+  if (!cached || Date.now() - cached.at > cacheMs) cached = { at: Date.now(), value: inspectNode() };
   return cached.value;
 }
 
 type WindowSample = {
+  chainId?: number; genesisHash?: string;
   at: number; healthySince: number; height: number; hash: string; tip: number; ok: boolean; peers: number;
 };
 
@@ -101,6 +104,8 @@ function recentSample(): Partial<WindowSample> | undefined {
 
 export function chainWindow(state: NodeStatus, sample = recentSample(), now = Date.now()) {
   const unconfirmed = { ready: false, seconds: 0, checkedAt: null };
+  if (dedicated && (sample?.chainId !== PILOT_CHAIN || sample?.genesisHash !== BORG_NODE.genesis ||
+      !hash(BORG_NODE.genesis))) return unconfirmed;
   if (state.source !== "project" || state.status !== "ready" || state.chainId !== BORG_NODE.chainId ||
       state.genesisHash !== BORG_NODE.genesis || state.historyBase !== 0 || !state.peers ||
       !integer(state.ageSeconds) || state.ageSeconds > 60 || !integer(state.height) || state.height !== state.finalized ||

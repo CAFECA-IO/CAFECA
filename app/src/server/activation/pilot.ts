@@ -74,7 +74,8 @@ export function pilotLimits(p: PilotPolicy) {
 export function validatePilot(p: PilotPolicy, site: Station) {
   exact(p, "v origin project chainId genesis budgetWei credentials callbacks scopes wallet owner");
   requireCondition(pilotBinding(site) && p.v === 1 && p.origin === site.origin && p.project === site.project &&
-    p.chainId === BORG_NODE.chainId && p.genesis === BORG_NODE.genesis && p.budgetWei === String(pilotBudget),
+    p.chainId === BORG_NODE.chainId && /^0x(?!0{64}$)[0-9a-f]{64}$/.test(p.genesis) &&
+    p.genesis === BORG_NODE.genesis && p.budgetWei === String(pilotBudget),
   "PILOT_SITE_MISMATCH", 403);
   requireCondition(Array.isArray(p.credentials) && p.credentials.length >= 2 && p.credentials.length <= 32 &&
     p.credentials.every((x, i) => typeof x === "string" && digestPattern.test(x) && (!i || x > p.credentials[i - 1])),

@@ -68,7 +68,16 @@ const BORGCHAIN: Network = {
   native: { name: "BOLT", symbol: "BOLT", decimals: 18 },
 };
 
-export const NETWORK: Network = { ...BORGCHAIN, ...(JSON.parse(process.env.NEXT_PUBLIC_CAFECA_NETWORK ?? "{}") as Partial<Network>) };
+// Info: (20261228 - Luphia) 同一映像可供不同環境使用。瀏覽器只採用根頁提供的鏈號，不接受請求參數或外部 RPC。
+export const PILOT_CHAIN = 0xcafeca;
+export const dedicated = typeof window === "undefined"
+  ? process.env.CAFECA_BORG_PROFILE === "dedicated-v1"
+  : window.__CAFECA_DEPLOYMENT__?.chainId === PILOT_CHAIN;
+const origin = typeof window === "undefined" ? process.env.PUBLIC_ORIGIN ?? "" : window.location.origin;
+export const NETWORK: Network = dedicated ? {
+  key: "cafeca-borg", chainId: PILOT_CHAIN, name: "CAFECA BORG", native: BORGCHAIN.native,
+  rpc: origin + "/api/rpc", explorer: origin + "/chain",
+} : { ...BORGCHAIN, ...(JSON.parse(process.env.NEXT_PUBLIC_CAFECA_NETWORK ?? "{}") as Partial<Network>) };
 
 /** Info: (20261207 - Luphia) 執行環境：development（本機）、staging（預備）、production（正式），各自部署自己的合約 */
 export type CafecaEnv = "development" | "staging" | "production";

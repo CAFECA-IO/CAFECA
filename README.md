@@ -86,7 +86,9 @@ BORG 代理功能由站台設定開關。企業代理對話可用 `AGENT_CHAT=0`
 
 Caloud 部署會各自啟動 [BorgChain 跟隨節點](docs/caloud.md#borgchain-自有節點)。錢包、合約驗證和存證使用專案內網。可在管理後台「設定 → 合約地址」或 `/api/rpc/health` 檢查同步狀態。
 
-| 項目 | 目前（BorgChain 測試網） | 舊（Boltchain 測試網，已停用） |
+**[CAFECA 專用試辦鏈](docs/caloud-dedicated-borg.md)** 使用獨立的 Borg 創世、四席 PoS 和鏈號 `0xCAFECA`（13303498）。網站只連內網 `borg-reader:8555`，在站內查詢交易與地址。測試 BOLT 由創世配置，與下表的公用測試網隔離。兩位保管鑰共同確認新鏈和發布，管理員以兩把 Passkey 逐筆核准工單及設定。既有站台未啟用這個設定時沿用下表。
+
+| 項目 | 預設（BorgChain 測試網） | 舊（Boltchain 測試網，已停用） |
 | --- | --- | --- |
 | chain ID | **28222** | 8018 |
 | 專案 JSON-RPC | `http://borg-node:8555`（內網） | `https://boltchain.cafeca.io` |

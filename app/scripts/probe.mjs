@@ -8,13 +8,14 @@
  * 結束碼：必要端點全部連得到為 0，否則為 1。
  */
 
-const RPC = process.env.CAFECA_BORG_NODE === "1" ? "http://borg-node:8555" : process.env.RPC_URL ?? "https://borg-rpc.caloud.tw";
-const CHAIN_ID = 28222;
+const dedicated = process.env.CAFECA_BORG_PROFILE === "dedicated-v1";
+const RPC = dedicated ? "http://borg-reader:8555" : process.env.CAFECA_BORG_NODE === "1" ? "http://borg-node:8555" : process.env.RPC_URL ?? "https://borg-rpc.caloud.tw";
+const CHAIN_ID = dedicated ? 0xcafeca : 28222;
 
 /** Info: (20261207 - Luphia) [名稱, 網址, 是否必要, 選項] */
 const TARGETS = [
   ["BorgChain RPC（eth_chainId）", RPC, true, { method: "POST", rpc: true }],
-  ["BorgChain 瀏覽器", "https://borg-explorer.caloud.tw/", false],
+  ...(dedicated ? [] : [["BorgChain 瀏覽器", "https://borg-explorer.caloud.tw/", false]]),
   ["DropHere（備份，S3 相容）", "https://drophere.io/s3", true, { method: "HEAD" }],
   ["TapPay（正式）", "https://prod.tappaysdk.com/", true],
   ["TapPay（測試）", "https://sandbox.tappaysdk.com/", false],

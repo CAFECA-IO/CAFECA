@@ -1,4 +1,5 @@
 import "server-only";
+import { dedicated } from "@/lib/config";
 import { resultContext } from "../../../sdk/acceptance";
 import { acceptanceVersion, requiredChecks } from "@/lib/acceptance";
 import { BORG_NODE } from "@/server/borg-node";
@@ -17,7 +18,7 @@ export function checkPilotRequest(value: unknown, site: Station) {
   requireCondition(body.pilot && body.isolation === "synthetic-only" && typeof body.commit === "string" &&
     /^[a-f0-9]{40}$/.test(body.commit) && Array.isArray(body.operators) && body.operators.length === 1 &&
     [body.anchor, body.image, body.compose, body.runner, body.restore, body.trust, body.operators[0]].every(digest) &&
-    withinWindow(body.issued, body.expires, 30 * day), "PILOT_RELEASE_REQUIRED");
+    withinWindow(body.issued, body.expires, (dedicated ? 7 : 30) * day), "PILOT_RELEASE_REQUIRED");
   validatePilot(body.pilot, site);
   return body;
 }

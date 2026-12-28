@@ -24,10 +24,61 @@ export async function sampleBorg(request = fetch) {
   return { height: d.height, hash: d.blockHash, peers: d.peers, tip, ok };
 }
 
+// Info: (20261228 - Luphia) 專用網只向獨立出塊程序比對跟隨節點看到的同高區塊，來源不能由外部 URL 或請求指定。
+export async function sampleDedicated(request = fetch) {
+  const options = { redirect: "error", cache: "no-store", signal: AbortSignal.timeout(6000) };
+  const read = async (url, init) => {
+    const r = await request(url, { ...options, ...init });
+    if (!r.ok) throw new Error("NODE_UNCONFIRMED");
+    return r.json();
+  };
+  const d = await read("http://127.0.0.1:10002/api/rpc/health");
+  const valid = h => typeof h === "string" && /^0x(?!0{64}$)[0-9a-f]{64}$/.test(h);
+  if (d?.source !== "project" || d.status !== "ready" || d.chainId !== 0xcafeca ||
+      !valid(d.genesisHash) || d.genesisHash === genesis || d.historyBase !== 0 ||
+      !count(d.height) || !d.height || d.finalized !== d.height || !valid(d.blockHash) ||
+      !count(d.peers) || !d.peers || !count(d.ageSeconds) || d.ageSeconds > 60)
+    throw new Error("NODE_UNCONFIRMED");
+  const block = "0x" + d.height.toString(16);
+  const [status, batch] = await Promise.all([
+    read("http://borg-producer:9017/health"),
+    read("http://borg-producer:8555", {
+      method: "POST", headers: { "content-type": "application/json" },
+      body: JSON.stringify([
+        { jsonrpc: "2.0", id: 1, method: "eth_chainId", params: [] },
+        { jsonrpc: "2.0", id: 2, method: "eth_getBlockByNumber", params: ["0x0", false] },
+        { jsonrpc: "2.0", id: 3, method: "eth_getBlockByNumber", params: [block, false] },
+      ]),
+    }),
+  ]);
+  if (!Array.isArray(batch) || batch.length !== 3 || batch.some(e => !e?.result || e.error))
+    throw new Error("REFERENCE_UNCONFIRMED");
+  const find = id => batch.find(e => e.id === id)?.result;
+  const tip = status?.finalized;
+  if (find(1) !== "0xcafeca" || find(2)?.number !== "0x0" || find(2)?.hash !== d.genesisHash ||
+      find(3)?.number !== block || find(3)?.hash !== d.blockHash || status?.chain_id !== d.chainId ||
+      !count(tip) || tip !== status.head || status.base !== 0 || !count(status.peers) || !status.peers ||
+      !count(status.head_age_secs) || status.head_age_secs > 60 || tip < d.height || tip - d.height > 3)
+    throw new Error("REFERENCE_UNCONFIRMED");
+  return { chainId: d.chainId, genesisHash: d.genesisHash, height: d.height, hash: d.blockHash, peers: d.peers, tip, ok: true };
+}
+
+export async function watchDedicated(proofFile, signal) {
+  let previous;
+  while (!signal.aborted) {
+    const sample = await sampleDedicated().catch(() => null);
+    signal.throwIfAborted();
+    previous = observeProgress(previous, sample, Date.now());
+    publish(proofFile + ".health", JSON.stringify(previous));
+    await delay(12_000, undefined, { signal, ref: false });
+  }
+}
+
 export function observeProgress(previous, sample, at) {
-  if (!sample) return { at, ok: false, action: "wait" };
+  if (!sample) return { at, healthySince: at, ok: false, action: "wait" };
   const { height, hash, peers, tip, ok } = sample;
-  const continuous = previous && at > previous.at && at - previous.at <= 55_000 &&
+  const continuous = previous && sample.chainId === previous.chainId && sample.genesisHash === previous.genesisHash &&
+    at > previous.at && at - previous.at <= 55_000 &&
     height >= previous.height && tip >= previous.tip && (height !== previous.height || hash === previous.hash);
   const same = continuous && height === previous.height;
   const stillSince = same ? previous.stillSince : at;
@@ -39,7 +90,8 @@ export function observeProgress(previous, sample, at) {
     if (at - stillSince >= 180_000 && tip - height >= 128) action = "refill";
     else if (at - disconnectedSince >= 90_000 || at - stillSince >= 180_000) action = "follow";
   }
-  return { at, height, hash, tip, peers, ok, healthySince, stillSince, disconnectedSince, tipAtRest, action };
+  return { ...(sample.chainId ? { chainId: sample.chainId, genesisHash: sample.genesisHash } : {}),
+    at, height, hash, tip, peers, ok, healthySince, stillSince, disconnectedSince, tipAtRest, action };
 }
 
 export function retryDelay(failures) {

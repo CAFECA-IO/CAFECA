@@ -17,7 +17,9 @@ COPY . .
 ARG CAFECA_NETWORK=borgchain
 ENV CAFECA_NETWORK=${CAFECA_NETWORK}
 RUN CAFECA_STANDALONE=1 npm run build && test -s .next/standalone/server.js \
-  && test -s .next/standalone/scripts/pilot-supply.cjs
+  && test -s .next/standalone/scripts/pilot-supply.cjs \
+  && test -s .next/standalone/scripts/deploy-worker.cjs \
+  && test -s .next/standalone/scripts/activation-evidence.cjs
 
 FROM node:${NODE_VERSION}-bookworm-slim AS runtime
 # Info: (20261207 - Luphia) KYC 影音處理需要 ffmpeg
@@ -46,8 +48,9 @@ COPY --from=build --chown=node:node /app/scripts/borg-peer.mjs /app/scripts/borg
 COPY --from=build --chown=node:node /app/scripts/borg-repair.mjs /app/scripts/borg-watch.mjs ./scripts/
 COPY --from=build --chown=node:node /app/scripts/borg/genesis.json ./scripts/borg/genesis.json
 # Info: (20261207 - Luphia) data/ 放在 Caloud 的 named volume（store.json、事件索引、KYC 檔案）
-RUN mkdir -p /app/data /app/deployments /app/borg-bootstrap /app/borg-history-init \
-  && chown node:node /app/data /app/deployments /app/borg-bootstrap /app/borg-history-init
+RUN mkdir -p /app/data /app/deployments /app/borg-bootstrap /app/borg-history-init /app/borg-evidence \
+  && printf 'CAFECA dedicated reader\n' > /app/borg-evidence/.scope \
+  && chown node:node /app/data /app/deployments /app/borg-bootstrap /app/borg-history-init /app/borg-evidence
 USER node
 RUN test -s public/mediapipe/face_landmarker.task \
   && node -e "import('./scripts/borg-watch.mjs')" \

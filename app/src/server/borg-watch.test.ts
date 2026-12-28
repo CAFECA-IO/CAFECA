@@ -110,3 +110,42 @@ test("錯鏈、同高不符與持續逾時停止修復。重撥至多 14 次", a
     assert.equal(commands.length, o.fail ? 16 : 2);
   }
 });
+
+test("專用網的兩個節點須在相同創世與高度取得同一區塊，任一節點異常就重計五分鐘", async () => {
+  const pin = "0x" + "6".repeat(64);
+  const chainId = 0xcafeca;
+  const d = { ...local, chainId, genesisHash: pin, height: 8, finalized: 8 };
+  const s = { chain_id: chainId, finalized: 9, head: 9, peers: 1, base: 0, head_age_secs: 1 };
+  const batch = [
+    { id: 3, result: { number: "0x8", hash } }, { id: 1, result: "0xcafeca" },
+    { id: 2, result: { number: "0x0", hash: pin } },
+  ];
+  const read = (reader = d, producer = s, reply: unknown = batch) => monitor.sampleDedicated(async (url, init) => {
+    assert.equal(init?.redirect, "error");
+    if (url === "http://127.0.0.1:10002/api/rpc/health") return Response.json(reader);
+    if (url === "http://borg-producer:9017/health") return Response.json(producer);
+    assert.equal(url, "http://borg-producer:8555");
+    const calls = JSON.parse(String(init?.body));
+    assert.deepEqual(calls.map((c: { method: string }) => c.method),
+      ["eth_chainId", "eth_getBlockByNumber", "eth_getBlockByNumber"]);
+    assert.deepEqual(calls.map((c: { params: unknown[] }) => c.params), [[], ["0x0", false], ["0x8", false]]);
+    return Response.json(reply);
+  });
+  const sample = await read();
+  assert.deepEqual(sample, { chainId, genesisHash: pin, height: 8, hash, peers: 1, tip: 9, ok: true });
+  for (const delta of [{ chainId: 28222 }, { genesisHash: genesis }, { historyBase: 1 }, { peers: 0 }, { finalized: 7 }])
+    await assert.rejects(read({ ...d, ...delta }), /NODE_UNCONFIRMED/);
+  for (const delta of [{ peers: 0 }, { head_age_secs: 61 }, { head: 12, finalized: 12 }, { head: 8 }, { chain_id: 28222 }])
+    await assert.rejects(read(d, { ...s, ...delta }), /REFERENCE_UNCONFIRMED/);
+  for (const values of [batch.slice(1), [...batch, batch[0]], [batch[1], batch[1], batch[2]],
+    [{ id: 3, result: { number: "0x8", hash: pin } }, batch[1], batch[2]],
+    [batch[0], batch[1], { id: 2, result: { number: "0x0", hash } }]])
+    await assert.rejects(read(d, s, values), /REFERENCE_UNCONFIRMED/);
+  const first = monitor.observeProgress(undefined, sample, 10_000);
+  const next = { ...sample, height: 9 };
+  assert.equal(monitor.observeProgress(first, next, 22_000).healthySince, 10_000);
+  assert.equal(monitor.observeProgress(first, { ...next, genesisHash: hash }, 22_000).healthySince, 22_000);
+  assert.equal(monitor.observeProgress(first, { ...next, chainId: 28222 }, 22_000).healthySince, 22_000);
+  const gap = monitor.observeProgress(first, null, 22_000);
+  assert.equal(monitor.observeProgress(gap, next, 34_000).healthySince, 34_000);
+});

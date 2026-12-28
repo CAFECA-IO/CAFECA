@@ -1,6 +1,6 @@
 import "server-only";
 import { getAddress, type Address, type Hex } from "viem";
-import { DEPLOYMENT } from "@/lib/config";
+import { dedicated, DEPLOYMENT } from "@/lib/config";
 import { keyringValidatorAbi } from "@/lib/contracts/abis";
 import { publicClient } from "../chain";
 import { assertSameChain } from "../chain-guard";
@@ -16,7 +16,7 @@ import { keyringFor, markKeyring2 } from "../keyring-gen";
  * 鏈不可用時同步失敗、目錄維持原狀，登入照常（以目錄中的金鑰驗證）。
  */
 
-const MIN_INTERVAL_MS = process.env.CAFECA_STATION ? 10_000 : 30_000;
+const MIN_INTERVAL_MS = dedicated ? 1_500 : process.env.CAFECA_STATION ? 10_000 : 30_000;
 const CHAIN_TIMEOUT_MS = 5_000;
 let running: Promise<void> | null = null;
 let lastRun = 0;
@@ -59,7 +59,7 @@ export function syncKeyDirectory(opts: { force?: boolean } = {}): Promise<void> 
   running = (async () => {
     // Info: (20261214 - Luphia) 鏈已重置而部署檔還是舊的：不同步（新鏈上是空的，照讀會把目錄與身分的金鑰當成已移除）
     await assertSameChain();
-    const head = await syncIndex().catch(() => null);
+    const head = await syncIndex({ force: opts.force }).catch(() => null);
     // Info: (20261214 - Luphia) 目錄屬於另一個部署（換鏈、鏈重置或重新部署）時清空、從頭同步
     if (!isCurrentDirectory(await read())) await update(ensureCurrent);
     // Info: (20261214 - Luphia) 同步進度超過索引高度（鏈被重置、舊部署沒有 genesisHash 可比對）：同樣作廢

@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { AdminLogin, adminCall, authorizedCall } from "@/components/admin-login";
 import { AdminLoading, AdminPage, useToast } from "@/components/admin-ui";
+import { CHAIN_ID } from "@/lib/config";
 import { TestnetRibbon } from "@/components/testnet-ribbon";
 import { Panel, Switch } from "@/components/ui";
 
@@ -57,7 +58,7 @@ export default function SiteSettingsPage() {
             <div className="min-w-0 flex-1 space-y-2 text-sm text-ink-2">
               <p>開啟後，所有畫面左上角會顯示「測試網」緞帶，提醒使用者這是測試網路、資產沒有實際價值。畫面上的文字本身不會提到測試網，只以這條緞帶標示。</p>
               <p className="text-xs text-ink-3">
-                {data.fixed ? "託管節點連線至 BORG 28222，固定顯示測試網標示。" : data.updatedAt ? `最後由 ${data.updatedBy} 於 ${new Date(data.updatedAt).toLocaleString("zh-TW")} ${data.testnet ? "開啟" : "關閉"}` : "尚未設定（預設關閉）"}
+                {data.fixed ? `託管節點連線至 BORG ${CHAIN_ID}，固定顯示測試網標示。` : data.updatedAt ? `最後由 ${data.updatedBy} 於 ${new Date(data.updatedAt).toLocaleString("zh-TW")} ${data.testnet ? "開啟" : "關閉"}` : "尚未設定（預設關閉）"}
               </p>
             </div>
             <Switch checked={data.testnet} disabled={busy || data.fixed} onChange={setTestnet} label="顯示測試網緞帶" testId="site-testnet" />

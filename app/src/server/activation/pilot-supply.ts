@@ -1,4 +1,5 @@
 import "server-only";
+import { dedicated } from "@/lib/config";
 import { hkdfSync } from "node:crypto";
 import { lstatSync } from "node:fs";
 import { join } from "node:path";
@@ -15,7 +16,8 @@ import { flushEnrollmentAudit } from "./enrollment";
 import { pilotSite, verifySoloRoster } from "./pilot";
 import { type Box, hasSupplyFile, parseSupply, readSupply, saveSupply, type Supply } from "./pilot-file";
 import { materials } from "./pilot-transfer";
-import { decodeSetting, digestPattern, hashOf, requireCondition, station } from "./trust";
+import { certified, decodeSetting, digestPattern, hashOf, requireCondition, station, withinWindow } from "./trust";
+import { sharedGenesis } from "./chain-profile";
 
 // Info: (20261227 - Luphia) 只允許已認領的 Caloud production 試辦站。一般部署、正式 HSM 站及舊容器設定不可混入。
 export function supplyEnvironment() {
@@ -146,9 +148,28 @@ async function activate(s: Store, r: Release, packet: Supply, previous: string, 
   publishDirectoryMaterial(source, r.expires);
 }
 
+// Info: (20261228 - Luphia) 只在保管人已核對的舊封裝尚未換版時宣告停寫。不能用舊授權解封、啟用登入或核准工單。
+function pendingChainReview(s: Store, packet: Supply, previous: string | null) {
+  if (!dedicated || !previous || previous !== process.env.CAFECA_PREVIOUS_SUPPLY) return false;
+  const site = station();
+  const prior = certified<Release>("pilot-release", decodeSetting(packet.release), site.custodians);
+  const { a, c } = checkVolumes(s);
+  const member = s.staff?.[a.claimed.staff];
+  requireCondition(prior.anchor === c.anchor && prior.commit !== process.env.CALOUD_COMMIT &&
+    prior.isolation === "synthetic-only" && withinWindow(prior.issued, prior.expires, 7 * 86400000) &&
+    prior.pilot?.origin === site.origin && prior.pilot.project === site.project && prior.pilot.chainId === 28222 &&
+    prior.pilot.genesis === sharedGenesis && !prior.pilot.callbacks.length && prior.pilot.scopes.join(" ") === "openid" &&
+    prior.operators.length === 1 && member && operatorFingerprint(member) === prior.operators[0] &&
+    a.directory?.installed && packet.box?.keys === a.directory.keys && !packet.ticket &&
+    !a.contracts && !a.owner && !a.pilotPlans && !Object.keys(s.identities ?? {}).length &&
+    !Object.keys(s.keyDirectory ?? {}).length && !Object.keys(s.borgOwners ?? {}).length, "PILOT_TRANSITION_INVALID", 503);
+  return true;
+}
+
 export async function startPilotSupply() {
   const e = process.env;
   clearDirectoryMaterial();
+  delete e.CAFECA_AWAITING_CHAIN;
   try {
     if (!checkSupplyMode()) return "standard";
     const secret = wrappingSecret();
@@ -162,6 +183,12 @@ export async function startPilotSupply() {
       return "waiting";
     }
     const packet = parseSupply(data);
+    if (pendingChainReview(s, packet, previous)) {
+      await checkSupplyAudit();
+      e.CAFECA_STORAGE_LOCKED = "1";
+      e.CAFECA_AWAITING_CHAIN = "1";
+      return "chain-review";
+    }
     const r = validateRelease(s, packet.release);
     await checkSupplyAudit();
     await activate(s, r, packet, previous!, secret);

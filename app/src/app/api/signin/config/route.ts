@@ -27,6 +27,9 @@ function publicOrigin(req: Request): string {
 }
 
 export async function GET(req: Request) {
+  // Info: (20261228 - Luphia) 專用鏈待核准期間可查詢服務狀態，不公布登入端點、帳戶、機構或尚未核實的新鏈。
+  if (process.env.CAFECA_STORAGE_LOCKED === "1" && process.env.CAFECA_AWAITING_CHAIN === "1")
+    return response(async () => ({ protocol: "cafeca-private", enabled: false, versions: [], status: "awaiting-chain-review" }));
   if (!(await allowLegacy())) {
     return response(async () => {
       const s = await read();
