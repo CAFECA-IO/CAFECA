@@ -1,8 +1,43 @@
 import assert from "node:assert/strict";
-import { mkdtempSync } from "node:fs";
+import { existsSync, mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
+
+// Info: (20261228 - Luphia) 試辦鏈驗收先保持簽署與派送程序關閉。以兩把真實 WebAuthn 測試憑證演練，不留下可供執行的工單。
+export async function rehearse({ root, one, backup, site, steps, deploy, reader, output }) {
+  const { go, status, id } = steps;
+  assert.equal(site.origin, "https://testsite.caloud.tw");
+  const begin = await status(one);
+  assert(begin.rehearsal && !begin.rehearsal.id && !begin.rehearsal.complete, "CHECK_KEYS_UNAVAILABLE");
+  const capture = process.env.WEB_SCREENSHOTS === "1" ? mkdtempSync(join(tmpdir(), "web-check-")) : null;
+  const trial = async (page, name) => {
+    const control = id(page, name);
+    await control.waitFor({ timeout: 15_000 });
+    assert(!await id(page, "activation-approve").count());
+    assert(!await page.locator('input[type="file"]').count());
+    assert(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1));
+    const review = await id(page, "rehearsal").innerText();
+    for (const item of ["29 筆", "1 筆", "0.02205582005", "本次費用 0 BOLT"]) assert(review.includes(item), item);
+    if (capture) await page.screenshot({ path: join(capture, name + ".png"), fullPage: true });
+    const done = page.waitForResponse(r => r.url() === site.origin + "/api/admin/activation/check");
+    await control.click();
+    const result = await done;
+    assert.equal(result.status(), 200);
+    assert.deepEqual(await result.json(), { verified: name === "check-first" ? 1 : 2, transactions: 0 });
+  };
+  await trial(one, "check-first");
+  if (one !== backup) await go(backup, "/admin/activation");
+  await trial(backup, "check-second");
+  await backup.getByText("兩把 Passkey 驗證通過", { exact: true }).waitFor();
+  if (capture) await backup.screenshot({ path: join(capture, "check-complete.png"), fullPage: true });
+  const after = await status(backup);
+  assert(after.rehearsal?.complete && after.audit.head === begin.audit.head && !after.pending.length && !after.lastOrderKind);
+  assert.equal(after.contracts.status, "unconfigured");
+  for (const name of ["propose.json", "confirm.json"]) assert(!existsSync(join(root, "deployment-outbox", name)));
+  assert.equal(await reader.client.getTransactionCount({ address: deploy.address }), 0);
+  output({ stage: "WEB_KEYS_CHECKED", staff: 1, passkeys: 2, orders: 0, transactions: 0, samePage: one === backup });
+}
 
 // Info: (20261228 - Luphia) 測試人只在管理頁操作。分別驗證同頁兩把憑證及桌機和行動裝置接續。所有交易都在內部測試鏈驗收。
 export async function operate({ site, reader, producer, deploy, sponsor, steps, one, backup, output, leaks }, alive) {

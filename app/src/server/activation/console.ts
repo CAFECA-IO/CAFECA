@@ -27,6 +27,7 @@ import { randomToken } from "./passkey";
 import { pilotLimits, planPin, verifySoloRoster } from "./pilot";
 import { applyPrivacy, party, privacyReview, trialProgress } from "./private";
 import { exact, guarded, hashOf, requireCondition, station, webDeployment } from "./trust";
+import { rehearsalStatus } from "./web-rehearsal";
 import { publishGate, siteGate } from "./web-gate";
 import { deviceList, executionPlan, mandate } from "./web-mandate";
 import { progress, requireDeliveryReady, stopped } from "./web-progress";
@@ -110,8 +111,12 @@ export async function activationStatus(me: Staff) {
       } catch { funding = { state: "blocked" }; }
     }
   }
+  const rehearsal = allowed && soloReady && r && web?.issue === "provision" && phase === "wallet" &&
+    solo?.chainId === PILOT_CHAIN && solo.mining?.claimed && funding?.state === "ready" &&
+    Object.values(deliveries).every(d => d.state === "waiting") ?
+    optional(() => rehearsalStatus(s, me, r)) : null;
   return {
-    deliveries, funding, web,
+    deliveries, funding, web, rehearsal,
     individual: { active: !!r?.operatorKeys, request: personalRequest, ready: !!r?.operatorKeys && personalOperator(r, me, fingerprint) },
     pilot: {
       eligible, active: !!solo, ready: soloReady, callbacks: solo?.callbacks ?? [], scopes: solo?.scopes ?? [],
@@ -195,21 +200,28 @@ async function evaluate(s: Store, topic: unknown, input: unknown): Promise<Evalu
     apply(decision) { if (r.pilot) a.pilotCohort ??= hashOf([...result.m.testers].sort()); applyPrivacy(s, result, decision); } };
 }
 
+// Info: (20261228 - Luphia) 頁面讀取後節點可能又前進。只在消耗挑戰前、釋放資料鎖後追上索引，重新讀取及核對整份提案。
+async function afterScan<T>(eligible: boolean, operation: () => Promise<T>): Promise<T> {
+  for (let pass = 0; ; pass++) {
+    try { return await operation(); }
+    catch (error) {
+      if (!(error instanceof PendingScan) || !eligible || pass >= 3 || !webDeployment()) throw error;
+      const { syncKeyDirectory } = await import("../passkey-auth/key-sync");
+      await syncKeyDirectory({ force: true });
+    }
+  }
+}
+
 export async function previewOperation(topic: unknown, candidate: unknown) {
-  const { review, details, execution } = await evaluate(await read(), topic, candidate);
+  const { review, details, execution } = await afterScan(topic === "deploy" || topic === "borg",
+    async () => evaluate(await read(), topic, candidate));
   const { summary, base, expires } = review;
   return { topic: review.topic, summary, base, expires, details, execution, digest: hashOf(candidate) };
 }
 
 export async function approveOperation(intent: StaffIntent, raw: Record<string, unknown>) {
-  for (let pass = 0; ; pass++) {
-    try { return await commitOperation(intent, raw); }
-    catch (error) {
-      if (!(error instanceof PendingScan) || raw.action !== "readback" || pass >= 3 || !webDeployment()) throw error;
-      const { syncKeyDirectory } = await import("../passkey-auth/key-sync");
-      await syncKeyDirectory({ force: true });
-    }
-  }
+  return afterScan(raw.action === "readback" || raw.topic === "deploy" || raw.topic === "borg",
+    () => commitOperation(intent, raw));
 }
 
 async function commitOperation(intent: StaffIntent, raw: Record<string, unknown>) {

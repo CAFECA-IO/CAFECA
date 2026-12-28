@@ -2,7 +2,8 @@
 test:
   image: node:24.22.1-bookworm-slim
   setup: cd app && npm ci --ignore-scripts --no-audit --no-fund
-  command: npm exec --offline -- next typegen && npm run typecheck && npm test
+  # Info: (20261228 - Luphia) 網站開站需驗證隔離掛載、簽署與派送程序的生命週期。測試只使用合成資料。
+  command: npm exec --offline -- next typegen && npm run typecheck && npm test && node --test ../deploy/caloud/web-runner.test.mjs
 lint:
   command: npm run lint
 smoke:

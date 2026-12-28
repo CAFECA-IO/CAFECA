@@ -173,7 +173,7 @@ async function upgradeAndDeploy(context, { prior, pin, previous }) {
     return { device, release };
   });
   output({ stage: "WEB_UPGRADED", samePlan: true, sameDirectory: true, sameGenesis: true });
-  await supervised({ ...context, ...contextNext }, async alive => {
+  await supervised({ ...context, ...contextNext }, async (alive, arm) => {
     const { steps, one, reader, deploy } = context;
     await steps.go(one, "/admin/activation");
     const initial = await steps.status(one);
@@ -196,7 +196,9 @@ async function upgradeAndDeploy(context, { prior, pin, previous }) {
       await delay(6000);
     }
     assert.equal(await reader.client.getTransactionCount({ address: deploy.address }), 0);
-    const { operate } = await import("./web-browser-flow.mjs");
+    const { rehearse, operate } = await import("./web-browser-flow.mjs");
+    await rehearse(context);
+    await arm();
     await operate(context, alive);
   });
 }

@@ -9,6 +9,7 @@ import { Badge, Button, Notice, cx, errMsg } from "@/components/ui";
 import { deliverySlot } from "@/lib/activation-delivery";
 import type { Topic } from "@/server/activation/approval";
 import { Approval } from "./approval";
+import { Rehearsal } from "./rehearsal";
 import { ClientStatus, SiteDetails } from "./details";
 import { download, TrialPanel } from "./pilot";
 import { contentDigest, explain } from "./proof";
@@ -216,6 +217,8 @@ export default function ActivationPage() {
       {retry ? <p role="status" className="text-sm">先前送出的操作不會重送。</p> : task.action === "approve" ?
         <Approval key={key} poll={load} data={data} task={task} busy={busy} setBusy={pendingApproval}
           refresh={async () => { await load(); setManual(undefined); }} /> :
+        task.action === "service" && data.rehearsal ?
+        <Rehearsal data={data} title={task.title} hint={task.hint} busy={busy} setBusy={pendingApproval} refresh={load} /> :
         <Current data={data} task={task} busy={busy} refresh={refresh} readback={() => verify("readback")} />}
     </section>
     {acceptance && data.pilot.active && data.pilot.callbacks.length === 2 && task.action !== "done" &&

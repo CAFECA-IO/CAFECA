@@ -32,7 +32,9 @@ export async function adminRequest(req: Request, phase: AdminPhase = "preview") 
 
 export async function issueStaffIntent(req: Request) {
   const { actor, scope, payload } = await adminRequest(req, "challenge");
-  const used = scope === "activation" && typeof payload.proposal === "string" ?
+  const used = scope === "activation" && payload.action === "check-keys" ?
+    (await import("./web-rehearsal")).rehearsalExclusion(payload, actor.staff) :
+    scope === "activation" && typeof payload.proposal === "string" ?
     Object.values((await read()).activation?.pending ?? {})
       .find(p => p.id === payload.proposal && p.author === actor.staff.id)?.key :
     scope === "client" && payload.action === "confirm" && typeof payload.proof === "string" ?

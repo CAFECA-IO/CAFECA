@@ -99,7 +99,26 @@ test(purpose + " 一人兩把 Passkey 只續作剩餘 22 筆，兩批設定讀�
     assert.equal(await relayTick(relay), "none");
     assert.equal(sent.size, before);
     assert.equal(hashOf(await inspect("deploy", kind)), hashOf(orderRequest));
+    if (kind === "owner") {
+      // Info: (20261228 - Luphia) 預覽和確認前各讓鏈再前進五塊，必須先追上事件索引，不能放寬三塊的上限或重送交易。
+      await client.mine({ blocks: 5 });
+      await delay(2600);
+      const latest = await head();
+      await assert.rejects(requireLiveContracts(await read()), /CONTRACT_RECHECK_REQUIRED/);
+      const checked = await previewOperation("deploy", orderRequest);
+      assert.equal(checked.digest, hashOf(orderRequest));
+      assert.equal((await read()).keyDirectorySync.lastBlock, latest.height);
+      assert.equal(sent.size, 29);
+      await client.mine({ blocks: 5 });
+      await delay(2600);
+      await head();
+      await assert.rejects(requireLiveContracts(await read()), /CONTRACT_RECHECK_REQUIRED/);
+    }
     await f.approve("deploy", orderRequest);
+    if (kind === "owner") {
+      assert.equal((await read()).keyDirectorySync.lastBlock, (await head()).height);
+      assert.equal(sent.size, 29);
+    }
     let order = gate(m).order;
     assert.ok(order);
     const votes = loadVotes();

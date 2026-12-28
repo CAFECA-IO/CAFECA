@@ -152,7 +152,6 @@ async function commission({ scratch, output, keys, council, release, device }, {
 export async function supervised(cfg, test) {
   const { root, app, settings, output } = cfg;
   const supplied = runtime(cfg);
-  await commission(cfg, supplied);
   const live = [], make = (role, args, cwd, env, stream, exe = process.execPath) => {
     const proc = spawn(exe, args, { env, cwd, stdio: ["pipe", stream ? "pipe" : "ignore", "pipe"] });
     proc.stderr.on("data", part => {
@@ -164,10 +163,15 @@ export async function supervised(cfg, test) {
   };
   const server = make("app", [join(app, "scripts/serve.mjs")], root, { ...settings, ...offline,
     NODE_OPTIONS: "--require " + supplied.local, CAFECA_PROOF_VOLUME: "1", CAFECA_BACKGROUND_JOBS: "on" }, false);
-  const jobs = pair(role => {
-    const { args, cwd, env, exe } = supplied.role(role);
-    return make(role, args, cwd, env, true, exe);
-  });
+  let jobs;
+  const arm = async () => {
+    assert(!jobs);
+    await commission(cfg, supplied);
+    jobs = pair(role => {
+      const { args, cwd, env, exe } = supplied.role(role);
+      return make(role, args, cwd, env, true, exe);
+    });
+  };
   try {
     const alive = () => {
       assert(server.exitCode === null && !server.signalCode, "WEB_APP_EXITED");
@@ -182,7 +186,8 @@ export async function supervised(cfg, test) {
       if (!online) await delay(200);
     }
     assert(online);
-    await test(alive);
+    await test(alive, arm);
+    assert(jobs);
     assert.equal(await Promise.race([jobs, delay(20000, "timeout", { ref: false })]), 0);
     for (const fn of ["propose.json", "confirm.json"]) assert(!existsSync(join(root, "deployment-outbox", fn)));
     assert.equal(server.exitCode, null);

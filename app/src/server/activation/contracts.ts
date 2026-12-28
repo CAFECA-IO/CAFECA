@@ -131,7 +131,9 @@ export function scanComplete(s: Store, d: Deployment, height: number) {
 }
 
 export class PendingScan extends HttpError {
-  constructor() { super(409, "金鑰事件仍在同步，請等候掃描完成後再啟用。"); }
+  constructor(status: 409 | 503 = 409) {
+    super(status, status === 503 ? "CONTRACT_RECHECK_REQUIRED" : "金鑰事件仍在同步，請等候掃描完成後再啟用。");
+  }
 }
 
 // Info: (20261228 - Luphia) 驗證與啟用使用同一個已確認高度。索引未到時先釋放資料鎖，保留尚未使用的 Passkey 挑戰。
@@ -156,8 +158,11 @@ export async function requireLiveContracts(s: Store, wallet = true) {
   const { m, d } = manifestOf(current.manifest);
   const head = await finalized();
   requireCondition(current.confirmed && current.confirmed.release === hashOf(release()) && (!wallet || d.deployed) &&
-    head.height >= current.confirmed.block && scanComplete(s, d, Math.max(current.confirmed.block, head.height - 3)),
-  "CONTRACT_RECHECK_REQUIRED", 503);
+    head.height >= current.confirmed.block, "CONTRACT_RECHECK_REQUIRED", 503);
+  // Info: (20261228 - Luphia) 只有同一部署的索引延遲可等候同步，發布變更、部署異動與倒退的鏈高仍立即停止。
+  const scanned = scanComplete(s, d, Math.max(current.confirmed.block, head.height - 3));
+  if (!scanned && webDeployment() && s.keyDirectoryDeployment === deploymentTag(d)) throw new PendingScan(503);
+  requireCondition(scanned, "CONTRACT_RECHECK_REQUIRED", 503);
   const key = hashOf([current.decision.digest, head.hash]);
   let check = confirmations.get(key);
   if (!check) {

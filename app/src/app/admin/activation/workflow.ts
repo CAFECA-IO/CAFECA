@@ -115,6 +115,11 @@ function serviceTask(d: Status): Task {
   const phase = d.contracts.status === "enabled" ? "owner" : "wallet";
   const ready = (title: string, hint: string): Task => ({ action: "service", phase, title, hint });
   const p = d.web!;
+  if (d.rehearsal && d.funding?.state === "ready" && p.issue === "provision" && d.pilot.limits && d.contracts.status === "unconfigured") {
+    if (d.rehearsal.complete) return ready("兩把 Passkey 驗證通過", "兩把憑證都屬於你的管理員帳號。交易仍暫停，未建立工單。正式執行時，每批都需重新核准。");
+    return d.rehearsal.id ? ready("請改用第二把 Passkey", "第一把已驗證。請在 5 分鐘內用同一帳號的另一把憑證完成驗證。") :
+      ready("驗證兩把 Passkey", "先核對兩批部署計畫，再依序使用兩把不同的 Passkey。這次只驗證憑證，不會建立工單、扣款或變更合約設定。");
+  }
   if (d.contracts.status === "stale" || d.owner && !d.ownerReady)
     return ready("設定需要重新核實", "站台設定與目前的授權不一致。已暫停部署，請由維運人員確認版本。");
   if (p.phase === "offline")

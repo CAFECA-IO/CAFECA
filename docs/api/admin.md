@@ -13,6 +13,7 @@
 一位已列入個人名冊的管理員可在 [開站檢查](../caloud-web-deployment.md) 以兩把不同的 Passkey 核准。以下端點均需在職 `admin` 權限。前端一次只顯示一項可執行的任務。
 
 - `GET /api/admin/activation` 回傳名冊資格、待確認提案、交付參照和 `web` 進度。前端依設定讀回結果和進度決定當前任務。進度包含批次、狀態、原因、已確認及總筆數、時間和內容摘要。心跳只用來判斷服務狀態。
+- `POST /api/admin/activation/check` 只供已領獎且尚未委派交易的專用試辦站驗證憑證。讀取 `GET /api/admin/activation` 的 `rehearsal`，以 `scope=activation`、`payload={ action: "check-keys", release, id }` 逐步取得新挑戰。第一步的 `id` 為 null，第二步用網站重新讀回的本輪識別，限同一管理員另一把已驗證憑證。成功回傳 `verified` 筆數與 `transactions=0`。不接受工單或匯入參數，不會將驗證結果寫成決議。
 - `POST /api/admin/activation/preview` 在網站端依用途與內容摘要查核交付檔案。部署和匯入不得由瀏覽器提供原始工單、RPC、簽署交易、私鑰或任意地址。
 - `POST /api/admin/activation` 以各自的新挑戰核准同一內容、基準版本、理由和提案。兩次須用同一帳號的不同已驗證憑證。異動、過期、重播或站台不符時拒絕。啟用時另以一次新挑戰讀回。
 - 兩批的部署與匯入各有獨立決議。背景服務只處理已核准的計畫，瀏覽器無權直接呼叫簽署或派送程序。授權過期後不能靠重新整理延長期限。
