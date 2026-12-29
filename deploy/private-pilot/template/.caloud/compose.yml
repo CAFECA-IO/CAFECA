@@ -1,0 +1,14 @@
+# Info: (20261229 - Luphia) 各站為不同專案。機構密鑰只透過本站 HTTPS 輸入。
+services:
+  rp:
+    build: .
+    expose: ["10003"]
+    environment:
+      CALOUD_ENV: ${CALOUD_ENV:-verify}
+      RP_HOST: ${RP_HOST:-}
+      RP_GATE_DIGEST: ${RP_GATE_DIGEST:-}
+      RP_WRAP: ${CALOUD_GEN_RP_WRAP:-}
+    volumes:
+      - private-rp-records:/srv/records
+volumes:
+  private-rp-records: {}

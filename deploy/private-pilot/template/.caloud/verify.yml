@@ -1,0 +1,7 @@
+# Info: (20261229 - Luphia) 執行目錄已含 SDK，驗證期間不下載或安裝其他程式。
+test:
+  image: node:24.22.1-bookworm-slim
+  command: node --test portal.test.mjs
+smoke:
+  - /
+  - /health

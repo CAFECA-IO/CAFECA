@@ -1,0 +1,20 @@
+{
+  "sdkRevision": "bae80faf5a9ee4cb4a0630a0bea931903eaabc90",
+  "sdk": {
+    "app/sdk/acceptance.ts": "e1f0d5ab052210c415408dcb2f65970173d0499b3e79f9e673f5fcd062a37471",
+    "app/sdk/cafeca-private.ts": "3b8c55cdf2357c27e1a4e97989ff28677c06a7cc11803a26c0e04bbc00ee1940",
+    "app/src/lib/acceptance.ts": "5fc4f59ff780cb65d5f958141696c9344c8a7edacc56c4078a74765858903b1d"
+  },
+  "esbuild": "0.28.2",
+  "jose": "6.3.0",
+  "modules": 53,
+  "files": {
+    "runtime.mjs": "a94c77e45b203ea89903ad3d0447dd70c0bca431a485e08ec3bb4c6e14452cd0",
+    "LICENSE-jose.md": "8078b0829d6c3e9ecde2f003e1966e4cad3efc6e7a640efbab0313cc166b1af1",
+    "portal.test.mjs": "692e8bb85005b962a5811006685931d551fac459efbe5948de175f25199a3233",
+    "Dockerfile": "e933e9fb2baa788f96840c4b6eb734255bf23b6edd2bddf915cb12005fc0eee2",
+    ".dockerignore": "389f2ea9a217401bd3576a57a55ab610bef0bbfd2d53ec0bccaa5106f53a40a2",
+    ".caloud/compose.yml": "fceea15914518ac208bb4c905317068acde8c7ff032b8efc07cae9cc3d4a5854",
+    ".caloud/verify.yml": "0b4e2c5c6aeb1005fee5ba7bebd6c1528214bbc462fb046da9394f4f9f195d27"
+  }
+}
