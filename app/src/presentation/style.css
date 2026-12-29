@@ -104,6 +104,8 @@ code { font: .87rem/1.8 ui-monospace, monospace; color: var(--ink); background: 
 .timer { justify-self: end; font-size: .82rem; color: var(--muted); font-variant-numeric: tabular-nums; margin-bottom: -.6rem }
 canvas, video { display: block; width: min(100%, 320px); aspect-ratio: 1; margin: auto; border-radius: 10px; background: #fff; object-fit: contain }
 video { background: #171221; width: 100%; aspect-ratio: 4/3 }
+/* Info: (20261229 - Luphia) qrcode 每一幀都寫入原圖的像素寬高。限制顯示尺寸，保留原始解析度及四周的白邊。 */
+.optical canvas { width: min(100%, 320px, 80svh) !important; height: auto !important }
 .optical { gap: .4rem }
 .sequence { font-size: .89rem; justify-content: center; font-variant-numeric: tabular-nums }
 .pair, .disclosure { padding: 1rem; background: var(--accent); color: var(--brand); border-radius: 1rem }

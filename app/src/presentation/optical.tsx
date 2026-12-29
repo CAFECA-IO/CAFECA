@@ -21,6 +21,8 @@ export function OpticalCode({ value, label }: { value: string; label: string }) 
   useEffect(() => {
     if (!canvas.current || !pieces[index]) return;
     void QRCode.toCanvas(canvas.current, pieces[index], {
+      // Info: (20261229 - Luphia) 版本 14-M 可容納 362 位元組。分幀含標頭最多 358，末張也沿用相同格數。
+      version: pieces.length > 1 ? 14 : undefined,
       errorCorrectionLevel: "M", margin: 4, scale: 9, color: { dark: "#171221", light: "#ffffff" },
     }).catch(() => setError(true));
     if (pause || pieces.length < 2) return;

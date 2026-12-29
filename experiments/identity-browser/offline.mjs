@@ -67,6 +67,38 @@ async function trust(p, status, pin, mode) {
   await wait(p, "簽發資料已保存");
 }
 
+// Info: (20261229 - Luphia) 直接讀取原始畫布會漏掉手機裁切。檢查白邊留在可見範圍，並從實際畫面擷取輪播碼。
+async function fitsScreen(canvas) {
+  const { box, fits } = await canvas.evaluate(el => {
+    const r = el.getBoundingClientRect();
+    const view = window.visualViewport;
+    return {
+      box: [r.x, r.y, r.width, r.height, el.width, el.height],
+      fits: view.scale === 1 && el.width === el.height && r.width > 0 && Math.abs(r.width - r.height) < 1 &&
+        r.left >= -1 && r.top >= -1 && r.right <= view.width + 1 && r.bottom <= view.height + 1 &&
+        document.documentElement.scrollWidth <= view.width + 1,
+    };
+  });
+  assert.ok(fits, "QR must fit the phone viewport without horizontal scrolling or zoom");
+  return box;
+}
+
+// Info: (20261229 - Luphia) 只在開始前捲動一次，讓較短的末張自動輪回首張，避免逐張重新置中掩蓋跳動。
+async function checkRotation(p) {
+  const canvas = p.locator("canvas:visible").first();
+  const counter = p.locator(".sequence span");
+  await counter.waitFor();
+  const total = Number((await counter.innerText()).split("/").at(-1));
+  assert.ok(total > 1);
+  await canvas.scrollIntoViewIfNeeded();
+  const initial = await fitsScreen(canvas);
+  for (let i = 0; i <= total; ++i) {
+    await wait(p, "輪播 " + (i % total + 1) + " / " + total);
+    await canvas.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))));
+    assert.deepEqual(await fitsScreen(canvas), initial, "QR moved or changed grid size during automatic playback");
+  }
+}
+
 async function snapshots(p) {
   const canvas = p.locator("canvas:visible").first();
   await p.waitForFunction(() => [...document.querySelectorAll("canvas")].some(c => c.width > 330 && c.offsetWidth));
@@ -74,6 +106,8 @@ async function snapshots(p) {
   const frames = [];
   for (let i = 1; i <= total; ++i) {
     if (total > 1) await wait(p, "手動 " + i + " / " + total);
+    await canvas.scrollIntoViewIfNeeded();
+    await fitsScreen(canvas);
     const uri = await canvas.evaluate(c => c.toDataURL());
     frames.push({ name: i + ".png", mimeType: "image/png", buffer: Buffer.from(uri.split(",")[1], "base64") });
     if (i < total) {
@@ -119,9 +153,12 @@ async function scanCamera(from, to, label) {
   await click(to, label);
   const video = to.locator("video");
   await video.waitFor();
+  await display.scrollIntoViewIfNeeded();
+  const initial = await fitsScreen(display);
   const end = Date.now() + 24000;
   while (Date.now() < end && await video.count()) {
-    const uri = await display.evaluate(c => c.toDataURL());
+    assert.deepEqual(await fitsScreen(display), initial, "QR moved while scanning");
+    const uri = "data:image/png;base64," + (await display.screenshot()).toString("base64");
     await to.evaluate(data => window.drawFrame(data), uri);
     await to.waitForTimeout(160);
   }
@@ -183,7 +220,8 @@ try {
   }
   async function instance(hash, width, standalone = false) {
     const context = await browser.newContext({
-      viewport: { width, height: 850 }, deviceScaleFactor: 1, locale: "zh-TW",
+      viewport: { width, height: width === 320 ? 568 : 780 }, deviceScaleFactor: width === 320 ? 1 : 2,
+      isMobile: true, hasTouch: true, locale: "zh-TW",
       reducedMotion: "reduce", colorScheme: width === 360 ? "dark" : "light", offline: standalone,
     });
     await context.route("**/*", request => {
@@ -199,7 +237,7 @@ try {
     await wait(page, standalone ? "單檔離線版" : "離線可用");
     return page;
   }
-  const a = await instance("sample", 390), b = await instance("verify", 360);
+  const a = await instance("sample", 320), b = await instance("verify", 360);
   const issuer = await instance("issue", 430), wallet = await instance("join", 375);
   const sample = await instance("sample", 320, true);
   // Info: (20261229 - Luphia) 只在本次建立的拋棄式目錄寫入合成資料，完整退出瀏覽器後才停止伺服器。
@@ -290,6 +328,8 @@ try {
   await b.emulateMedia({ reducedMotion: "no-preference" });
   await click(a, "建立 Passkey 並建立範例");
   await click(a, "顯示公開資料 QR");
+  await checkRotation(a);
+  console.log("PASS · mobile QR rotation through wraparound at default zoom, fixed size and position");
   await click(b, "加入簽發來源");
   await scanCamera(a, b, "掃描公開資料 QR");
   await wait(b, "加入示範來源");
