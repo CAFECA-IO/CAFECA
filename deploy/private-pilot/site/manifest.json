@@ -15,6 +15,6 @@
     "Dockerfile": "e933e9fb2baa788f96840c4b6eb734255bf23b6edd2bddf915cb12005fc0eee2",
     ".dockerignore": "389f2ea9a217401bd3576a57a55ab610bef0bbfd2d53ec0bccaa5106f53a40a2",
     ".caloud/compose.yml": "fceea15914518ac208bb4c905317068acde8c7ff032b8efc07cae9cc3d4a5854",
-    ".caloud/verify.yml": "0b4e2c5c6aeb1005fee5ba7bebd6c1528214bbc462fb046da9394f4f9f195d27"
+    ".caloud/verify.yml": "d6e8948c00ed0f437e646afd2f144d7e3ac7c824ce3226da11288f96e91928e1"
   }
 }

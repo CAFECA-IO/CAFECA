@@ -1,6 +1,7 @@
-# Info: (20261229 - Luphia) 執行目錄已含 SDK，驗證期間不下載或安裝其他程式。
+# Info: (20261229 - Luphia) Caloud 測試容器從 Git 根目錄執行，先進入組裝後的站台。
 test:
   image: node:24.22.1-bookworm-slim
+  setup: cd deploy/private-pilot/site
   command: node --test portal.test.mjs
 smoke:
   - /

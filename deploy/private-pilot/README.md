@@ -58,3 +58,9 @@ export CHROME_BIN="/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
 ## 獨立分支發布
 
 兩個專案均固定使用獨立分支 `deploy/private-pilot-bae80fa` 的已核對完整 commit，Caloud 根目錄填 `deploy/private-pilot/site`。重新組裝後請先用 `diff -r "$work/site" deploy/private-pilot/site` 核對八個檔案，包含兩份隱藏的 Caloud 設定。請勿直接部署原儲存庫的 `app`、本原始碼目錄或 `template`。解析結果應只有 `rp:10003`。兩個專案的 production 平台主機名須分開讀回，再新增各自的 CNAME。主網域、www 及任何既有服務都不需要改指向。
+
+Caloud 的建置目錄使用上述子目錄，測試沙箱則以儲存庫根目錄為起點。驗證計畫會先切換到組裝好的站台，再執行測試。從儲存庫根目錄可用下行重現。
+
+```sh
+(cd deploy/private-pilot/site && node --test portal.test.mjs)
+```
