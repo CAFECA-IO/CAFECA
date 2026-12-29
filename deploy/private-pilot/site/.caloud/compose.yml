@@ -2,6 +2,9 @@
 services:
   rp:
     build: .
+    # Info: (20261229 - Luphia) 明列服務預設額度，讓小型 Runner 也能按實際資源需求參與排程。
+    cpus: 1
+    mem_limit: 1g
     expose: ["10003"]
     environment:
       CALOUD_ENV: ${CALOUD_ENV:-verify}

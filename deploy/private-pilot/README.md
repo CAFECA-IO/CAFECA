@@ -64,3 +64,5 @@ Caloud 的建置目錄使用上述子目錄，測試沙箱則以儲存庫根目�
 ```sh
 (cd deploy/private-pilot/site && node --test portal.test.mjs)
 ```
+
+服務明列原有的 1 核、1 GiB 預設上限，讓 Caloud 排程時納入足額資源。另需注意驗證沙箱使用全平台建置設定。若日誌出現 `range of CPUs`，請核對所選 Runner 的實體核心數和建置上限，確認建置、測試與兩條健康檢查都能正常執行後再上線。保留其他專案和平台共用設定。
