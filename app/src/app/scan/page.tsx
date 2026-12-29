@@ -3,6 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useCallback, useState } from "react";
 import { parseDeeplink } from "@/lib/deeplink";
+import { presentationHref } from "@/lib/presentation-href";
 import { AppShell } from "@/components/app-shell";
 import { QrScanner } from "@/components/qr-scanner";
 import { CafecaMark } from "@/components/cafeca-logo";
@@ -66,7 +67,7 @@ function ScanBody() {
         </Button>
       )}
       {error && <Notice tone="danger">{error}</Notice>}
-      <a href="/present/index.html" referrerPolicy="no-referrer" className="inline-flex items-center gap-2 text-sm font-semibold text-brand">
+      <a href={presentationHref()} referrerPolicy="no-referrer" className="inline-flex items-center gap-2 text-sm font-semibold text-brand">
         <CafecaMark className="size-5" />開啟當面出示與查驗工具
       </a>
 

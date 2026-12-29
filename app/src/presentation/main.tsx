@@ -9,6 +9,7 @@ import { AuthorityPage } from "./authority";
 import { type Local, loadLocal } from "./storage";
 import { Action, Back, Brand, Heading, message, useTask } from "./ui";
 import { ProofError } from "./profile";
+import { build, monitorInstallation } from "./installation";
 
 const routes = ["home", "show", "verify", "sources", "sample", "join", "manage", "issue", "help"];
 function route() {
@@ -115,36 +116,11 @@ function App() {
     window.addEventListener("hashchange", navigate);
     return () => window.removeEventListener("hashchange", navigate);
   }, []);
-  useEffect(() => {
-    if (location.protocol === "file:") return;
-    const failed = () => status("尚未離線保存");
-    const t = window.setTimeout(failed, 12000);
-    async function ready() {
-      if (!("serviceWorker" in navigator)) return failed();
-      const url = new URL("./sw.js", location.href).href;
-      const scope = new URL("./", location.href).href;
-      const current = await navigator.serviceWorker.getRegistration(scope);
-      if (current?.scope !== scope || current.active?.scriptURL !== url) {
-        await navigator.serviceWorker.register(url, { scope, updateViaCache: "none" });
-      }
-      const registration = await navigator.serviceWorker.ready;
-      const worker = registration.active;
-      if (registration.scope !== scope || worker?.scriptURL !== url) return failed();
-      const channel = new MessageChannel();
-      channel.port1.onmessage = e => {
-        window.clearTimeout(t);
-        status(e.data === "CACHED" ? "離線可用" : "尚未離線保存");
-        channel.port1.close();
-      };
-      worker.postMessage("CHECK", [channel.port2]);
-    }
-    void ready().catch(failed);
-    return () => window.clearTimeout(t);
-  }, []);
+  useEffect(() => monitorInstallation(status), []);
   return <>
     <Brand offline={offline} />
     <main tabIndex={-1}><Page key={path} path={path} /></main>
-    <footer><span>當面查驗 · 測試版</span>{path !== "home" && <a href={path === "help" ? "#home" : "#help"}>{path === "help" ? "返回首頁" : "使用說明"}</a>}</footer>
+    <footer><span>當面查驗 · 測試版 {build?.slice(0, 8)}</span>{path !== "home" && <a href={path === "help" ? "#home" : "#help"}>{path === "help" ? "返回首頁" : "使用說明"}</a>}</footer>
   </>;
 }
 

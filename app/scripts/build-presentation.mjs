@@ -52,10 +52,14 @@ const document = [
   '<style>' + css + '</style></head><body><div id="root"><p>請開啟 JavaScript 以執行本機查驗。</p></div>',
   '<script>' + js + '</script></body></html>',
 ].join("");
-await save("index.html", document);
-await save("portable.html", document.replace(links, '<link rel="icon" href="data:image/svg+xml;base64,' + icon.toString("base64") + '">'));
 const template = await readFile("src/presentation/worker.js", "utf8");
+// Info: (20261229 - Luphia) 頁面、入口及快取共用同一版號。先算未嵌入版號的內容，避免摘要互相依賴。
+const portable = document.replace(links, '<link rel="icon" href="data:image/svg+xml;base64,' + icon.toString("base64") + '">');
+const version = hash(JSON.stringify([template, artifacts, document, portable])).slice(0, 20);
+const stamp = html => html.replace("<head>", '<head><meta name="cafeca-build" content="' + version + '">');
+await save("index.html", stamp(document));
+await save("portable.html", stamp(portable));
 const worker = template.replace("__ASSETS__", JSON.stringify(artifacts))
-  .replace("__VERSION__", hash(template + JSON.stringify(artifacts)).slice(0, 20));
+  .replace("__VERSION__", version);
 await save("sw.js", worker);
-console.log("CAFECA face-to-face · SHA-256", artifacts["index.html"]);
+console.log("CAFECA face-to-face", version, "· SHA-256", artifacts["index.html"]);

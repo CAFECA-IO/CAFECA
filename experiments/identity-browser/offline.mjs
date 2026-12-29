@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { createServer } from "node:http";
 import { once } from "node:events";
 import { chromium } from "playwright-core";
+import { checkUpdate } from "./offline-update.mjs";
 
 const assets = new URL("../../app/public/present/", import.meta.url);
 const types = new Map([
@@ -71,11 +72,13 @@ async function trust(p, status, pin, mode) {
 async function fitsScreen(canvas) {
   const { box, fits } = await canvas.evaluate(el => {
     const r = el.getBoundingClientRect();
+    const card = el.closest("main").getBoundingClientRect();
     const view = window.visualViewport;
     return {
       box: [r.x, r.y, r.width, r.height, el.width, el.height],
       fits: view.scale === 1 && el.width === el.height && r.width > 0 && Math.abs(r.width - r.height) < 1 &&
         r.left >= -1 && r.top >= -1 && r.right <= view.width + 1 && r.bottom <= view.height + 1 &&
+        r.left >= card.left && r.right <= card.right && r.width <= 321 &&
         document.documentElement.scrollWidth <= view.width + 1,
     };
   });
@@ -203,6 +206,7 @@ const browser = await chromium.launch(options);
 const tempRoot = await mkdtemp(join(tmpdir(), "cafeca-demo-"));
 const tempProfile = join(tempRoot, "profile");
 try {
+  await checkUpdate(browser, assets, types);
   const standaloneFile = pathToFileURL(join(tempRoot, "CAFECA-offline.html"));
   await copyFile(new URL("portable.html", assets), standaloneFile);
   server.listen(0, "127.0.0.1");

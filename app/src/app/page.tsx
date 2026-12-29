@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { CafecaMark, CafecaWordmark } from "@/components/cafeca-logo";
 import { ProofActions } from "@/components/proof-actions";
+import { presentationHref } from "@/lib/presentation-href";
 import { LandingCta } from "@/components/landing-cta";
 import { IdentityPreview } from "@/components/identity-preview";
 import { BudgetPreview } from "@/components/budget-preview";
@@ -88,7 +89,7 @@ export default function Landing() {
             </article>)}
           </div>
           <p className="mt-8 max-w-3xl text-sm leading-7 text-ink-2">當面查驗由雙方直接完成，無須 CAFECA 核准或連線 BORG。CAFECA 停止服務時，已保存的工具仍可驗證有效資料。網站代管登入、簽約和付款另外授權。</p>
-          <a href="/present/index.html#help" referrerPolicy="no-referrer" className="mt-5 inline-flex items-center gap-2 rounded-xl border border-brand/25 bg-surface px-5 py-3 font-semibold text-brand">
+          <a href={presentationHref("help")} referrerPolicy="no-referrer" className="mt-5 inline-flex items-center gap-2 rounded-xl border border-brand/25 bg-surface px-5 py-3 font-semibold text-brand">
             <CafecaMark className="size-5" />準備離線工具
           </a>
         </div>

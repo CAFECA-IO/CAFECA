@@ -30,6 +30,11 @@ function loadLocalDeployment(network: { key: string }) {
 const NETWORK = loadNetwork();
 loadLocalDeployment(NETWORK);
 
+// Info: (20261229 - Luphia) build:presentation 先產生頁面。僅執行 typegen 的乾淨目錄可能還沒有靜態檔。
+const presentation = path.join(process.cwd(), "public/present/index.html");
+const presentationBuild = existsSync(presentation)
+  ? readFileSync(presentation, "utf8").match(/<meta name="cafeca-build" content="([0-9a-f]{20})">/)?.[1] : undefined;
+
 // Info: (20261224 - Luphia) 掛載的身分資料、代表權佐證、文件和通訊紀錄只屬於執行中的環境。
 const runtimeOnly = ["./funding-ledger/**/*", "./deployment-inbox/**/*", "./deployment-outbox/**/*", "./deployment-authority/**/*",
   "./deployment-ledger/**/*", "**/*.web-commission.json", "./wallet-vault/**/*", "**/account.sealed",
@@ -43,6 +48,7 @@ const nextConfig: NextConfig = {
   ...(process.env.CAFECA_STANDALONE === "1" ? { output: "standalone" as const } : {}),
   env: {
     NEXT_PUBLIC_CAFECA_NETWORK: JSON.stringify(NETWORK),
+    NEXT_PUBLIC_PRESENTATION_BUILD: presentationBuild ?? "",
   },
   // Info: (20261004 - Luphia) PKCS#11（HSM）原生模組只在伺服器執行時載入，不打包
   serverExternalPackages: ["pkcs11js"],
@@ -83,6 +89,9 @@ const nextConfig: NextConfig = {
         { key: "Content-Security-Policy", value: "frame-ancestors 'none'; base-uri 'none'; form-action 'none'; object-src 'none'" },
         { key: "Cross-Origin-Opener-Policy", value: "same-origin" },
         { key: "Permissions-Policy", value: "camera=(self), microphone=(), geolocation=(), payment=()" },
+      ] },
+      { source: "/present/sw.js", headers: [
+        { key: "Cache-Control", value: "no-cache, no-store, must-revalidate" },
       ] },
       { source: "/sdk/:path*", headers: [{ key: "access-control-allow-origin", value: "*" }, { key: "cache-control", value: "public, max-age=300" }] },
       { source: "/authorize", headers: [
