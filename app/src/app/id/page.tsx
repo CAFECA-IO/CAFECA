@@ -4,17 +4,16 @@ import { ListSkeleton } from "@/components/skeleton";
 import { CheckIcon } from "@/components/icons";
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import type { Address } from "viem";
 import { KeyClass } from "@/lib/config";
 import { identityMe } from "@/lib/client";
-import { buildDeeplink } from "@/lib/deeplink";
 import { AppShell } from "@/components/app-shell";
 import { CafecaMark } from "@/components/cafeca-logo";
-import { FlipCard, Info, useQr } from "@/components/flip-card";
+import { FlipCard, Info } from "@/components/flip-card";
+import { ProofActions } from "@/components/proof-actions";
 import { useWallet } from "@/components/wallet-provider";
-import { Button, cx, short } from "@/components/ui";
+import { cx } from "@/components/ui";
 
-/** Info: (20261207 - Luphia) 預設首頁：數位身分證（正面身分資料、背面身分 QR）與身分保護檢查 */
+/** Info: (20261229 - Luphia) 身分摘要與當面出示入口。分享代稱及地址需在聯絡人頁另行操作。 */
 export default function IdPage() {
   return (
     <AppShell title="數位身分證">
@@ -24,7 +23,7 @@ export default function IdPage() {
 }
 
 function IdBody() {
-  const { wallet, chain, handle } = useWallet();
+  const { wallet, chain } = useWallet();
   const w = wallet!;
   const [flipped, setFlipped] = useState(false);
   const [keys, setKeys] = useState<{ devices: number; cards: number } | null>(null);
@@ -48,14 +47,15 @@ function IdBody() {
     <>
       <div className="mx-auto aspect-[5/8] w-[82%]">
         <FlipCard flipped={flipped} onFlip={() => setFlipped(!flipped)} label="數位身分證"
-          front={<IdFront name={name} handle={handle} level={chain.level} guardian={!!chain.guardian} card={chain.masterMode} createdAt={w.createdAt} address={w.address} />}
-          back={<IdBack handle={handle} address={w.address} />}
+          front={<IdFront name={name} level={chain.level} guardian={!!chain.guardian} card={chain.masterMode} createdAt={w.createdAt} />}
+          back={<IdBack />}
         />
       </div>
 
-      <Button className="w-full" onClick={() => setFlipped(!flipped)}>
-        {flipped ? "翻回正面" : "出示身分 QR code"}
-      </Button>
+      <ProofActions compact />
+      <p className="text-center text-sm text-ink-2">
+        只想加好友？<Link href="/chat#share-contact" className="font-semibold text-brand">分享聯絡方式</Link>
+      </p>
 
       <section className="rounded-3xl border border-line bg-surface p-4">
         <div className="mb-2 text-[15px] font-semibold">身分保護</div>
@@ -79,8 +79,9 @@ function IdBody() {
   );
 }
 
-function IdFront({ name, handle, level, guardian, card, createdAt, address }: { name?: string; handle: string | null; level: number; guardian: boolean; card: boolean; createdAt: number; address: Address }) {
-  const initial = (name ?? handle ?? address.slice(2, 3)).slice(0, 1).toUpperCase();
+function IdFront({ name, level, guardian, card, createdAt }: { name?: string; level: number; guardian: boolean; card: boolean; createdAt: number }) {
+  const characters = Array.from(name ?? "");
+  const initial = characters.length > 1 ? characters[0].toUpperCase() : "";
   return (
     <div className="relative flex h-full flex-col overflow-hidden rounded-[28px] border border-white/10 bg-gradient-to-b from-[#40245f] via-[#2a1c4a] to-[#1b1432] p-5 text-white shadow-[0_24px_60px_-24px_rgba(239,93,168,0.6)]">
       <div className="pointer-events-none absolute -right-16 -top-16 size-56 rounded-full bg-[#ef5da8]/35 blur-3xl" />
@@ -98,10 +99,10 @@ function IdFront({ name, handle, level, guardian, card, createdAt, address }: { 
 
       <div className="relative mt-6 flex flex-col items-center">
         <div className="rounded-full bg-gradient-to-br from-[#f69a5a] to-[#ef5da8] p-[3px]">
-          <div className="grid size-24 place-items-center rounded-full bg-[#2a1c4a] text-4xl font-bold">{initial}</div>
+          <div className="grid size-24 place-items-center rounded-full bg-[#2a1c4a] text-4xl font-bold">{initial || <CafecaMark className="size-12" />}</div>
         </div>
-        <div className="mt-4 text-center text-[22px] font-bold tracking-wide">{name ?? (level >= 2 ? "已實名驗證" : "尚未實名")}</div>
-        <div className="text-sm text-white/70">{handle ? `@${handle}` : "尚未設定代稱"}</div>
+        <div className="mt-4 text-center text-[22px] font-bold tracking-wide">{initial ? initial + "••" : "我的數位身分"}</div>
+        <div className="text-sm text-white/70">帳戶摘要 · 不作為身分證明</div>
         <span className={cx("mt-3 rounded-full px-3 py-1 text-xs font-semibold", level >= 2 ? "bg-[#4fd8a2]/20 text-[#7ff0c1]" : "bg-white/10 text-white/70")}>
           {level >= 2 ? "L2 實名驗證" : "L0 未實名"}
         </span>
@@ -111,15 +112,14 @@ function IdFront({ name, handle, level, guardian, card, createdAt, address }: { 
         <Info k="建立於" v={new Date(createdAt).toLocaleDateString("zh-TW")} />
         <Info k="平臺備援" v={guardian ? "已啟用" : "未啟用"} />
         <Info k="實體卡" v={card ? "已綁定" : "未持有"} />
-        <Info k="身分地址" v={<span className="font-mono text-xs">{short(address, 4)}</span>} />
+        <Info k="聯絡方式" v="預設隱藏" />
       </dl>
-      <div className="relative mt-4 text-center text-[11px] text-white/50">點一下卡片出示 QR code</div>
+      <div className="relative mt-4 text-center text-[11px] text-white/70">點一下卡片查看當面出示方式</div>
     </div>
   );
 }
 
-function IdBack({ handle, address }: { handle: string | null; address: Address }) {
-  const qr = useQr(buildDeeplink(handle ? { action: "id", handle } : { action: "id", address }));
+function IdBack() {
   return (
     <div className="relative isolate flex h-full flex-col items-center rounded-[28px] border border-white/10 bg-gradient-to-b from-[#2a1c4a] to-[#1b1432] p-5 text-white overflow-hidden">
       {/* Deprecated: (20261220 - Luphia) remove eslint-disable */}
@@ -127,16 +127,12 @@ function IdBack({ handle, address }: { handle: string | null; address: Address }
       <img src="/id-whale-dive.svg" alt="" aria-hidden className="pointer-events-none absolute inset-0 -z-10 size-full object-cover" />
       <div className="flex w-full items-center justify-between">
         <CafecaMark className="size-6" />
-        <span className="text-[10px] tracking-[0.2em] text-white/60">SHOW MY ID</span>
+        <span className="text-[10px] tracking-[0.2em] text-white/60">CAFECA</span>
       </div>
-      <div className="mt-6 text-lg font-semibold">出示我的身分</div>
-      <div className="text-sm text-white/70">{handle ? `@${handle}` : short(address, 6)}</div>
-      {qr && (
-        // Deprecated: (20261220 - Luphia) remove eslint-disable
-        // eslint-disable-next-line @next/next/no-img-element
-        <img src={qr} alt="身分 QR code" className="mt-5 w-[82%] rounded-2xl bg-white p-2.5" data-testid="id-qr" />
-      )}
-      <p className="mt-auto text-center text-[11px] leading-relaxed text-white/60">對方掃描後可以加你為聯絡人、開始聊天。QR code 不含任何個資。</p>
+      <CafecaMark className="mt-auto size-14" />
+      <div className="mt-5 text-lg font-semibold">出示一項證明</div>
+      <p className="mt-3 text-center text-sm leading-6 text-white/80">按下方「出示證明」，讓對方用自己的裝置查驗。先核對用途與內容，再決定是否出示。</p>
+      <p className="mt-auto text-center text-xs text-white/70">點一下卡片翻回正面</p>
     </div>
   );
 }

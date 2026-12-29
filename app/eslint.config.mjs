@@ -42,6 +42,7 @@ const eslintConfig = defineConfig([
     "next-env.d.ts",
     // Info: (20261220 - Luphia) postinstall 複製的第三方 WASM 載入器。
     "public/mediapipe/**",
+    "public/present/**",
   ]),
 ]);
 

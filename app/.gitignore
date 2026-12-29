@@ -67,3 +67,6 @@ rp-key.json
 **/*.web-commission.json
 **/funding-ledger
 **/account.sealed
+
+# Info: (20261229 - Luphia) 由 build:presentation 產出可獨立保存的離線工具。
+/public/present/

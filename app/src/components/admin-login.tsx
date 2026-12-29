@@ -1,6 +1,8 @@
 "use client";
 
 import { SkeletonText } from "./skeleton";
+import { CafecaMark } from "./cafeca-logo";
+import { LoginIcon } from "./login-icon";
 import Link from "next/link";
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { b64urlDecode, b64urlEncode } from "@/lib/webauthn";
@@ -160,7 +162,7 @@ export function Enrollment({ invite = false, expiresAt, onDone }: { invite?: boo
       {end && <p className="text-xs text-ink-3">請於 {new Date(end).toLocaleString("zh-TW")} 前完成</p>}
       <Button type="submit" className="w-full" busy={busy} disabled={!begin && ((!invite && !name.trim()) || !token.trim())}
         testId={confirm ? "bootstrap-confirm" : begin ? "bootstrap-submit" : "bootstrap-check"}>
-        {confirm ? "繼續測試這把 Passkey" : begin ? "建立 Passkey" : "驗證" + label}
+        <CafecaMark className="size-5" />{confirm ? "繼續測試這把 Passkey" : begin ? "建立 Passkey" : "驗證" + label}
       </Button>
       {begin && !confirm && <Button variant="ghost" disabled={busy} onClick={() => { setBegin(undefined); setError(""); }}>返回修改</Button>}
       {error && <p role="alert" className="break-words text-sm text-danger">{error}</p>}
@@ -202,7 +204,7 @@ export function AdminLogin({ title, onDone }: { title: string; onDone: () => voi
         ) : setup === "complete" ? (
           <div className="space-y-3">
             <Button className="w-full" busy={busy} testId="staff-login" onClick={login}>
-              以 Passkey 登入
+              <LoginIcon />以 Passkey 登入
             </Button>
             <p className="text-xs text-ink-3">請選擇「CAFECA 管理後台」的 Passkey。</p>
           </div>

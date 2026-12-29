@@ -13,6 +13,7 @@ deployments/*.json
 !deployments/networks.json
 models
 public/mediapipe
+public/present
 *.log
 .DS_Store
 tsconfig.tsbuildinfo

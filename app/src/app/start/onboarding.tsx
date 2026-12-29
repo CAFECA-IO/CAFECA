@@ -8,8 +8,9 @@ import { DEPLOYMENT, NETWORK } from "@/lib/config";
 import { knownIdentities, loginWithDevicePasskey, registerIdentity, saveWallet } from "@/lib/client";
 import { registerPasskey, type PasskeyInfo } from "@/lib/webauthn";
 import { CardPreviewTrigger } from "@/components/card-preview";
-import { PasskeyIcon } from "@/components/icons";
-import { CafecaMarkGradient } from "@/components/cafeca-logo";
+import { CafecaMark, CafecaWordmark } from "@/components/cafeca-logo";
+import { LoginIcon } from "@/components/login-icon";
+import { VerifyWithoutAccount } from "@/components/proof-actions";
 import { useWallet } from "@/components/wallet-provider";
 import { Button, Notice, Panel, Spinner, errMsg, short, useToast } from "@/components/ui";
 
@@ -105,12 +106,12 @@ export default function Onboarding({ mode }: { mode: "open" | "pilot" | "closed"
 
   const loginBtn = (
     <Button key="login" className="w-full" variant={known || mode !== "open" ? "primary" : "secondary"} onClick={login} busy={busy === "login"} disabled={!!busy}>
-      <PasskeyIcon className="size-5" /> 以此裝置的 Passkey 登入
+      <LoginIcon /> 以此裝置的 Passkey 登入
     </Button>
   );
   const createBtn = mode === "open" && (
     <Button key="create" className="w-full" variant={known ? "secondary" : "primary"} onClick={() => create()} busy={busy === "create"} disabled={!!busy}>
-      建立新的數位身分
+      <CafecaMark className="size-5" /> 建立新的數位身分
     </Button>
   );
 
@@ -118,13 +119,13 @@ export default function Onboarding({ mode }: { mode: "open" | "pilot" | "closed"
     <div className="mx-auto flex min-h-dvh max-w-md flex-col px-5 pb-10 pt-10">
       <div className="mb-8">
         <Link href="/" className="inline-flex items-center gap-2">
-          <CafecaMarkGradient className="size-7" />
-          <span className="text-gradient text-sm font-semibold tracking-[0.3em]">CAFECA</span>
+          <CafecaWordmark />
         </Link>
         <h1 className="mt-2 text-[28px] font-bold leading-tight">你的數位身分證</h1>
         <p className="mt-2 text-[15px] text-ink-2">
-          不需要帳號密碼，也不需要第三方登入：你裝置上的 FIDO2 金鑰就是你的身分。
+          用 Passkey 登入個人帳戶，管理裝置、簽署文件或與他人對話。
         </p>
+        {!busy && <VerifyWithoutAccount />}
       </div>
 
       <CardPreviewTrigger disabled={!!busy} />
@@ -146,7 +147,7 @@ export default function Onboarding({ mode }: { mode: "open" | "pilot" | "closed"
         <div className="mb-4 space-y-3" data-testid="orphan-passkey">
           {mode === "pilot" ? (
             <Button className="w-full" onClick={() => create(orphan)} busy={busy === "create"} disabled={!!busy}>
-              登記核准的驗收身分
+              <CafecaMark className="size-5" /> 登記核准的驗收身分
             </Button>
           ) : legacy && DEPLOYMENT.legacyFactory ? (
             <>
@@ -157,7 +158,7 @@ export default function Onboarding({ mode }: { mode: "open" | "pilot" | "closed"
                 如果這把 Passkey 是後來才加入身分的裝置，請改用當初建立身分的那台裝置恢復，再把這台加回去。
               </Notice>
               <Button className="w-full" onClick={() => create(orphan, { legacy: true })} busy={busy === "create"} disabled={!!busy}>
-                <PasskeyIcon className="size-5" /> 恢復原本的身分 {short(legacy.address, 4)}
+                <CafecaMark className="size-5" /> 恢復原本的身分 {short(legacy.address, 4)}
               </Button>
             </>
           ) : (
@@ -167,7 +168,7 @@ export default function Onboarding({ mode }: { mode: "open" | "pilot" | "closed"
                 建立身分；代稱與實名驗證需要重新設定。
               </Notice>
               <Button className="w-full" onClick={() => create(orphan)} busy={busy === "create"} disabled={!!busy}>
-                <PasskeyIcon className="size-5" /> 用這把 Passkey 建立身分
+                <CafecaMark className="size-5" /> 用這把 Passkey 建立身分
               </Button>
             </>
           )}

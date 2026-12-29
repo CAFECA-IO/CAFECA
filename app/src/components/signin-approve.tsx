@@ -12,7 +12,8 @@ import { newChannel, storeChannel } from "@/lib/channel-store";
 import { CREDENTIAL_CLAIMS, DOC_TYPE_LABEL, type CredentialClaim, type DocType, type KycCredential } from "@/lib/kyc-credential";
 import { channelString, claimsString, encodePayload, signInHash, signInTypedData, type Claim, type SignInError, type SignInMessage, type SignInRequest, type SignInResponse } from "@/lib/signin";
 import { CafecaTile } from "./cafeca-logo";
-import { PasskeyIcon, CheckIcon, XIcon } from "./icons";
+import { LoginIcon } from "./login-icon";
+import { CheckIcon, XIcon } from "./icons";
 import { useWallet } from "./wallet-provider";
 import { Badge, Button, Notice, Switch, cx, errMsg, short } from "./ui";
 import { sign1271 } from "@/lib/keyring";
@@ -410,11 +411,11 @@ export function SignInApprove({ request }: { request: SignInRequest }) {
           拒絕
         </Button>
         <Button onClick={approve} busy={busy === "approve"} disabled={!!busy || expired} testId="signin-approve-btn">
-          <PasskeyIcon className="size-5" /> 登入
+          <LoginIcon /> 登入
         </Button>
       </div>
       <div className="flex items-center justify-center gap-1.5 text-[11px] text-ink-3">
-        <CafecaTile className="size-3.5" rounded="rounded" /> Sign in with CAFECA · 網站不需向 CAFECA 註冊
+        <CafecaTile className="size-3.5" /> Sign in with CAFECA · 本機示範
       </div>
     </div>
   );

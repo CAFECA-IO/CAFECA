@@ -11,13 +11,13 @@ export const dynamic = "force-dynamic";
 
 export const metadata: Metadata = {
   title: "CAFECA 數位身分證",
-  description: "用 Passkey 登入，管理個人或企業簽署、私人文字與 AI 代理授權。",
+  description: "當面出示證明，獨立離線查驗。另可用 Passkey 登入，管理個人或企業簽署、私人文字與 AI 代理授權。",
 };
 
 export const viewport: Viewport = {
   width: "device-width",
   initialScale: 1,
-  themeColor: "#8e3fa0",
+  themeColor: "#77338a",
 };
 
 export default async function RootLayout({ children }: LayoutProps<"/">) {

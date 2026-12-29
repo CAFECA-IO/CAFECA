@@ -10,7 +10,7 @@ import { cx, errMsg, inputCls, useToast } from "./ui";
 /**
  * Info: (20260927 - Luphia)
  * 地址／@代稱輸入框，右側附相機掃描按鈕。
- * 可掃描 CAFECA 收款 QR（pay 深連結，會一併帶出金額）、身分 QR（id）、EIP-681 或純地址。
+ * 可掃描 CAFECA 收款 QR（pay 深連結，會一併帶出金額）、聯絡 QR（id）、EIP-681 或純地址。
  */
 export function AddressInput({
   value,
@@ -65,7 +65,7 @@ export function AddressInput({
         <div className="fixed inset-0 z-[60] flex items-end justify-center bg-black/60 p-4 backdrop-blur-sm sm:items-center" role="dialog" aria-label="掃描 QR code">
           <div className="rise w-full max-w-sm rounded-3xl border border-line bg-surface p-4">
             <div className="mb-3 text-[15px] font-semibold">掃描收款人 QR code</div>
-            <QrScanner onResult={onResult} onClose={() => setScanning(false)} hint="將收款 QR 或身分 QR 放進框內" />
+            <QrScanner onResult={onResult} onClose={() => setScanning(false)} hint="將收款 QR 或聯絡 QR 放進框內" />
           </div>
         </div>
       )}

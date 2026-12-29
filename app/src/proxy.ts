@@ -10,9 +10,13 @@ const allowed = new Set([
   "/.well-known/oauth-authorization-server",
 ]);
 
+// Info: (20261229 - Luphia) 只允許靜態離線工具在網站停寫時載入，登入、交易和其他 API 繼續套用原限制。
+const portable = new Set(["index.html", "portable.html", "manifest.webmanifest", "mark-192.png", "mark-512.png", "sw.js"].map(name => "/present/" + name));
+
 // Info: (20261224 - Luphia) 站台鎖定時禁止建立登入挑戰及寫入活動紀錄。
 export async function proxy(req: NextRequest) {
   const path = req.nextUrl.pathname;
+  if ((req.method === "GET" || req.method === "HEAD") && portable.has(path)) return NextResponse.next();
   const legacy = path === "/sdk/cafeca-connect.js" || (path.startsWith("/dl/") &&
     !["/dl/pair", "/dl/id", "/dl/ticket", "/dl/recover", "/dl/pay"].includes(path));
   if (legacy && !(await allowLegacy())) {

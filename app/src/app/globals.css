@@ -1,4 +1,5 @@
 @import "tailwindcss";
+@import "../components/cafeca-logo.css";
 
 /* Info: (20260927 - Luphia) CAFECA 色彩：取自卡片設計（紫 → 洋紅 → 橘） */
 :root {
@@ -9,7 +10,7 @@
   --ink: #1d1b2c;
   --ink-2: #5d5a72;
   --ink-3: #8f8ca3;
-  --brand: #8e3fa0;
+  --brand: #77338a;
   --brand-2: #c0428e;
   --brand-3: #f0a040;
   --brand-ink: #ffffff;
@@ -84,11 +85,6 @@ body {
   background: linear-gradient(200deg, var(--brand-3) 0%, var(--brand-2) 45%, var(--brand) 100%);
 }
 
-/* Info: (20260927 - Luphia) 標誌與 app 圖示的漸層（取自品牌原稿：左上橘 → 右下洋紅） */
-.logo-gradient {
-  background: linear-gradient(135deg, #f18344 0%, #e0608a 50%, #d537a6 100%);
-}
-
 .text-gradient {
   background: linear-gradient(90deg, var(--brand) 0%, var(--brand-2) 60%, var(--brand-3) 100%);
   -webkit-background-clip: text;
@@ -108,6 +104,8 @@ body {
 
 /* Info: (20260927 - Luphia) ───────── App 內頁（登入後）：深紫夜色主題，參考設計稿 ───────── */
 html.app-dark {
+  --cafeca-logo: #da97ec;
+  --cafeca-type: #f9f4fd;
   --bg: #17122b;
   --surface: #221a3d;
   --surface-2: #2c2350;

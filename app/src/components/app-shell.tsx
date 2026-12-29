@@ -10,8 +10,10 @@ import { useWallet } from "./wallet-provider";
 import { useInbox } from "./inbox-provider";
 import { NoticeBell } from "./notice-bell";
 import { CafecaTile } from "./cafeca-logo";
+import { LoginIcon } from "./login-icon";
+import { VerifyWithoutAccount } from "./proof-actions";
 import { TermsGate } from "./terms-gate";
-import { PasskeyIcon, ScanIcon } from "./icons";
+import { ScanIcon } from "./icons";
 import { Badge, Button, cx, Notice, errMsg, useToast } from "./ui";
 
 /** Info: (20261207 - Luphia) match：哪些路徑屬於這個分頁（設定分頁涵蓋實名、裝置、卡片、公司） */
@@ -135,8 +137,9 @@ export function AppShell({
                 }
               }}
             >
-              <PasskeyIcon className="size-5" /> 以 Passkey 解鎖
+              <LoginIcon /> 以 Passkey 解鎖
             </Button>
+            <VerifyWithoutAccount />
             <button className="text-sm text-ink-3 hover:text-brand" onClick={signOut}>
               不是你？登出並切換身分
             </button>

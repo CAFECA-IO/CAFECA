@@ -1,5 +1,9 @@
 # CAFECA 個人數位身分證（Next.js 16）
 
+首頁「出示證明」與「查驗他人」連到獨立的[當面查驗工具](../docs/offline-presentation.md)，不需站台帳號、合約或登入設定。`npm run build:presentation` 會在 `public/present/` 產生可獨立提供的靜態工具和單檔 `portable.html`。`npm run dev` 和 `npm run build` 都會先執行這項建置。修改 `src/presentation/` 時請重建，瀏覽器使用的舊快取會在關閉原分頁後更新。
+
+登入、確認登入與解鎖按鈕沿用[臉部與指紋融合的圖示](src/components/login-icon.tsx)。頁首、卡片、出示與查驗按鈕使用新版 [CAFECA 標誌](src/components/cafeca-logo.tsx)。修改品牌向量後執行 `npm run brand:icons` 產生網頁圖示、Apple 圖示與[完整字標](public/brand/cafeca.svg)，然後重新建置離線工具。
+
 以 Passkey 登入，使用個人與企業文件簽署、私人文字、一般聊天和代理服務。網站掛失和鏈上權限分開查驗。BOLT 代理服務預算尚未開啟真實交易。
 
 [本機設定、權限、證據包與瀏覽器驗收](../docs/identity-implementation.md) · [平台策略](../docs/digital-identity-strategy.md) · [機構串接](../docs/integration.md) · [系統換鑰與治理](../docs/identity-services.md)

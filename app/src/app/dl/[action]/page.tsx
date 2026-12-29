@@ -9,6 +9,7 @@ import { parseDeeplink, type AuthLink, type Deeplink, type PairLink, type SignLi
 import { api } from "@/lib/client";
 import { AppShell } from "@/components/app-shell";
 import { CafecaTile } from "@/components/cafeca-logo";
+import { LoginIcon } from "@/components/login-icon";
 import { PairApprove } from "@/components/pair-approve";
 import { SignInApprove } from "@/components/signin-approve";
 import { ChannelApprove } from "@/components/channel-approve";
@@ -101,7 +102,7 @@ function AuthPage({ link, hasWallet }: { link: AuthLink; hasWallet: boolean }) {
               <span className="font-mono">{new URL(link.request.domain).host}</span> 想以 CAFECA 身分登入，但這台裝置還沒有登入 CAFECA。先建立或登入身分，完成後會回到這個畫面。
             </Notice>
             <Link href={`/start?next=${encodeURIComponent(next)}`} className="block">
-              <Button className="w-full">建立或登入 CAFECA 身分</Button>
+              <Button className="w-full"><LoginIcon />建立或登入 CAFECA 身分</Button>
             </Link>
           </div>
         )}

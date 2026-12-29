@@ -3,6 +3,7 @@
   "private": true,
   "type": "module",
   "scripts": {
+    "test:offline": "cd ../../app && node scripts/build-presentation.mjs && node ../experiments/identity-browser/offline.mjs",
     "test": "cd ../../app && node --conditions react-server --import tsx ../experiments/identity-browser/check.mjs",
     "test:pilot": "cd ../../app && node --conditions react-server --import tsx ../experiments/identity-browser/activation.mjs pilot",
     "test:web-service": "cd ../../app && node --conditions react-server --import tsx ../experiments/identity-browser/web-service.mjs",

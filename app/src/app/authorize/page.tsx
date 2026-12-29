@@ -1,4 +1,4 @@
-import { CafecaTile } from "@/components/cafeca-logo";
+import { CafecaWordmark } from "@/components/cafeca-logo";
 import { preview, uriPrefix } from "@/server/federation/grants";
 import { Approval } from "./approval";
 
@@ -13,7 +13,7 @@ export default async function Authorize({ searchParams }: PageProps<"/authorize"
   return (
     <main className="mx-auto flex min-h-dvh max-w-md flex-col justify-center gap-6 px-5 py-10">
       <header className="flex items-center gap-2 text-lg font-semibold">
-        <CafecaTile className="size-8" /> CAFECA <span className="ml-auto text-sm font-normal text-ink-2">隱私登入</span>
+        <CafecaWordmark /><span className="ml-auto text-sm font-normal text-ink-2">隱私登入</span>
       </header>
       {details ? <Approval {...details} requestRef={ref} clientId={clientId} /> : (
         <section className="space-y-3 rounded-2xl border border-line bg-surface p-6">

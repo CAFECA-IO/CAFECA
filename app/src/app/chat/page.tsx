@@ -21,6 +21,7 @@ import { useWallet } from "@/components/wallet-provider";
 import { Badge, Button, Notice, Panel, Spinner, cx, errMsg, inputCls, short, useToast } from "@/components/ui";
 import { AddressInput } from "@/components/address-input";
 import { ContactsPanel, InvitesPanel, type Overview } from "./contacts";
+import { ShareContact } from "./share-contact";
 import { useConfirm } from "@/components/admin-ui";
 
 /**
@@ -321,7 +322,7 @@ function ChatBody({ room, setRoom }: { room: RoomItem | null; setRoom: (r: RoomI
 
   if (!linked) {
     return (
-      <><PrivateEntry /><Panel title="啟用一般聊天">
+      <><PrivateEntry />{wallet && <ShareContact address={wallet.address} handle={handle} />}<Panel title="啟用一般聊天">
         <p className="mb-3 text-sm text-ink-2">
           聊天、視訊通話與檔案分享透過 DropHere 的 CAFECA Room 傳送。第一次使用時，請以 Passkey 授權 drophere.io 以你的 CAFECA 身分登入；之後不需要再授權。
         </p>
@@ -389,6 +390,7 @@ function ChatBody({ room, setRoom }: { room: RoomItem | null; setRoom: (r: RoomI
 
       {overview && <InvitesPanel data={overview} reload={loadOverview} />}
       {overview && <ContactsPanel data={overview} reload={loadOverview} onMessage={(p) => openPeer(p)} onCall={(p) => openPeer(p, true)} />}
+      {wallet && <ShareContact address={wallet.address} handle={handle} />}
 
       <Panel
         title="用戶"

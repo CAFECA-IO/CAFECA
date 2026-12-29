@@ -6,6 +6,10 @@
 
 [私密登入 A](../docs/integration.md)由 CAFECA 簽發。獨立證明 B、電路、相依套件與測試資料全在此目錄。正式網站拒絕 B 的註冊和授權，部署無須安裝本目錄的相依套件。
 
+## 當面出示與獨立查驗
+
+依[離線驗收說明](../docs/offline-presentation.md)安裝 `app` 及 `experiments/identity-browser` 的相依套件，再從本目錄執行 `npm --prefix identity-browser run test:offline`。預設使用本機 Chrome，可用 `CHROME_BIN` 指定瀏覽器。測試會先停止本機靜態伺服器，隨後使用隔離的瀏覽器環境、虛擬 Passkey、合成相機影像和本機 QR 圖片完成出示、取消、重複提交、更新和撤銷查核。不需要 Anvil、CAFECA 帳號、外部簽發者或真實相機。
+
 ## 應用與合約
 
 使用 Node.js 24、已安裝的專案相依套件與 Foundry。下列命令從專案根目錄執行。

@@ -76,6 +76,14 @@ const nextConfig: NextConfig = {
       { key: "access-control-expose-headers", value: "www-authenticate, mcp-session-id, retry-after" },
     ];
     return [
+      { source: "/present/:path*", headers: [
+        { key: "Referrer-Policy", value: "no-referrer" },
+        { key: "X-Frame-Options", value: "DENY" },
+        { key: "X-Content-Type-Options", value: "nosniff" },
+        { key: "Content-Security-Policy", value: "frame-ancestors 'none'; base-uri 'none'; form-action 'none'; object-src 'none'" },
+        { key: "Cross-Origin-Opener-Policy", value: "same-origin" },
+        { key: "Permissions-Policy", value: "camera=(self), microphone=(), geolocation=(), payment=()" },
+      ] },
       { source: "/sdk/:path*", headers: [{ key: "access-control-allow-origin", value: "*" }, { key: "cache-control", value: "public, max-age=300" }] },
       { source: "/authorize", headers: [
         { key: "Referrer-Policy", value: "no-referrer" },

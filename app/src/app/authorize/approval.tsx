@@ -2,6 +2,7 @@
 
 import { useState, useSyncExternalStore } from "react";
 import { Button, Notice } from "@/components/ui";
+import { LoginIcon } from "@/components/login-icon";
 import { b64urlDecode, b64urlEncode } from "@/lib/webauthn";
 import { localCredentialHints } from "@/lib/local-wallet";
 
@@ -81,8 +82,8 @@ export function Approval(p: Details) {
       <Notice tone="brand">本次不提供錢包地址、全站代稱或聯絡資料，也不授權交易。</Notice>
       {error && <div role="alert"><Notice tone="danger">{error}</Notice></div>}
       <div className="grid gap-2">
-        <Button busy={busy} disabled={incomplete} onClick={() => submit(true)}>用 Passkey 確認登入</Button>
-        {local && <Button variant="secondary" disabled={busy || incomplete} onClick={() => submit(true, true)}>使用本機錢包的 Passkey</Button>}
+        <Button busy={busy} disabled={incomplete} onClick={() => submit(true)}><LoginIcon />用 Passkey 確認登入</Button>
+        {local && <Button variant="secondary" disabled={busy || incomplete} onClick={() => submit(true, true)}><LoginIcon />使用本機錢包的 Passkey</Button>}
         <Button variant="ghost" disabled={busy} onClick={() => submit(false)}>取消並返回網站</Button>
       </div>
     </section>

@@ -4,6 +4,8 @@ import { useState } from "react";
 import { CafecaMark } from "./cafeca-logo";
 
 const examples = [
+  { label: "當面出示", actor: "只出示一項", for: "年滿 18 歲", card: "當面查驗", title: "活動入場", detail: "接收方身分未核實 · 對方聲明不留存", amount: "限本次",
+    note: "會提供年齡條件、簽發者及驗章資料。姓名、生日與帳戶地址不會交付。" },
   { label: "個人簽署", actor: "以本人身分", for: "林予安", card: "個人文件", title: "設計服務委託書", detail: "第 2 版 · 1 份附件", amount: "NT$ 8,000",
     note: "我簽署後，等待相對人確認。這份簽章不會付款。" },
   { label: "企業覆核", actor: "代表企業", for: "海嶼設計", card: "代表權已核對", title: "辦公設備採購合約", detail: "第 3 版 · 2 份附件", amount: "NT$ 24,000",
@@ -34,7 +36,7 @@ export function IdentityPreview() {
       <p className="mt-1 text-xs text-ink-2">{item.detail}</p>
       <p className="mt-4 min-h-14 border-t border-line pt-3 text-sm leading-6 text-ink-2">{item.note}</p>
     </div>
-    <div className="relative mt-7 flex justify-center gap-1.5" role="group" aria-label="切換示範情境">
+    <div className="relative mt-7 flex flex-wrap justify-center gap-1.5" role="group" aria-label="切換示範情境">
       {examples.map((ex, i) => <button key={ex.label} type="button" aria-pressed={idx === i} onClick={() => select(i)}
         className="rounded-full border border-transparent px-3 py-2.5 text-sm font-medium text-ink-2 transition hover:bg-surface aria-pressed:border-line aria-pressed:bg-surface aria-pressed:text-brand aria-pressed:shadow-sm">
         {ex.label}

@@ -21,3 +21,10 @@ smoke:
   - /.well-known/cafeca-configuration
   - /.well-known/oauth-authorization-server
   - /privacy
+  # Info: (20261229 - Luphia) 驗證當面查驗需要的完整離線套件，含單檔版、快取程式與安裝圖示。
+  - /present/index.html
+  - /present/portable.html
+  - /present/sw.js
+  - /present/manifest.webmanifest
+  - /present/mark-192.png
+  - /present/mark-512.png

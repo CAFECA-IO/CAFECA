@@ -9,7 +9,7 @@ import { beginEnrollment } from "@/lib/device-enrollment";
 import { api, saveWallet } from "@/lib/client";
 import { buildDeeplink, pairingCode } from "@/lib/deeplink";
 import { registerPasskey, type PasskeyInfo } from "@/lib/webauthn";
-import { PasskeyIcon } from "@/components/icons";
+import { CafecaMark } from "@/components/cafeca-logo";
 import { Badge, Button, Field, inputCls, Notice, Panel, Spinner, errMsg, useToast } from "@/components/ui";
 
 const PK = "cafeca.link.pending.v3";
@@ -158,7 +158,7 @@ export default function LinkDevicePage() {
             <input className={inputCls} value={label} onChange={(e) => setLabel(e.target.value)} maxLength={40} />
           </Field>
           <Button className="mt-3 w-full" onClick={createKey} busy={busy === "key"}>
-            <PasskeyIcon className="size-5" /> 建立 Passkey
+            <CafecaMark className="size-5" /> 建立 Passkey
           </Button>
           <p className="mt-3 text-center text-xs text-ink-3">
             身邊沒有已登入的裝置？<Link href="/recover" className="text-brand">改用實體卡或平臺備援恢復</Link>

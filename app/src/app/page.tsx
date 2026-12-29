@@ -1,18 +1,19 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { CafecaTile } from "@/components/cafeca-logo";
+import { CafecaMark, CafecaWordmark } from "@/components/cafeca-logo";
+import { ProofActions } from "@/components/proof-actions";
 import { LandingCta } from "@/components/landing-cta";
 import { IdentityPreview } from "@/components/identity-preview";
 import { BudgetPreview } from "@/components/budget-preview";
 import { NETWORK } from "@/lib/config";
 
 export const metadata: Metadata = {
-  title: "CAFECA 個人數位身分證｜簽署、通訊與授權",
-  description: "用 Passkey 管理個人數位身分，選擇以本人或企業身分簽署文件、核對私人通訊裝置，並管理 AI 代理權限。",
+  title: "CAFECA 個人數位身分證｜當面出示與獨立查驗",
+  description: "自己決定出示什麼。準備好證明與可信簽發資料後，任何人都能當面離線查驗。另可用 Passkey 登入、簽署文件及管理授權。",
 };
 
 const nav = [
-  ["#what", "身分與簽署"], ["#how", "私人通訊"], ["#budget", "代理預算"], ["#keys", "安全設計"], ["#faq", "常見問題"],
+  ["#direct", "當面查驗"], ["#what", "身分與簽署"], ["#how", "私人通訊"], ["#budget", "代理預算"], ["#keys", "安全設計"], ["#faq", "常見問題"],
 ];
 
 const features = [
@@ -31,6 +32,10 @@ const channels = [
 ];
 
 const faq = [
+  ["任何人都可以查驗嗎？", "可以。雙方各自使用相容工具，查驗人自行決定採信的簽發者和項目。當面出示不需要機構代號、CAFECA 帳號或平台逐次同意。"],
+  ["如果 CAFECA 停止服務呢？", "先把離線工具存到兩台裝置，確認可以斷網重開。有效證明與簽發者的最新整批狀態可在本機查驗，不依賴 CAFECA 或 BORG。狀態最多有效 24 小時，過期需向原簽發者或可信鏡像取得更新。沒有可用更新時，無法確認。"],
+  ["出示姓名就能確認是眼前本人嗎？", "姓名證明只確認簽發者核實的內容及對方當下能使用相符的金鑰。它不提供照片，也不排除即時轉送。請當面核對裝置，有需要時另行核對本人。"],
+  ["遺失存有離線證明的裝置怎麼辦？", "請向各簽發者撤銷原批次，重新申請。舊的狀態快照在有效期內可能看不到新撤銷。網站帳號掛失及登入復原不會撤銷或復原外部證明。"],
   ["建立數位身分就代表已經實名嗎？", "Passkey 讓你以已登記的憑證登入。需要實名資格時，須另行申請並通過查驗。CAFECA 也不取代政府核發的證件。"],
   ["使用 CAFECA 登入網站，對方會看到什麼？", "開通私密登入的網站只會取得該站專屬的登入代號。實名資格、同人辨識或調閱收據需要另外同意。登入不會提供錢包地址，也不授權簽約或付款。可以到安全頁撤回授權。"],
   ["遺失手機，應該先做什麼？", "用另一把有效的 Passkey 進入安全頁，結束遺失裝置的登入並掛失憑證。掛失會影響同一把 Passkey 的同步副本。若曾啟用鏈上帳戶，還要確認鏈上撤權。沒有備用憑證時，請查看適用的恢復流程。"],
@@ -44,8 +49,7 @@ export default function Landing() {
     <a href="#main" className="sr-only focus:not-sr-only">跳至主要內容</a>
     <header className="sticky top-0 z-40 border-b border-line bg-surface/95 backdrop-blur">
       <div className="mx-auto flex max-w-6xl items-center justify-between gap-3 px-5 py-4 sm:px-8">
-        <Link href="/" className="flex items-center gap-2.5"><CafecaTile className="size-9" />
-          <span className="text-sm font-extrabold tracking-[0.2em] text-ink">CAFECA</span></Link>
+        <Link href="/" aria-label="CAFECA 首頁" className="inline-flex"><CafecaWordmark /></Link>
         <nav aria-label="首頁導覽" className="hidden gap-6 text-sm text-ink-2 lg:flex">
           {nav.map(([href, label]) => <a key={href} href={href} className="hover:text-brand">{label}</a>)}
         </nav>
@@ -58,15 +62,35 @@ export default function Landing() {
           <div>
             <p className="mb-6 text-sm font-semibold tracking-[0.15em] text-brand">CAFECA · 個人數位身分證</p>
             <h1 className="text-[clamp(1.9rem,8.5vw,3.5rem)] font-bold leading-[1.24] tracking-tight">
-              用自己的身分，<br /><span className="text-brand">簽署、對話與授權</span>
+              你的身分，<br /><span className="text-brand">由你決定出示什麼</span>
             </h1>
             <p className="mt-6 max-w-lg text-base leading-8 text-ink-2 sm:text-lg sm:leading-8">
-              用 Passkey 登入，選擇以本人或企業身分簽署文件。與朋友或 AI 聯絡時，先看清楚誰能讀到內容、誰有權採取行動。
+              進場只需證明年滿 18 歲，就不必透露姓名或生日。兩人當面掃碼，任何人都能在自己的裝置上查驗。
             </p>
-            <LandingCta className="mt-8" />
-            <p className="mt-4 text-xs leading-5 text-ink-2">目前為 {NETWORK.name} 原型。請使用測試資料與測試資產。</p>
+            <div className="mt-8"><ProofActions /></div>
+            <p className="mt-4 text-sm leading-6 text-ink-2">免登入，準備完成後可離線使用。<a href="#direct" className="font-semibold text-brand hover:underline">如何準備？</a></p>
+            <p className="mt-2 text-xs leading-5 text-ink-2">目前為測試原型。請使用合成資料與測試資產。</p>
           </div>
           <IdentityPreview />
+        </div>
+      </section>
+      <section id="direct" className="scroll-mt-20 border-b border-line bg-surface-2">
+        <div className="mx-auto max-w-6xl px-5 py-16 sm:px-8 sm:py-20">
+          <Heading label="當面出示與查驗" title="兩台裝置，在沒有網路的地方也能查驗" />
+          <div className="mt-9 grid gap-7 md:grid-cols-3">
+            {[
+              ["01", "各自準備", "雙方先保存離線工具。持有人取得有效證明，查驗人從獨立管道核對簽發者指紋、可證明的項目和最新狀態。"],
+              ["02", "當面核對", "選同一項，互掃連線碼和請求碼。比對相同的 8 碼後，持有人在本機解鎖、查看實際欄位，再決定是否出示一次。"],
+              ["03", "自己驗證", "查驗人掃描加密回應，在自己裝置驗簽。過期或不明來源無法通過。狀態最長有效 24 小時，離線期間可能已有新撤銷。"],
+            ].map(([step, title, text]) => <article key={step} className="border-t border-line pt-5">
+              <h3 className="text-lg font-semibold"><span className="mr-3 font-mono text-sm text-brand">{step}</span>{title}</h3>
+              <p className="mt-2 leading-7 text-ink-2">{text}</p>
+            </article>)}
+          </div>
+          <p className="mt-8 max-w-3xl text-sm leading-7 text-ink-2">當面查驗由雙方直接完成，無須 CAFECA 核准或連線 BORG。CAFECA 停止服務時，已保存的工具仍可驗證有效資料。網站代管登入、簽約和付款另外授權。</p>
+          <a href="/present/index.html#help" referrerPolicy="no-referrer" className="mt-5 inline-flex items-center gap-2 rounded-xl border border-brand/25 bg-surface px-5 py-3 font-semibold text-brand">
+            <CafecaMark className="size-5" />準備離線工具
+          </a>
         </div>
       </section>
       <section id="what" className="mx-auto max-w-6xl scroll-mt-20 px-5 py-16 sm:px-8 sm:py-20">
@@ -111,7 +135,7 @@ export default function Landing() {
               <h3 className="font-semibold">{title}</h3><p className="mt-2 text-sm leading-7 text-white/80">{body}</p>
             </div>)}
           </div>
-          <Link className="mt-8 inline-flex rounded-xl border border-white/40 px-5 py-3 text-sm font-semibold hover:bg-white/10" href="/security">管理裝置與登入 →</Link>
+          <Link className="mt-8 inline-flex items-center gap-2 rounded-xl border border-white/40 px-5 py-3 text-sm font-semibold hover:bg-white/10" href="/security"><CafecaMark className="size-5" />管理裝置與登入</Link>
         </div>
       </section>
       <section id="faq" className="mx-auto max-w-4xl scroll-mt-20 px-5 py-16 sm:px-8 sm:py-20">
@@ -144,6 +168,6 @@ function Heading({ label, title }: { label: string; title: string }) {
 
 function Entry({ href, label }: { href: string; label: string }) {
   return <Link href={href} className="inline-flex items-center gap-2 text-sm font-semibold text-brand hover:underline">
-    {label}<span aria-hidden>→</span>
+    <CafecaMark className="size-4" />{label}
   </Link>;
 }

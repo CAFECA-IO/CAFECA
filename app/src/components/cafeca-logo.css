@@ -1,0 +1,12 @@
+.cafeca-wordmark {
+  display: block;
+  width: 6.5em;
+  height: 1.75em;
+  flex: none;
+  font-size: 19px;
+}
+.cafeca-wordmark .cafeca-symbol { fill: var(--cafeca-logo, #77338a); }
+.cafeca-wordmark .cafeca-letters { fill: var(--cafeca-type, #241f2c); }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) { --cafeca-logo: #da97ec; --cafeca-type: #f9f4fd; }
+}
