@@ -103,6 +103,23 @@ function webProfile(base, spec, domain) {
   const trust = sha(JSON.stringify([...domain, "13303498", "dedicated-v1", "web-v1"]));
   const regex = /      CAFECA_PREVIOUS_SUPPLY: '([0-9a-f]{64})'\n      CAFECA_PREVIOUS_COMMIT: '([0-9a-f]{40})'\n      CAFECA_PREVIOUS_GENESIS: '(0x[0-9a-f]{64})'\n/g;
   const from = [...base.matchAll(regex)];
+  // Info: (20261229 - Luphia) 同一專用鏈只更新版本與上一份目錄封裝的比對值。原節點、核准鑰和掛載逐位保留。
+  if (spec.mode === "web-renewal") {
+    need(from.length === 1 && from[0][1] !== previousSupply && from[0][2] !== previousCommit &&
+      from[0][3] === previousGenesis && /^0x(?!0{64}$)[a-f0-9]{64}$/.test(previousGenesis) &&
+      base.includes('"$$CALOUD_ORIGIN" = ' + origin + " ]") && base.split(previousCommit).length === 3 &&
+      base.split(trust).length === 2 && base.split(services).length === 2 &&
+      base.endsWith(volumes + "  cafeca-order-requests: null\n") &&
+      base.includes("      CAFECA_DEPLOYMENT_MODE: web-v1\n") &&
+      base.includes("      - cafeca-orders:/app/deployment-inbox:ro\n      - cafeca-reward-status:/app/funding-ledger:ro\n" +
+        "      - cafeca-order-requests:/app/deployment-outbox\n") &&
+      !/wallet-vault|deployment-(?:authority|ledger)|cafeca-order-(?:authority|ledger)|docker\.sock|CAFECA_(?:REWARD_WRAP|DEPLOY_WALLET_WRAP|WEB_ROLE)/.test(base));
+    const yaml = base.replaceAll(previousCommit, revision).replace(regex, () =>
+      "      CAFECA_PREVIOUS_SUPPLY: '" + previousSupply + "'\n      CAFECA_PREVIOUS_COMMIT: '" + previousCommit +
+      "'\n      CAFECA_PREVIOUS_GENESIS: '" + previousGenesis + "'\n");
+    need(yaml.slice(yaml.indexOf(services)) === base.slice(base.indexOf(services)));
+    return { yaml, template: sha(yaml), trust };
+  }
   need(from.length === 1 && from[0][1] !== previousSupply && from[0][2] !== previousCommit &&
     from[0][3] !== previousGenesis && /^0x(?!0{64}$)[a-f0-9]{64}$/.test(previousGenesis) &&
     base.includes('"$$CALOUD_ORIGIN" = ' + origin + " ]") && base.split(previousCommit).length === 3 &&
@@ -132,7 +149,7 @@ export function render(base, spec) {
   need(sha(base) === previousCompose && digest(previousSupply) &&
     commit(previousCommit) && commit(revision) && revision !== previousCommit);
   const domain = signerDomain(base);
-  if (spec.mode === "web-v1") return webProfile(base, spec, domain);
+  if (spec.mode === "web-v1" || spec.mode === "web-renewal") return webProfile(base, spec, domain);
   need(!Object.hasOwn(spec, "mode"));
   const { services, volumes } = nodeServices(spec);
   const prior = sha(JSON.stringify([...domain, "28222"]));

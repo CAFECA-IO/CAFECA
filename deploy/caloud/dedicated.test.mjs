@@ -289,6 +289,22 @@ test("站台換版必須核對先前完整模板與三把原核准鑰，保留�
   assert.match(hosted.yaml, /cafeca-order-requests:\/app\/deployment-outbox\n/);
   assert.match(hosted.yaml, /CAFECA_PREVIOUS_GENESIS CAFECA_DEPLOYMENT_MODE\n/);
   assert(!/docker\.sock|wallet-vault|deployment-authority|deployment-ledger|CAFECA_DEPLOY_WALLET_WRAP/.test(hosted.yaml));
+  const renew = { ...web, mode: "web-renewal", previousCompose: hosted.template,
+    previousCommit: web.revision, previousSupply: sha("installed web directory"), revision: "a".repeat(40) };
+  const renewed = render(hosted.yaml, renew);
+  assert.equal(renewed.trust, hosted.trust);
+  assert.equal(renewed.template, sha(renewed.yaml));
+  assert.equal(renewed.yaml, hosted.yaml.replaceAll(web.revision, renew.revision)
+    .replace(web.previousSupply, renew.previousSupply).replace(web.previousCommit, renew.previousCommit));
+  for (const change of [{ previousGenesis: replace.previousGenesis }, { previousSupply: web.previousSupply },
+    { previousCommit: replace.revision }, { launcher: sha("changed") }, { mode: "web-v1" }]) {
+    assert.throws(() => render(hosted.yaml, { ...renew, ...change }));
+  }
+  for (const mutate of [s => s.replace("deployment-inbox:ro", "deployment-inbox"), s => s.replace(keys[1], "8".repeat(43)),
+    s => s.replace("services:", "services:\n# docker.sock")]) {
+    const invalid = mutate(hosted.yaml);
+    assert.throws(() => render(invalid, { ...renew, previousCompose: sha(invalid) }));
+  }
   for (const change of [{ previousSupply: replace.previousSupply }, { origin: "https://badsite1.caloud.tw" },
     { previousGenesis: replace.previousGenesis }, { mode: "web" }, { issuer: true }, { allocation: sha("new") }]) {
     assert.throws(() => render(updated.yaml, { ...web, ...change }));

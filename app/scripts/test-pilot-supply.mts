@@ -8,9 +8,10 @@ import { join, resolve } from "node:path";
 import { createInterface } from "node:readline";
 import { test } from "node:test";
 import { setTimeout as wait } from "node:timers/promises";
-import { read } from "../src/server/store";
+import { read, update } from "../src/server/store";
 import { verifyAudit } from "../src/server/audit";
 import { startPilotSupply } from "../src/server/activation/pilot-supply";
+import { hashOf } from "../src/server/activation/trust";
 import { syntheticPlans } from "../src/test/pilot";
 import { previous, randomWrapper, sealedFixture } from "../src/test/pilot-supply";
 
@@ -29,8 +30,11 @@ async function launch(state: "off" | "locked" | "ready" | "review", environment:
   const port = address.port;
   listener.close();
   await once(listener, "close");
-  const child = spawn(process.execPath, [join(base, "scripts/serve.mjs")], { env: {
+  // Info: (20261229 - Luphia) 網頁部署的監督程序必須持有正式證據卷。此處直接驗證相同的 Next.js 子程序，保持背景工作關閉。
+  const web = environment.CAFECA_DEPLOYMENT_MODE === "web-v1";
+  const child = spawn(process.execPath, [web ? "./server.js" : join(base, "scripts/serve.mjs")], { env: {
     ...environment, ...empty, HOSTNAME: host, PORT: String(port), CAFECA_BACKGROUND_JOBS: "off", BORG_BOOTNODE: environment.CAFECA_BORG_PROFILE ? "" : "disabled",
+    ...(web ? { CAFECA_SUPERVISED: "1" } : {}),
   }, stdio: ["ignore", "pipe", "pipe"] });
   const stopped = once(child, "exit");
   let logs = "";
@@ -60,6 +64,9 @@ async function launch(state: "off" | "locked" | "ready" | "review", environment:
     if (state === "review") {
       assert.deepEqual(data, { protocol: "cafeca-private", enabled: false, versions: [], status: "awaiting-chain-review" });
       assert(logs.includes("CHAIN_REVIEW_PENDING"));
+      for (const path of ["/", "/api/admin/session", "/admin/activation"]) assert.equal((await get(path)).status, 503);
+      for (const path of ["index.html", "portable.html", "sw.js", "manifest.webmanifest", "mark-192.png", "mark-512.png"])
+        assert.equal((await get("/present/" + path)).status, 200);
     }
     const text = await keys.text();
     if (state === "ready") {
@@ -84,6 +91,7 @@ test("實際交付的 CLI 與全新網站程序可跨重啟核對登入公鑰，
   const f = await sealedFixture();
   copyFileSync(join(image, "server.js"), "server.js");
   for (const name of [".next", "node_modules"]) symlinkSync(join(image, name), name, "dir");
+  symlinkSync(join(base, "public"), "public", "dir");
   const command = (name: string, input?: unknown, env: NodeJS.ProcessEnv = process.env, ok = true) => {
     const result = spawnSync(process.execPath, [cli, name], {
       encoding: "utf8", timeout: 20_000, input: input === undefined ? "" : JSON.stringify(input) + "\n", env: { ...env, ...empty },
@@ -211,5 +219,52 @@ test("實際交付的 CLI 與全新網站程序可跨重啟核對登入公鑰，
   assert.equal(await launch("ready", reset), keys);
   command("grant", apply, proof, false);
   assert.deepEqual(await read(), installed);
+  assert.deepEqual(await verifyAudit(), audit);
+
+  // Info: (20261229 - Luphia) 模擬已領獎的網站，核對原目錄後再換一次程式版本。新雙簽載入前不能取得登入公鑰。
+  const web = { ...reset, CALOUD_COMMIT: "c".repeat(40), CAFECA_PREVIOUS_COMMIT: reset.CALOUD_COMMIT,
+    CAFECA_PREVIOUS_SUPPLY: previous()!, CAFECA_PREVIOUS_GENESIS: replacement, CAFECA_DEPLOYMENT_MODE: "web-v1" };
+  const webProof = { ...web, CAFECA_MAINTENANCE_REVIEW: "1", CAFECA_BORG_GENESIS: replacement };
+  const webRoster = command("roster", undefined, webProof);
+  const hosted = { ...managed, commit: web.CALOUD_COMMIT, trust: webRoster.trust, issued: Date.now(),
+    pilot: { ...managed.pilot, mining: { ...managed.pilot.mining, claimed: "0x" + "78".repeat(32) } } };
+  await launch("review", web);
+  command("grant", { previous: previous(), release: f.certify(hosted) }, webProof);
+  assert.equal(await launch("ready", web), keys);
+  const prior = previous()!;
+  const renewal = { ...web, CALOUD_COMMIT: "d".repeat(40), CAFECA_PREVIOUS_COMMIT: web.CALOUD_COMMIT, CAFECA_PREVIOUS_SUPPLY: prior };
+  const reviewRenewal = { ...renewal, CAFECA_MAINTENANCE_REVIEW: "1", CAFECA_BORG_GENESIS: replacement };
+  await update(s => { s.activation!.pilotClients = hashOf([...f.f.body.pilot!.callbacks].sort()); });
+  const snapshot = await read();
+  await launch("review", renewal);
+  // Info: (20261229 - Luphia) 只組出停寫判斷需要的欄位，未完成的第二批工單、不同發布的匯入都必須維持錯誤狀態。
+  const release = hashOf(hosted);
+  const approved = Date.now();
+  await update(s => {
+    Object.assign(s.activation!, {
+      order: { request: { body: { plan: hosted.pilot.owner } }, decision: { release, approved } },
+      contracts: { current: { confirmed: { release } } },
+    });
+  });
+  await launch("locked", renewal);
+  await update(s => { Object.assign(s.activation!, { owner: { decision: { release: hashOf("other"), approved } } }); });
+  await launch("locked", renewal);
+  await update(s => { s.activation!.owner!.decision.release = release; });
+  await launch("review", renewal);
+  await update(s => { s.activation = structuredClone(snapshot.activation); });
+  for (const change of [{ CAFECA_PREVIOUS_COMMIT: reset.CALOUD_COMMIT }, { CAFECA_PREVIOUS_SUPPLY: old },
+    { CAFECA_PREVIOUS_GENESIS: genesis }, { CAFECA_WORKER_SIGNER: process.env.CAFECA_CONTRACT_SIGNER }]) {
+    await launch("locked", { ...renewal, ...change });
+  }
+  assert.equal(previous(), prior);
+  assert.deepEqual(await read(), snapshot);
+  const renewed = { ...hosted, commit: renewal.CALOUD_COMMIT, issued: Date.now() };
+  const changed = { ...renewed, pilot: { ...renewed.pilot, genesis } };
+  command("grant", { previous: prior, release: f.certify(changed) }, { ...reviewRenewal, CAFECA_BORG_GENESIS: genesis }, false);
+  assert.equal(previous(), prior);
+  assert.equal(command("grant", { previous: prior, release: f.certify(renewed) }, reviewRenewal).status, "SEALED");
+  assert.equal(await launch("ready", renewal), keys);
+  assert.equal(command("check", undefined, reviewRenewal).keys, f.keys);
+  assert.deepEqual(await read(), snapshot);
   assert.deepEqual(await verifyAudit(), audit);
 });

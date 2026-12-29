@@ -181,15 +181,24 @@ export function pendingChainReview(s: Store, packet: Supply, previous: string | 
     (!next || (next.pilot?.mining && next.pilot.genesis !== p.genesis &&
       hashOf(next.pilot.callbacks) === hashOf(p.callbacks) && hashOf(next.pilot.credentials) === hashOf(p.credentials) &&
       next.pilot.wallet.roles.deployer.toLowerCase() !== p.wallet.roles.deployer.toLowerCase()));
-  requireCondition(prior.anchor === c.anchor && prior.commit !== process.env.CALOUD_COMMIT &&
-    prior.isolation === "synthetic-only" && withinWindow(prior.issued, prior.expires, 7 * 86400000) &&
-    p?.origin === site.origin && p.project === site.project && (webDeployment() ? webUpgrade(prior, next) : shared || restarting) && p.scopes.join(" ") === "openid" &&
-    prior.operators.length === 1 && member && operatorFingerprint(member) === prior.operators[0] &&
-    a.directory?.installed && packet.box?.keys === a.directory.keys && !packet.ticket &&
-    !a.order && !a.privacy && !a.pilotCohort && !a.pilotClients && !a.audit?.length && !Object.keys(a.pending ?? {}).length &&
+  // Info: (20261229 - Luphia) 已開站的同鏈換版只在冷啟動時回報停寫，不核准換鏈、信任變更或舊工單派送。
+  const renewal = !next && webDeployment() && prior.trust === trustDigest() &&
+    prior.commit === process.env.CAFECA_PREVIOUS_COMMIT && p?.chainId === PILOT_CHAIN &&
+    p.genesis === process.env.CAFECA_PREVIOUS_GENESIS && /^0x(?!0{64}$)[0-9a-f]{64}$/.test(p.genesis) &&
+    p.genesis !== sharedGenesis && /^0x(?!0{64}$)[0-9a-f]{64}$/.test(p.mining?.claimed ?? "") &&
+    (!a.order || (a.order.request.body.plan.kind === "owner" && a.contracts?.current.confirmed && a.owner &&
+      a.owner.decision.release === a.order.decision.release && a.owner.decision.approved >= a.order.decision.approved));
+  const unopened = !a.order && !a.privacy && !a.pilotCohort && !a.pilotClients &&
     !Object.keys(s.relyingParties ?? {}).length && !Object.keys(s.identityKeys ?? {}).length &&
     !a.contracts && !a.owner && !a.pilotPlans && !Object.keys(s.identities ?? {}).length &&
-    !Object.keys(s.keyDirectory ?? {}).length && !Object.keys(s.borgOwners ?? {}).length, "PILOT_TRANSITION_INVALID", 503);
+    !Object.keys(s.keyDirectory ?? {}).length && !Object.keys(s.borgOwners ?? {}).length;
+  requireCondition(prior.anchor === c.anchor && prior.commit !== process.env.CALOUD_COMMIT &&
+    prior.isolation === "synthetic-only" && withinWindow(prior.issued, prior.expires, 7 * 86400000) &&
+    p?.origin === site.origin && p.project === site.project && p.scopes.join(" ") === "openid" &&
+    (renewal || (unopened && (webDeployment() ? webUpgrade(prior, next) : shared || restarting))) &&
+    prior.operators.length === 1 && member && operatorFingerprint(member) === prior.operators[0] &&
+    a.directory?.installed && packet.box?.keys === a.directory.keys && !packet.ticket &&
+    !a.audit?.length && !Object.keys(a.pending ?? {}).length, "PILOT_TRANSITION_INVALID", 503);
   verifySoloRoster(s, prior, member);
   return true;
 }

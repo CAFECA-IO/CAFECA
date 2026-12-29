@@ -20,6 +20,14 @@
 
 專用鏈已領獎、尚未部署合約的站台可以[保留原鏈升級](caloud-web-deployment.md#維運人員的一次性開站準備)。`roster` 與 `web-devices` 分別取得待簽名冊與裝置摘要。新授權綁定原領獎雜湊、創世、管理員、裝置及計畫，並更新信任摘要。只在原資料和控制卷核對一致時重封既有登入材料。不得重簽領獎交易、清空原紀錄或重建目錄。
 
+## 已部署合約的同鏈換版
+
+在 `web-v1` 的專用試辦站，使用 `deploy/caloud/dedicated/render.mjs` 的 `web-renewal` 模式。輸入上一份已確認的完整 Compose、原節點配置及啟動器摘要，指定現用的 `previousCommit`、`previousSupply`、`previousGenesis` 與新版本 `revision`。逐項比對原服務、資料卷、三把核准公鑰與網域，只更新程式版本及前版比對值。
+
+1. 換版前核對原站備份、名冊、領獎收據及兩批合約的完成紀錄。有待核准提案、執行中工單或狀態不符時先停止。
+2. 換版後、重封前，只有已驗過的前版目錄可回報 `awaiting-chain-review`。此時 `enabled` 必須是 `false`，登入、寫入、派送都維持關閉。六個 `/present/` 靜態檔可供下載及離線查驗。健康檢查通過只代表容器可供維運查核。
+3. 從原 Runner 核對新映像、解析後設定、創世、名冊、資料卷及鏈上合約。保管人簽發新版發布授權，保留原計畫及領獎雜湊。使用 `grant` 重封原目錄，執行 `check` 後重啟並核對登入公鑰與節點。舊發布的交易委派及雙站驗收不能帶到新版。需新發布核准的業務維持關閉，禁止重送舊交易。
+
 ## 安裝順序
 
 1. **先核實站台。** 保留原兩卷和可還原備份。核對 `CAFECA_STATION`、來源、提交、兩卷、既有 SESSION 與 CRON、三把核准公鑰及 `BORG_CHAIN_ID=28222`。清除已用的認領設定。使用預設 local 後端。不得混用舊容器內的 `CAFECA_RELEASE`、`CAFECA_INSTALL_DIRECTORY`、`CAFECA_KEY_VERSION`、`CAFECA_FEDERATION`、原始三份材料、調閱或部署私鑰。若有未結復原，先完成管理員復原。
