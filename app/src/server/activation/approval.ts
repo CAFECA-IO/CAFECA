@@ -2,6 +2,7 @@ import "server-only";
 import { dedicated } from "@/lib/config";
 import { checkOperatorKeys, confirmationKeys, operatorKeyPins, personalOperator, type OperatorKeys } from "./operator-policy";
 import { controlRecord } from "./control";
+import { websiteOnly } from "./website-policy";
 import { currentApprover, type StaffIntent } from "./intent";
 import { credentialPins, pilotClient, pilotSite, validatePilot, verifySoloRoster, type PilotPolicy } from "./pilot";
 import { proofIssued, randomToken } from "./passkey";
@@ -55,7 +56,7 @@ export function pilotRequestState(s: Store, me: Staff, site: Station | null, rec
   });
   const verified = eligible ? credentialPins(me) : [];
   const admins = Object.values(s.staff ?? {}).filter(st => st.active && st.roles.includes("admin"));
-  const canRequest = eligible && !!record?.claimed && s.activation?.claimed.staff === me.id && !s.activation.recovery?.active &&
+  const canRequest = !websiteOnly() && eligible && !!record?.claimed && s.activation?.claimed.staff === me.id && !s.activation.recovery?.active &&
     admins.length === 1 && admins[0].id === me.id && me.roles.length === 1 && me.roles[0] === "admin" && me.active &&
     auditOk && !frozen() && !process.env.CAFECA_ADMIN_SETUP && !process.env.CAFECA_ADMIN_RECOVERY &&
     !process.env.DEPLOYER_PRIVATE_KEY && verified.length >= 2 && verified.length === me.passkeys.length &&
@@ -72,6 +73,7 @@ export function release() {
 }
 
 export function signedRelease(anchor: string, setting = process.env.CAFECA_RELEASE) {
+  requireCondition(!websiteOnly(), "WEBSITE_ONLY", 403);
   const site = station();
   const envelope = decodeSetting(setting);
   const body = (envelope as { body?: unknown } | null)?.body;

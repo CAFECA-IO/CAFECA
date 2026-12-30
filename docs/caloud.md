@@ -6,6 +6,8 @@
 
 [網站部署及設定合約](caloud-web-deployment.md)另需簽署授權、分開的交付卷、無網路簽署容器和常駐派送服務。提交程式或套用預設 Compose 不會單獨開啟這個權限。
 
+若既有專用鏈試辦站已完成合約設定，請看[讓 Caloud 自動發布網站](caloud-website.md)。保留專案已核對的五服務設定與原資料卷。下方匯入流程適用於新站。
+
 ## 匯入與驗證
 
 1. 在 [Caloud](https://caloud.tw/guide#import) 選「匯入專案」，指定 `CAFECA-IO/CAFECA` 和含有本設定的分支。**根目錄留空**。平台會從 [`.caloud/compose.yml`](../.caloud/compose.yml) 讀取設定，以 `app/` 為 Docker 建置目錄。

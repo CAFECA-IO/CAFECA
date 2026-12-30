@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
 import { once } from "node:events";
-import { copyFileSync, mkdtempSync, rmSync, symlinkSync } from "node:fs";
+import { copyFileSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -14,6 +14,8 @@ import { startPilotSupply } from "../src/server/activation/pilot-supply";
 import { hashOf } from "../src/server/activation/trust";
 import { syntheticPlans } from "../src/test/pilot";
 import { previous, randomWrapper, sealedFixture } from "../src/test/pilot-supply";
+import { encode, type device } from "../src/test/station";
+import { program } from "../src/server/activation/program";
 
 const base = resolve(import.meta.dirname, "..");
 const image = join(base, ".next/standalone");
@@ -21,7 +23,8 @@ const host = "127.0.0.1";
 const empty: NodeJS.ProcessEnv = { PATH: process.env.PATH, NODE_ENV: "production", NEXT_TELEMETRY_DISABLED: "1" };
 
 // Info: (20261227 - Luphia) 以臨時卷啟動實際的 standalone 與網站監督程序。所有測試只對回環位址發送 HTTP，停用節點、背景任務及對外回呼。
-async function launch(state: "off" | "locked" | "ready" | "review", environment: NodeJS.ProcessEnv) {
+async function launch(state: "off" | "locked" | "ready" | "review", environment: NodeJS.ProcessEnv,
+  login?: ReturnType<typeof device>) {
   const listener = createServer();
   listener.listen(0, host);
   await once(listener, "listening");
@@ -72,6 +75,19 @@ async function launch(state: "off" | "locked" | "ready" | "review", environment:
     if (state === "ready") {
       assert.equal((await metadata.json()).issuer, environment.PUBLIC_ORIGIN);
       assert.equal(JSON.parse(text).keys.length, 1);
+      if (login) {
+        assert.equal((await get("/")).status, 200);
+        const session = (body: object, cookie = "") => fetch("http://" + host + ":" + port + "/api/admin/session", {
+          redirect: "error", method: "POST", headers: { "content-type": "application/json", origin: environment.PUBLIC_ORIGIN!, cookie },
+          body: JSON.stringify(body), signal: AbortSignal.timeout(5000),
+        });
+        const challenge = await session({ action: "challenge" });
+        assert.equal(challenge.status, 200);
+        const pending = challenge.headers.get("set-cookie")!.split(";")[0];
+        const result = await session({ action: "login", ...login.prove((await challenge.json()).challenge) }, pending);
+        assert.equal(result.status, 200);
+        assert.deepEqual((await result.json()).staff.roles, ["admin"]);
+      }
     }
     assert(!logs.includes(environment.CAFECA_PILOT_WRAP_KEY!));
     return text;
@@ -267,4 +283,31 @@ test("實際交付的 CLI 與全新網站程序可跨重啟核對登入公鑰，
   assert.equal(command("check", undefined, reviewRenewal).keys, f.keys);
   assert.deepEqual(await read(), snapshot);
   assert.deepEqual(await verifyAudit(), audit);
+
+  // Info: (20261230 - Luphia) 已完成部署後，連續兩次發布沿用同一份目錄政策。分別使用原兩把合成憑證登入。
+  const wallet = program(renewed.pilot.wallet, 0xcafeca), owner = program(renewed.pilot.owner, 0xcafeca);
+  const digest = previous()!;
+  const consent = { v: 1, scope: "existing-directory", branch: "main", station: hashOf(f.f.profile),
+    anchor: f.f.site.anchor, supply: digest, source: hashOf(renewed), genesis: replacement, trust: renewed.trust,
+    issued: Date.now(), expires: null };
+  const website: NodeJS.ProcessEnv = { ...renewal, CALOUD_BRANCH: "main",
+    CAFECA_WEBSITE_POLICY: encode(f.f.site.certificate("caloud-website-v1", consent)) };
+  for (const key of ["CAFECA_PREVIOUS_COMMIT", "CAFECA_PREVIOUS_SUPPLY", "CAFECA_PREVIOUS_GENESIS"]) delete website[key];
+  await update(s => {
+    const deployment = { ...wallet.wallet, chainId: 0xcafeca, genesisHash: replacement, startBlock: 1 };
+    const decision = { release, approved };
+    const current = { revision: 1, deployment, confirmed: { block: 2, release }, decision,
+      manifest: { body: { roles: renewed.pilot.wallet.roles } } };
+    Object.assign(s.activation!, { contracts: { current, previous: [] }, owner: { factory: owner.ownerFactory, decision },
+      order: { request: { body: { plan: renewed.pilot.owner } }, decision } });
+  });
+  for (const [index, device] of [f.f.first, f.f.backup].entries()) {
+    website.CALOUD_COMMIT = String(index + 4).repeat(40);
+    await launch("locked", website);
+    writeFileSync(".cafeca-build-commit", website.CALOUD_COMMIT);
+    await launch("locked", { ...website, CALOUD_BRANCH: "pr/1" });
+    assert.equal(await launch("ready", website, device), keys);
+    assert.equal(previous(), digest);
+  }
+  assert.equal((await verifyAudit()).count, audit.count + 2);
 });

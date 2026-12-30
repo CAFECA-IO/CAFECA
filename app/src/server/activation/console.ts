@@ -31,6 +31,7 @@ import { rehearsalStatus } from "./web-rehearsal";
 import { publishGate, siteGate } from "./web-gate";
 import { deviceList, executionPlan, mandate } from "./web-mandate";
 import { progress, requireDeliveryReady, stopped } from "./web-progress";
+import { websiteOnly } from "./website-policy";
 
 function optional<T>(get: () => T) {
   try { return get(); } catch { return null; }
@@ -83,7 +84,7 @@ export async function activationStatus(me: Staff) {
     status === "enabled" && !a?.owner && original !== "owner" ? "owner" : null;
   const hosted = webDeployment();
   const kind = status === "enabled" ? "owner" : "wallet";
-  const web = hosted ? optional(() => {
+  const web = hosted && !websiteOnly() ? optional(() => {
     if (!r) return stopped(kind, "expired");
     const m = mandate(r);
     if (m.operator !== fingerprint || hashOf(deviceList(me)) !== hashOf(m.devices)) return stopped(kind, "operator");
@@ -116,7 +117,7 @@ export async function activationStatus(me: Staff) {
     Object.values(deliveries).every(d => d.state === "waiting") ?
     optional(() => rehearsalStatus(s, me, r)) : null;
   return {
-    deliveries, funding, web, rehearsal,
+    deliveries, funding, web, rehearsal, websiteOnly: websiteOnly(),
     individual: { active: !!r?.operatorKeys, request: personalRequest, ready: !!r?.operatorKeys && personalOperator(r, me, fingerprint) },
     pilot: {
       eligible, active: !!solo, ready: soloReady, callbacks: solo?.callbacks ?? [], scopes: solo?.scopes ?? [],

@@ -3,6 +3,7 @@ import type { Hex } from "viem";
 import { PILOT_CHAIN } from "@/lib/config";
 import type { Release } from "./approval";
 import { parseSupply, readSupply } from "./pilot-file";
+import { websiteOnly, websitePolicy } from "./website-policy";
 import { certified, decodeSetting, requireCondition, station, withinWindow } from "./trust";
 
 export const sharedGenesis = "0x57cf525af680a42954a35840de02baafba1521e5a4136a17f1f857108d22bc6c";
@@ -13,7 +14,11 @@ export function pilotGenesis(): Hex {
     const e = process.env;
     requireCondition(e.CAFECA_BORG_NODE === "1" && e.BORG_CHAIN_ID === String(PILOT_CHAIN));
     let pin = e.CAFECA_BORG_GENESIS;
-    if (e.CAFECA_SUPERVISED === "1" || (e.CALOUD_ENV && e.CAFECA_MAINTENANCE_REVIEW !== "1" && e.CAFECA_DEPLOY_WORKER !== "1")) {
+    if (websiteOnly()) {
+      const { data, previous } = readSupply();
+      requireCondition(data);
+      pin = websitePolicy(parseSupply(data), previous).policy.genesis;
+    } else if (e.CAFECA_SUPERVISED === "1" || (e.CALOUD_ENV && e.CAFECA_MAINTENANCE_REVIEW !== "1" && e.CAFECA_DEPLOY_WORKER !== "1")) {
       const site = station();
       requireCondition(!pin && site.purpose === "pilot" && site.environment === "production" &&
         e.CAFECA_PILOT_SUPPLY === "sealed-v1");

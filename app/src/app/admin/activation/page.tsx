@@ -147,7 +147,7 @@ export default function ActivationPage() {
     return () => clearTimeout(id);
   }, [load]);
   useEffect(() => {
-    if (!data?.web || busy) return;
+    if (!data?.web || data.websiteOnly || busy) return;
     const task = nextTask(data);
     const reviewing = (task.phase === "wallet" || task.phase === "owner") &&
       (task.action === "readback" || task.action === "approve" && data.web.phase !== "funds");
@@ -167,6 +167,18 @@ export default function ActivationPage() {
     <Notice tone="danger">{error}</Notice><Button onClick={load}>重新檢查</Button>
   </> : <AdminLoading variant="form" />}</AdminPage>;
   if (!data.managed) return <AdminPage title="開站檢查"><Notice>本機開發模式。請使用已核准的託管站台進行開站驗收。</Notice></AdminPage>;
+  if (data.websiteOnly) return <AdminPage compact width="narrow" title="網站發布" description={data.rpId}>
+    <Notice tone={data.locked || !data.audit.ok ? "danger" : undefined}>
+      {data.locked || !data.audit.ok ? "網站已暫停寫入，請核對站台及稽核紀錄。" :
+        "網站由 Caloud 自動發布，沿用已安裝的私密目錄。無須重新核准或上傳檔案。"}
+    </Notice>
+    <dl className="grid gap-3 text-sm">
+      <div><dt>目前版本</dt><dd className="break-all font-mono">{data.commit}</dd></div>
+      <div><dt>私密目錄</dt><dd>{data.directory.installed ? "已安裝" : "未安裝"}</dd></div>
+      <div><dt>合約設定</dt><dd>第 {data.contracts.active} 版 · 部署與交易派送已關閉</dd></div>
+      <div><dt>機構登入驗收</dt><dd>已暫停</dd></div>
+    </dl>
+  </AdminPage>;
 
   const current = nextTask(data);
   const other = alternatives(data, current);

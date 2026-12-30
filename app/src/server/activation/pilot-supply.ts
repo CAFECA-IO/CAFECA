@@ -13,11 +13,12 @@ import { controlRecord } from "./control";
 import { confirmDirectory, installDirectory, keyVersion } from "./directory";
 import { clearDirectoryMaterial, materialNames, type Materials, publishDirectoryMaterial, withDirectoryMaterial } from "./directory-material";
 import { flushEnrollmentAudit } from "./enrollment";
-import { pilotSite, verifySoloRoster } from "./pilot";
+import { pilotOwner, pilotSite, pilotWallet, validatePilot, verifySoloRoster } from "./pilot";
 import { type Box, hasSupplyFile, parseSupply, readSupply, saveSupply, type Supply } from "./pilot-file";
 import { materials } from "./pilot-transfer";
-import { certified, decodeSetting, digestPattern, hashOf, requireCondition, station, webDeployment, withinWindow } from "./trust";
+import { certified, decodeSetting, digestPattern, hashOf, preapprovedKey, requireCondition, station, webDeployment, withinWindow } from "./trust";
 import { sharedGenesis } from "./chain-profile";
+import { websiteOnly, websitePolicy } from "./website-policy";
 
 // Info: (20261227 - Luphia) 只允許已認領的 Caloud production 試辦站。一般部署、正式 HSM 站及舊容器設定不可混入。
 export function supplyEnvironment() {
@@ -34,7 +35,7 @@ export function supplyEnvironment() {
 
 export function checkSupplyMode() {
   const e = process.env;
-  if (!e.CAFECA_PILOT_SUPPLY && !e.CAFECA_PILOT_WRAP_KEY && !hasSupplyFile()) return false;
+  if (!websiteOnly() && !e.CAFECA_PILOT_SUPPLY && !e.CAFECA_PILOT_WRAP_KEY && !hasSupplyFile()) return false;
   supplyEnvironment();
   wrappingSecret();
   return true;
@@ -122,6 +123,45 @@ export async function checkSupplyAudit() {
   const a = await verifyAudit();
   requireCondition(a.ok && a.count, "AUDIT_CHANGED", 503);
   return a;
+}
+
+// Info: (20261230 - Luphia) 日常網站更新只能讀取已安裝的目錄。未完成的安裝、換鏈、部署和權限變更仍走各自的核准流程。
+function checkWebsite(s: Store, packet: Supply, previous: string) {
+  const { a, c } = checkVolumes(s);
+  const { source, policy } = websitePolicy(packet, previous);
+  const member = s.staff?.[a.claimed.staff];
+  const current = a.contracts?.current, owner = a.owner;
+  const p = source.pilot;
+  for (const role of ["CONTRACT", "WORKER", "ACCEPTANCE"] as const) preapprovedKey(role);
+  requireCondition(policy.anchor === c.anchor && policy.trust === trustDigest() && p?.mining?.claimed &&
+    member && operatorFingerprint(member) === source.operators[0] && a.directory?.installed &&
+    a.directory.keys === packet.box?.keys && current?.confirmed && owner && !a.recovery?.active &&
+    current.deployment.genesisHash === policy.genesis && current.confirmed.release === current.decision.release &&
+    owner.decision.release === current.confirmed.release && !Object.keys(a.pending ?? {}).length &&
+    (!a.order || (a.order.request.body.plan.kind === "owner" && owner.decision.release === a.order.decision.release &&
+      owner.decision.approved >= a.order.decision.approved)), "WEBSITE_STATE_CHANGED", 503);
+  verifySoloRoster(s, source, member);
+  validatePilot(p, station(), source);
+  pilotWallet(p, current.deployment, current.manifest.body.roles);
+  pilotOwner(p, owner.factory);
+  return policy;
+}
+
+async function activateWebsite(s: Store, packet: Supply, previous: string, secret: string) {
+  const policy = checkWebsite(s, packet, previous);
+  requireCondition(packet.box, "PILOT_MATERIAL_MISSING", 503);
+  await checkSupplyAudit();
+  const source = await verifyMaterial(s, packet.box, unwrap(secret, policy.anchor, packet));
+  process.env.CAFECA_FEDERATION = "private";
+  await withDirectoryMaterial(source, async () => {
+    const latest = await read();
+    await confirmDirectory(latest);
+    await checkFederation(latest);
+    await checkSupplyAudit();
+    requireCondition(readSupply().previous === previous && hashOf(checkWebsite(latest, packet, previous)) === hashOf(policy),
+      "PILOT_FILE_CHANGED", 503);
+  });
+  publishDirectoryMaterial(source, policy.expires ?? Number.POSITIVE_INFINITY);
 }
 
 // Info: (20261227 - Luphia) 先檢查雙簽與冷啟動的原卷，讀回成功後才提供材料。首次安裝票只在同一操作完成且稽核落盤後移除。
@@ -213,6 +253,11 @@ export async function startPilotSupply() {
     const s = await read();
     checkVolumes(s);
     const { data, previous } = readSupply();
+    if (websiteOnly()) {
+      requireCondition(data && previous, "PILOT_MATERIAL_MISSING", 503);
+      await activateWebsite(s, parseSupply(data), previous, secret);
+      return "website";
+    }
     if (s.activation?.recovery?.active) return "recovery";
     requireCondition(!e.CAFECA_ADMIN_RECOVERY, "PILOT_RECOVERY_PENDING", 503);
     if (!data) {

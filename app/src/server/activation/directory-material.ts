@@ -26,10 +26,12 @@ export function withDirectoryMaterial<T>(source: Source, use: () => Promise<T>) 
 
 export function publishDirectoryMaterial(source: Source, expires: number) {
   const { CAFECA_RELEASE: release, CALOUD_COMMIT: commit, CAFECA_STATION: site } = process.env;
+  const { CAFECA_WEBSITE_POLICY: policy, CALOUD_BRANCH: branch } = process.env;
   const get: Lookup = field => {
     const e = process.env;
     requireCondition(e.CAFECA_PILOT_SUPPLY === "sealed-v1" && e.CALOUD_ENV === "production" &&
       e.CAFECA_STORAGE_LOCKED !== "1" && e.CAFECA_STATION === site && e.CALOUD_COMMIT === commit &&
+      e.CAFECA_WEBSITE_POLICY === policy && e.CALOUD_BRANCH === branch &&
       e.CAFECA_RELEASE === release && Date.now() < expires, "PILOT_SUPPLY_UNAVAILABLE", 503);
     return source[field];
   };

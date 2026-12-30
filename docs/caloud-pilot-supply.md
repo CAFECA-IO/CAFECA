@@ -2,6 +2,8 @@
 
 `sealed-v1` 是已認領試辦站的選用模式。只有 Caloud 的 `production`、`purpose=pilot`、原管理員與已驗證備援 Passkey、專案自有 BORG 測試節點及 `openid` 可以使用。正式用途 `purpose=service` 使用[正式站名冊及目錄程序](caloud-operations.md#建立私密目錄)和正式金鑰要求。預設 Compose 未啟用此模式。
 
+已安裝目錄並完成兩批合約設定的 `web-v1` 專用鏈試辦站，可另行核准[網站自動發布](caloud-website.md)。政策生效後，日常程式更新沿用原封裝，無須走下方的換版重封程序。首次安裝、換鑰、復原及新增交易權限仍須分別核准。
+
 ## 金鑰與資料放在哪裡
 
 |位置|保留項目|操作限制|

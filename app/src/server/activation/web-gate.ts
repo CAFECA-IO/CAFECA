@@ -10,6 +10,7 @@ import { outbox, readEntry, writeEntry } from "./web-files";
 import { verifyAudit } from "../audit";
 import { frozen } from "../data-root";
 import { read, type Store } from "../store";
+import { websiteOnly } from "./website-policy";
 
 export type Gate = { scope: string; at: number; stage: Batch | "readback" | "complete" | "stopped"; order: WorkOrder | null };
 const file = "gate.json";
@@ -54,7 +55,7 @@ export function gate(m: WebMandate, order?: WorkOrder) {
 let finished = false;
 let publishing: Promise<void> = Promise.resolve();
 export function publishGate() {
-  if (!webDeployment()) return Promise.resolve();
+  if (websiteOnly() || !webDeployment()) return Promise.resolve();
   publishing = publishing.then(async () => {
     const r = release(), m = mandate(r);
     const s = await read();
@@ -71,7 +72,7 @@ export function publishGate() {
 }
 
 export function startGate() {
-  if (!webDeployment() || process.env.CALOUD_ENV !== "production") return;
+  if (websiteOnly() || !webDeployment() || process.env.CALOUD_ENV !== "production") return;
   const tick = () => {
     void publishGate().finally(() => {
       if (!finished) setTimeout(tick, 4000).unref();

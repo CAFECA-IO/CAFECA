@@ -14,6 +14,7 @@ import { decisionValid, release, type Decision, type Review } from "./approval";
 import { finalized, hexDigest, loaded, requireLiveContracts, scanComplete } from "./contracts";
 import { keyVersion } from "./directory";
 import { pilotClient, pilotScopes } from "./pilot";
+import { websiteOnly } from "./website-policy";
 import { certified, digestPattern, exact, guarded, hashOf, preapprovedKey, requireCondition, station, withinWindow } from "./trust";
 
 export type Party = { id: string; revision: number; origin: string; binding: string };
@@ -205,6 +206,7 @@ export function applyPrivacy(s: Store, data: Awaited<ReturnType<typeof privacyRe
 // Info: (20261225 - Luphia) 請求、同意、兌換、權限複查和收據均須重讀目前授權，任何升降級都使舊票據失效。
 export async function privatePermission(s: Store, c: Client, scope: string, account?: string) {
   if (!guarded()) return undefined;
+  ensure(!websiteOnly(), "access_denied", 403);
   const client = liveClient(directory(s), c.id);
   ensure(client.revision === c.revision && party(client, s, scope).binding === party(c, s, scope).binding, "access_denied", 403);
   const p = s.activation?.privacy?.permits[permission(c.id, scope)];
@@ -243,6 +245,7 @@ function trialAllows(s: Store, tag?: string) {
 }
 
 export async function registrationMode(s: Store): Promise<"open" | "pilot" | "closed"> {
+  if (websiteOnly()) return "closed";
   const current = loaded(s);
   if (!current.deployment.deployed || !current.confirmed) return "closed";
   const head = await finalized();
@@ -254,5 +257,5 @@ export async function registrationMode(s: Store): Promise<"open" | "pilot" | "cl
 
 export function restrictRegistration(s: Store, account: string) {
   if (!guarded() || station().purpose !== "pilot") return;
-  ensure(trialAllows(s, testerTag(account)), "僅開放指定驗收身分", 403);
+  ensure(!websiteOnly() && trialAllows(s, testerTag(account)), "僅開放指定驗收身分", 403);
 }

@@ -57,6 +57,9 @@ RUN mkdir -p /app/data /app/deployments /app/borg-bootstrap /app/borg-history-in
   && printf 'CAFECA reward receipts\n' > /app/funding-ledger/.scope \
   && printf 'CAFECA dedicated reader\n' > /app/borg-evidence/.scope \
   && chown node:node /app/data /app/deployments /app/borg-bootstrap /app/borg-history-init /app/borg-evidence
+# Info: (20261230 - Luphia) 最後一層只寫入 Caloud 提供的公開版本，執行時不以環境變數覆蓋映像版本。
+ARG CALOUD_COMMIT
+RUN printf '%s' "${CALOUD_COMMIT:-}" > .cafeca-build-commit && chmod 0444 .cafeca-build-commit
 USER node
 RUN test -s public/mediapipe/face_landmarker.task \
   && node -e "import('./scripts/borg-watch.mjs')" \

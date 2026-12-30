@@ -1,10 +1,11 @@
 // Info: (20261228 - Luphia) 掛載與程序測試不連 Docker、不取用站台設定。實際容器及兩把 Passkey 的測試另由 test:web-deployment 執行。
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
-import { createHash } from "node:crypto";
+import { spawn, spawnSync } from "node:child_process";
+import { createHash, generateKeyPairSync, sign } from "node:crypto";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import { pair, stageCredential, webJob } from "./dedicated/web-runner.mjs";
+import { websiteTemplate } from "./dedicated/website.mjs";
 
 const hash = s => createHash("sha256").update(s).digest("hex");
 function fixture(pilot = true) {
@@ -89,4 +90,78 @@ test("雙向匿名管道自行完成交接，任一端退出時結束另一端",
     assert.equal(code, status);
     assert(children.every(c => c.exitCode !== null || c.signalCode));
   }
+});
+
+// Info: (20261230 - Luphia) 以臨時保管人及假資料驗證同一份網站設定只在 production 載入原目錄。
+const jsonHash = value => hash(JSON.stringify(value));
+const encoded = value => Buffer.from(JSON.stringify(value)).toString("base64url");
+
+function websiteFixture() {
+  const custodians = [generateKeyPairSync("ed25519"), generateKeyPairSync("ed25519")];
+  const keys = ["1", "2", "3"].map(c => c.repeat(43));
+  const certificate = (purpose, body) => ({ body, proofs: custodians.map(k => sign(null,
+    Buffer.from(JSON.stringify(["CAFECA/activation/2", purpose, body])), k.privateKey).toString("base64url")) });
+  const origin = "https://test1234.caloud.tw";
+  const site = { project: "example", purpose: "pilot", environment: "production", rpId: "test1234.caloud.tw",
+    origin, custodians: custodians.map(k => k.publicKey.export({ format: "jwk" }).x) };
+  const supply = hash("sealed"), commit = "a".repeat(40), reviewed = "b".repeat(40);
+  const genesis = "0x" + hash("dedicated");
+  const trust = jsonHash(["trust", ...keys, null, null, null, "1", "13303498", "dedicated-v1", "web-v1"]);
+  const source = certificate("pilot-release", { anchor: hash("anchor"), commit, trust, issued: Date.now() - 60000,
+    pilot: { chainId: 13303498, origin, project: site.project, genesis, scopes: ["openid"] } });
+  const policy = { v: 1, scope: "existing-directory", branch: "main", station: jsonHash(site),
+    anchor: source.body.anchor, supply, source: jsonHash(source.body), genesis, trust, issued: Date.now(), expires: null };
+  const signed = certificate("caloud-website-v1", policy);
+  const base = [
+    "services:", "  app:", "    build: ./app", "    environment:",
+    "      CAFECA_PILOT_SUPPLY: sealed-v1", "      CAFECA_BORG_PROFILE: dedicated-v1",
+    "      CAFECA_PREVIOUS_SUPPLY: '" + supply + "'", "      CAFECA_PREVIOUS_COMMIT: '" + commit + "'",
+    "      CAFECA_PREVIOUS_GENESIS: '" + genesis + "'", "      CAFECA_DEPLOYMENT_MODE: web-v1",
+    "    volumes:", "      - cafeca-orders:/app/deployment-inbox:ro", "      - cafeca-reward-status:/app/funding-ledger:ro",
+    "      - cafeca-order-requests:/app/deployment-outbox", "    command:", "      - |",
+    '        if [ "$$CALOUD_ENV" != production ]; then',
+    "          unset CAFECA_PILOT_WRAP_KEY CAFECA_PILOT_SUPPLY CAFECA_PREVIOUS_SUPPLY CAFECA_PREVIOUS_COMMIT CAFECA_PREVIOUS_GENESIS",
+    "        else", "          echo VOLUME_PROOF_OK", "          export CAFECA_STATION=" + encoded(site),
+    '          if [ "$$CALOUD_COMMIT" = ' + reviewed + ' ] && [ "$$CALOUD_ORIGIN" = ' + origin + ' ]; then',
+    ...["CONTRACT", "WORKER", "ACCEPTANCE"].map((role, i) => "            export CAFECA_" + role + "_SIGNER=" + keys[i]),
+    "            if ! node --input-type=commonjs - <<'CAFECA_PIN'",
+    '        if (process.env.CALOUD_COMMIT!=="' + reviewed + '" || trust!=="' + trust + '") process.exit(1);',
+    "        CAFECA_PIN", "            then", "              unset CAFECA_CONTRACT_SIGNER", "              echo TRUST_BLOCKED",
+    "            fi", "          fi", "        fi", "        exec node scripts/serve.mjs",
+    "  borg-node:", "  cron:", "  borg-producer:", "  borg-reader:", "volumes:", "  app-data-v2: null", "",
+  ].join("\n");
+  return { base, source, signed, certificate };
+}
+
+test("同一份網站設定可供後續 main 發布，非 production 不帶入目錄權限", () => {
+  const { base, source, signed } = websiteFixture();
+  const { yaml, template } = websiteTemplate(base, hash(base), source, signed);
+  assert.equal(hash(yaml), template);
+  assert.equal(yaml.slice(yaml.indexOf("  borg-node:")), base.slice(base.indexOf("  borg-node:")));
+  assert.doesNotMatch(yaml, /CAFECA_PREVIOUS|CALOUD_COMMIT|CAFECA_PIN/);
+  assert.equal(yaml.split("export CAFECA_WEBSITE_POLICY=").length, 2);
+  const command = yaml.split("      - |\n")[1].split("\n  borg-node:")[0].replaceAll("$$", "$")
+    .replace("exec node scripts/serve.mjs", 'echo "$CAFECA_WEBSITE_POLICY:$CAFECA_PILOT_WRAP_KEY"');
+  for (const stage of ["verify", "staging", "production"]) {
+    const r = spawnSync("/bin/sh", ["-ec", command], { encoding: "utf8",
+      env: { CALOUD_ENV: stage, CAFECA_PILOT_WRAP_KEY: "synthetic" } });
+    assert.equal(r.status, 0);
+    assert.equal(r.stdout.trim(), stage === "production" ? "VOLUME_PROOF_OK\n" + encoded(signed) + ":synthetic" : ":");
+  }
+});
+
+test("拒絕錯誤模板、錯誤簽章、舊發布用途、額外權限、過期及非原封裝", () => {
+  const { base, source, signed, certificate } = websiteFixture();
+  const render = (s, old = source) => websiteTemplate(base, hash(base), old, s);
+  assert.throws(() => websiteTemplate(base + "\n", hash(base), source, signed));
+  for (const changed of [base.replace("deployment-inbox:ro", "deployment-inbox"),
+    base.replace("services:", "services:\n# docker.sock"), base.replace("1".repeat(43), "4".repeat(43))])
+    assert.throws(() => websiteTemplate(changed, hash(changed), source, signed));
+  assert.throws(() => render({ ...signed, proofs: signed.proofs.slice(0, 1) }));
+  assert.throws(() => render({ ...signed, proofs: [signed.proofs[0], signed.proofs[0]] }));
+  assert.throws(() => render(certificate("pilot-release", signed.body)));
+  assert.throws(() => render(signed, { ...source, body: { ...source.body, anchor: hash("other") } }));
+  for (const change of [{ branch: "pr/1" }, { scope: "deploy" }, { extra: true }, { supply: hash("other") },
+    { station: jsonHash("other") }, { genesis: "0x" + hash("other") }, { expires: Date.now() - 1000 }])
+    assert.throws(() => render(certificate("caloud-website-v1", { ...signed.body, ...change })));
 });
