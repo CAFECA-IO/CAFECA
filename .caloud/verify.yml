@@ -1,7 +1,8 @@
 # Info: (20261220 - Luphia) Caloud 在獨立沙箱中從儲存庫根目錄執行。測試不需 KYC 模型或簽章裝置。
 test:
   image: node:24.22.1-bookworm-slim
-  setup: cd app && npm ci --ignore-scripts --no-audit --no-fund
+  # Info: (20261230 - Luphia) Runner 同時注入兩種套件管理器的快取設定。npm 保留自己的 cache，略過 pnpm 的 store-dir。
+  setup: cd app && unset npm_config_store_dir NPM_CONFIG_STORE_DIR && npm ci --ignore-scripts --no-audit --no-fund
   # Info: (20261228 - Luphia) 網站開站需驗證隔離掛載、簽署與派送程序的生命週期。測試只使用合成資料。
   command: npm exec --offline -- next typegen && npm run typecheck && npm test && node --test ../deploy/caloud/web-runner.test.mjs
 lint:

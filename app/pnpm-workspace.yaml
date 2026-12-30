@@ -1,5 +1,7 @@
 allowBuilds:
+  cbor-extract: false
   esbuild: false
+  fsevents: false
   onnxruntime-node: false
   pkcs11js: false
   protobufjs: false

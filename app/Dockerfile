@@ -12,7 +12,8 @@ ENV NEXT_TELEMETRY_DISABLED=1 ONNXRUNTIME_NODE_INSTALL=skip
 COPY package.json package-lock.json ./
 COPY scripts/fetch-models.mjs scripts/fetch-models.mjs
 # Info: (20261220 - Luphia) CPU 版 ONNX 已隨套件提供。pkcs11js 是 optionalDependency，編譯失敗時 npm 仍可能回報成功。
-RUN npm ci --no-audit --no-fund && node -e "require('pkcs11js')"
+# Info: (20261230 - Luphia) 若新相依套件的安裝腳本未經審查，建置時就停止。
+RUN npm ci --strict-allow-scripts --no-audit --no-fund && node -e "require('pkcs11js')"
 COPY . .
 ARG CAFECA_NETWORK=borgchain
 ENV CAFECA_NETWORK=${CAFECA_NETWORK}

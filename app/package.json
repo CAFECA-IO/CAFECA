@@ -93,6 +93,9 @@
     "pkcs11js": "^2.1.7"
   },
   "allowScripts": {
+    "cbor-extract": false,
+    "fsevents": false,
+    "protobufjs": false,
     "onnxruntime-node@1.30.0": true,
     "onnxruntime-node@1.31.1": true,
     "esbuild@0.28.2": true,
