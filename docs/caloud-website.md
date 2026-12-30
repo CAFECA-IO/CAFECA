@@ -9,6 +9,14 @@
 3. 確認線上版本與 commit 相符。檢查首頁、管理員登入、公開登入設定及 `/api/rpc/health`。網站啟動時會檢查原卷、站台、封裝、名冊、稽核和合約設定。節點需另確認創世、鏈高和同步狀態。
 4. 修改離線工具時，另以現有瀏覽器快取開啟新版，確認頁尾版本、離線重載與 QR 輪播。更新不應清除本機證明或要求重建範例。
 
+## 驗證計畫有變更時
+
+修改 [Caloud 驗證計畫](../.caloud/verify.yml) 的安裝或測試指令後，即使 Compose 沒有變更，Caloud 也可能暫停自動發布並顯示「確認解析結果」。原版會繼續提供服務。
+
+1. 在「專案設定」核對解析的 commit、驗證計畫和 Compose 差異。專用鏈試辦站使用 `app`、`cron`、`borg-node`、`borg-producer` 和 `borg-reader`。若只看到三個服務，請在「編輯」填入原站已核准的五服務範本，核對摘要、掛載、金鑰引用與對外服務 `app`，確認一致後再按「確認新設定」。範本留在站外，勿提交至儲存庫。
+2. 儲存後讀回設定，在「發布與 CI/CD」檢查該版本是否已排程。若未排程，下一次推送到 `main` 時，Caloud 會依已確認的計畫自動驗證與發布。不要重送前版工作或強制部署。
+3. 更新安裝設定時，檢查映像建置、Lint 與測試三處日誌。npm 驗證環境保留 Runner 的 `npm_config_cache`，移除 pnpm 專用的 `npm_config_store_dir`。若建置因未審查的安裝腳本停止，在乾淨副本的 `app/` 依序執行 `npm ci --ignore-scripts` 和 `npm install-scripts ls`，審查並更新 `package.json` 的 `allowScripts`，再以 `npm ci --strict-allow-scripts` 驗證。
+
 ## 只在首次啟用或改變授權時設定
 
 適用於已認領的 Caloud production 試辦站，使用 `dedicated-v1`、`web-v1`、`sealed-v1`、BORG 13303498 和現有五個服務。要求原管理員及已驗證的 Passkey、已安裝的 `openid` 目錄、既有領獎紀錄、已確認的錢包合約及主人合約工廠，且沒有待核准提案或進行中的復原。新站與正式用途站台請依[開站手冊](caloud-operations.md)處理。
