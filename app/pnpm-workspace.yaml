@@ -3,3 +3,9 @@ allowBuilds:
   onnxruntime-node: false
   pkcs11js: false
   protobufjs: false
+
+# Info: (20261230 - Luphia) Next.js 16.5 支援 ESLint 10，這三版外掛的 peer 範圍仍止於 9。與 package.json 的 overrides 同步。
+overrides:
+  "eslint-plugin-import@2.32.0>eslint": "^10.0.0"
+  "eslint-plugin-jsx-a11y@6.10.2>eslint": "^10.0.0"
+  "eslint-plugin-react@7.37.5>eslint": "^10.0.0"

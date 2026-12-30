@@ -83,7 +83,7 @@
     "@types/react": "^19",
     "@types/react-dom": "^19",
     "esbuild": "0.28.2",
-    "eslint": "^9",
+    "eslint": "^10.17.0",
     "eslint-config-next": "^16.5.0",
     "tailwindcss": "^4",
     "tsx": "^4.23.15",
@@ -97,5 +97,16 @@
     "onnxruntime-node@1.31.1": true,
     "esbuild@0.28.2": true,
     "pkcs11js@2.1.7": true
+  },
+  "overrides": {
+    "eslint-plugin-import@2.32.0": {
+      "eslint": "^10.0.0"
+    },
+    "eslint-plugin-jsx-a11y@6.10.2": {
+      "eslint": "^10.0.0"
+    },
+    "eslint-plugin-react@7.37.5": {
+      "eslint": "^10.0.0"
+    }
   }
 }
