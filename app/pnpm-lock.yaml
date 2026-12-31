@@ -8,6 +8,7 @@ overrides:
   eslint-plugin-import@2.32.0>eslint: ^10.0.0
   eslint-plugin-jsx-a11y@6.10.2>eslint: ^10.0.0
   eslint-plugin-react@7.37.5>eslint: ^10.0.0
+  viem>ws@8.23.1: 8.23.4
 
 importers:
 
@@ -2790,8 +2791,8 @@ packages:
     resolution: {integrity: sha512-r6lPcBGxZXlIcymEu7InxDMhdW0KDxpLgoFLcguasxCaJ/SOIZwINatK9KY/tf+ZrlywOKU0UDj3ATXUBfxJXA==}
     engines: {node: '>=8'}
 
-  ws@8.23.1:
-    resolution: {integrity: sha512-1rzWDSN0NOi3tpwgHsQExjWRoKUGtjCkJ2gZRaaRtzhYLboMytOI9pj9PU7yCgY37auqdd4OyLofZDbkeuZmPA==}
+  ws@8.23.4:
+    resolution: {integrity: sha512-fCvBW950sCPQdxt9hnxMvBNfEuoVX+yoX47AfFV1lrNkH2UVa51ek9M44MbNYqJ8yL6akB3JNdzSYGjeDv3DMw==}
     engines: {node: '>=10.0.0'}
     peerDependencies:
       bufferutil: ^4.0.1
@@ -4803,9 +4804,9 @@ snapshots:
 
   isexe@2.0.0: {}
 
-  isows@1.0.7(ws@8.23.1):
+  isows@1.0.7(ws@8.23.4):
     dependencies:
-      ws: 8.23.1
+      ws: 8.23.4
 
   iterator.prototype@1.1.5:
     dependencies:
@@ -5646,9 +5647,9 @@ snapshots:
       '@scure/bip32': 1.7.0
       '@scure/bip39': 1.6.0
       abitype: 1.2.3(typescript@5.9.3)(zod@4.6.7)
-      isows: 1.0.7(ws@8.23.1)
+      isows: 1.0.7(ws@8.23.4)
       ox: 0.14.67(typescript@5.9.3)(zod@4.6.7)
-      ws: 8.23.1
+      ws: 8.23.4
     optionalDependencies:
       typescript: 5.9.3
     transitivePeerDependencies:
@@ -5715,7 +5716,7 @@ snapshots:
       string-width: 4.2.3
       strip-ansi: 6.0.1
 
-  ws@8.23.1: {}
+  ws@8.23.4: {}
 
   y18n@4.0.3: {}
 
