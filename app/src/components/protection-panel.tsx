@@ -18,7 +18,7 @@ const activity: Record<Purpose, string> = {
   "private.enroll": "登記私人通訊裝置", "private.trust": "確認對方通訊裝置", "private.remove": "移除通訊裝置", "private.block": "停止私人通訊",
   "agent.connect": "同意代理連線", "agent.chat": "核准代理對話", "agent.manage": "管理企業代理", "agent.oauth": "核准代理工具連線",
   "federation.login": "核准網站登入", "federation.revoke": "撤回網站授權",
-  "borg.owner": "建立 BORG 主人合約", "borg.credential": "簽發 BORG 代理憑證",
+  "borg.owner": "建立 BORG 主人合約", "borg.credential": "簽發 BORG 代理憑證", "borg.messaging": "調整 BORG 代理通訊",
 };
 
 export function ProtectionPanel({ wallet, reload, devices }: { wallet: LocalWallet; reload: () => Promise<void>; devices: string }) {

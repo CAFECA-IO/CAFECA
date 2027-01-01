@@ -13,7 +13,7 @@ import { AppShell } from "@/components/app-shell";
 import { Notice, Spinner, cx, errMsg, short, useToast } from "@/components/ui";
 
 type Msg = { id: string; from: "owner" | "drone" | "system"; text: string; at: number; alert: boolean; delivered: boolean };
-type Data = { drone: string; status: string; lastSeenAt: number | null; messages: Msg[] };
+type Data = { messagingPaused?: boolean; drone: string; status: string; lastSeenAt: number | null; messages: Msg[] };
 
 /** Info: (20261210 - Luphia) 與自己的 Borg drone 對話：訊息存在 CAFECA，drone 定期來取並回覆 */
 export default function DroneChatPage() {
@@ -112,7 +112,7 @@ function Body() {
         )}
       </div>
       <div className="fixed inset-x-0 bottom-0 z-40 mx-auto max-w-md px-4 pb-[max(env(safe-area-inset-bottom),12px)] pt-2 backdrop-blur-md">
-        {data.status === "unlinked" ? (
+        {data.messagingPaused ? <Notice>通訊已暫停。可在代理設定中恢復，期間保留對話紀錄。</Notice> : data.status === "unlinked" ? (
           <Notice>這個區塊鏈智能代理已停止對話。</Notice>
         ) : (
           <div className="flex items-end gap-2">

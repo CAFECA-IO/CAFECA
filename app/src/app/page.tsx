@@ -7,6 +7,7 @@ import { LandingCta } from "@/components/landing-cta";
 import { IdentityPreview } from "@/components/identity-preview";
 import { BudgetPreview } from "@/components/budget-preview";
 import { NETWORK } from "@/lib/config";
+import { registrationForPage } from "@/server/activation/private";
 
 export const metadata: Metadata = {
   title: "CAFECA 個人數位身分證｜當面出示與獨立查驗",
@@ -45,7 +46,8 @@ const faq = [
   ["現在可以讓 AI 自動花費 BOLT 嗎？", "目前提供預算試算與本機合約測試，尚未開放真實扣款。現有 BORG 代理撥款依協定運作，沒有指定服務預算的限制。"],
 ];
 
-export default function Landing() {
+export default async function Landing() {
+  const registration = await registrationForPage();
   return <div className="min-h-dvh overflow-x-clip bg-surface">
     <a href="#main" className="sr-only focus:not-sr-only">跳至主要內容</a>
     <header className="sticky top-0 z-40 border-b border-line bg-surface/95 backdrop-blur">
@@ -54,7 +56,7 @@ export default function Landing() {
         <nav aria-label="首頁導覽" className="hidden gap-6 text-sm text-ink-2 lg:flex">
           {nav.map(([href, label]) => <a key={href} href={href} className="hover:text-brand">{label}</a>)}
         </nav>
-        <LandingCta size="md" />
+        <LandingCta size="md" registration={registration} />
       </div>
     </header>
     <main id="main">

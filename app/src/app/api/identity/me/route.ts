@@ -6,7 +6,7 @@ import { handle, requireSession } from "@/server/session";
 
 /** Info: (20261207 - Luphia) 目前登入身分的登記資料：錢包工廠（部署錢包時用）、根金鑰公鑰、有效裝置金鑰 */
 export const GET = handle(async () => {
-  const me = await requireSession();
+  const me = await requireSession("identity");
   const id = await getIdentity(me);
   const keys = await activeKeysOf(me);
   const all = (await read()).identityKeys?.[me.toLowerCase()] ?? {};

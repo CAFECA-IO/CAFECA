@@ -13,7 +13,7 @@ import { HttpError } from "../session";
  */
 
 export const DOMAIN = "cafeca-drone-v1";
-const MAX_SKEW = 300;
+export const MAX_SKEW = 300;
 
 export type DroneAuth = { addr: string; ts: number; nonce: string; sig: string };
 
@@ -29,7 +29,7 @@ export function canonicalJson(v: unknown): string {
     .join(",")}}`;
 }
 
-function shaParts(parts: Buffer[]): Buffer {
+export function shaParts(parts: Buffer[]): Buffer {
   const h = createHash("sha256");
   for (const p of parts) {
     const len = Buffer.alloc(8);
@@ -53,24 +53,28 @@ const g = globalThis as unknown as { cafecaDroneNonces?: Map<string, number> };
 export async function verifyDrone(method: string, params: unknown, auth: DroneAuth | undefined): Promise<Address> {
   if (!auth || typeof auth !== "object") throw new HttpError(401, "缺少 auth");
   const { addr, ts, nonce, sig } = auth;
-  if (!isAddress(String(addr)) || !Number.isInteger(ts) || !/^[0-9a-f]{16,64}$/i.test(String(nonce)) || !/^(0x)?[0-9a-f]{130}$/i.test(String(sig))) throw new HttpError(401, "auth 格式錯誤");
+  if (typeof addr !== "string" || !isAddress(addr) || !Number.isSafeInteger(ts) || typeof nonce !== "string" ||
+      !/^[0-9a-f]{16,64}$/i.test(nonce) || typeof sig !== "string" || !/^(0x)?[0-9a-f]{130}$/i.test(sig) ||
+      Object.keys(auth).length !== 4) throw new HttpError(401, "auth 格式錯誤");
   const now = Math.floor(Date.now() / 1000);
   if (Math.abs(now - ts) > MAX_SKEW) throw new HttpError(401, "時間與伺服器相差超過 300 秒");
-  const raw = (String(sig).startsWith("0x") ? sig : `0x${sig}`) as Hex;
+  const raw = (sig.startsWith("0x") ? sig : `0x${sig}`) as Hex;
   const v = parseInt(raw.slice(-2), 16);
+  if (![0, 1, 27, 28].includes(v)) throw new HttpError(401, "簽章無效");
   const fixed = (v < 27 ? raw.slice(0, -2) + (v + 27).toString(16) : raw) as Hex;
   let who: Address;
   try {
-    who = await recoverAddress({ hash: droneMessage(method, params, ts, String(nonce)), signature: fixed });
+    who = await recoverAddress({ hash: droneMessage(method, params, ts, nonce), signature: fixed });
   } catch {
     throw new HttpError(401, "簽章無效");
   }
-  if (who.toLowerCase() !== String(addr).toLowerCase()) throw new HttpError(401, "簽章與地址不符");
+  if (who.toLowerCase() !== addr.toLowerCase()) throw new HttpError(401, "簽章與地址不符");
   g.cafecaDroneNonces ??= new Map();
   const m = g.cafecaDroneNonces;
   for (const [k, t] of m) if (t < now - 2 * MAX_SKEW) m.delete(k);
   const key = `${who.toLowerCase()}:${nonce}`;
   if (m.has(key)) throw new HttpError(401, "重放的請求");
+  if (m.size >= 16_384) throw new HttpError(429, "請稍後再試");
   m.set(key, now);
   return getAddress(who);
 }

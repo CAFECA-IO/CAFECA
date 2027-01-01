@@ -25,7 +25,7 @@ import { flushEnrollmentAudit } from "./enrollment";
 import { currentApprover, type StaffIntent } from "./intent";
 import { randomToken } from "./passkey";
 import { pilotLimits, planPin, verifySoloRoster } from "./pilot";
-import { applyPrivacy, party, privacyReview, trialProgress } from "./private";
+import { applyPrivacy, party, privacyReview, registrationMode, trialProgress } from "./private";
 import { exact, guarded, hashOf, requireCondition, station, webDeployment } from "./trust";
 import { rehearsalStatus } from "./web-rehearsal";
 import { publishGate, siteGate } from "./web-gate";
@@ -118,6 +118,7 @@ export async function activationStatus(me: Staff) {
     optional(() => rehearsalStatus(s, me, r)) : null;
   return {
     deliveries, funding, web, rehearsal, websiteOnly: websiteOnly(),
+    registration: websiteOnly() && audit.ok ? await registrationMode(s).catch(() => "closed" as const) : null,
     individual: { active: !!r?.operatorKeys, request: personalRequest, ready: !!r?.operatorKeys && personalOperator(r, me, fingerprint) },
     pilot: {
       eligible, active: !!solo, ready: soloReady, callbacks: solo?.callbacks ?? [], scopes: solo?.scopes ?? [],

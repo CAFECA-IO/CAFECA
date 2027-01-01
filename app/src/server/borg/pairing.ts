@@ -1,4 +1,5 @@
 import "server-only";
+import { memberLevel, requireMemberLevel } from "./qualification";
 import { randomBytes } from "crypto";
 import { getAddress, isAddress, keccak256, type Address, type Hex } from "viem";
 import { writeAudit } from "../audit";
@@ -9,6 +10,10 @@ export { approveDigest } from "@/lib/borg-execution";
 import type { WebAuthnSig } from "../passkey-auth/webauthn-verify";
 import { HttpError } from "../session";
 import { read, update, type BorgPair, type Store } from "../store";
+import { websiteOnly } from "../activation/website-policy";
+import type { DroneAuth } from "./drone-auth";
+import { persistNonce } from "./gateway";
+import { requirePermit } from "./authority";
 import { requireBorg } from "./config";
 import { issueOwnerCredential } from "./issuer";
 import { kycOf, ownerSalt, predictOwner } from "./owner";
@@ -119,7 +124,7 @@ const isLive = (p: BorgPair, now = Date.now()) => p.status === "pending" && p.ex
 
 // Info: (20261211 - Luphia) ───────────────────────── drone 端（JSON-RPC） ─────────────────────────
 
-export async function pairOpen(droneAddr: Address, params: Record<string, unknown>, ip: string) {
+export async function pairOpen(droneAddr: Address, params: Record<string, unknown>, ip: string, auth?: DroneAuth) {
   const cfg = await requireBorg();
   const drone = lower(droneAddr);
   const hasOwner = params.owner !== undefined && params.owner !== null;
@@ -140,6 +145,7 @@ export async function pairOpen(droneAddr: Address, params: Record<string, unknow
 
   const r = await update((s) => {
     const expired = tidy(s);
+    persistNonce(s, droneAddr, auth);
     s.borgPairs ??= {};
     const all = Object.values(s.borgPairs);
     const now = Date.now();
@@ -199,6 +205,23 @@ function mine(s: Store, drone: Address, pairId: unknown) {
   return p;
 }
 
+function livePair(s: Store, drone: Address, id: unknown) {
+  const p = mine(s, drone, id);
+  if (!websiteOnly()) return p;
+  const permit = requirePermit(s, "agents");
+  if (!s.borgSettings?.enabled || p.chainId !== permit.binding.chainId)
+    throw new HttpError(403, "配對服務已停用");
+  if (p.status === "approved" && p.result) {
+    const d = s.borgDrones?.[lower(drone)];
+    if (!p.account || !d || d.account !== p.account || d.status === "unlinked" ||
+      !kycOf(s, p.account).l2 || !s.borgOwners?.[p.account]?.deployedAt ||
+      s.borgOwners[p.account].owner !== d.owner || lower(d.owner) !== lower(p.result.owner) ||
+      d.credentialHash !== keccak256(p.result.credential as Hex))
+      throw new HttpError(403, "原配對已失效");
+  }
+  return p;
+}
+
 function waitResult(p: BorgPair) {
   if (p.status === "approved" && p.result)
     return {
@@ -218,11 +241,19 @@ export async function pairWait(drone: Address, params: Record<string, unknown>) 
   const wait = Math.min(PAIR.waitMax, Math.max(0, Math.floor(Number(params.wait ?? 0)) || 0));
   const until = Date.now() + wait * 1000;
   for (;;) {
-    const { p, expired } = await update((s) => {
-      const expired = tidy(s);
-      return { p: { ...mine(s, drone, params.pair) }, expired };
-    });
-    await auditExpired(expired);
+    // Info: (20270102 - Luphia) 等候時不重寫資料卷。回傳已核准內容前，重驗目前的授權、主人和簽發紀錄。
+    let p = livePair(await read(), drone, params.pair);
+    if ((p.status === "pending" || p.status === "approved") && p.expiresAt <= Date.now()) {
+      const expired = await update(s => tidy(s));
+      await auditExpired(expired);
+      p = livePair(await read(), drone, params.pair);
+    }
+    if (websiteOnly() && p.status === "approved" && p.result) {
+      const s = await read();
+      p = livePair(s, drone, params.pair);
+      if (p.status === "approved" && p.result && p.account) await requireMemberLevel(s, p.account);
+      if (p.expiresAt <= Date.now()) return { status: "expired" as const };
+    }
     if (p.status !== "pending" || Date.now() >= until) return waitResult(p);
     await new Promise((r) => setTimeout(r, 1000));
   }
@@ -265,14 +296,15 @@ function view(s: Store, p: BorgPair, account: string) {
 export async function myPairRequests(account: string) {
   const s = await read();
   const now = Date.now();
-  return Object.values(s.borgPairs ?? {})
-    .filter((p) => p.mode === "A" && p.account === lower(account) && !p.silent && isLive(p, now))
-    .sort((a, b) => b.createdAt - a.createdAt)
-    .map((p) => view(s, p, account));
+  const requests = Object.values(s.borgPairs ?? {})
+    .filter((p) => p.mode === "A" && p.account === lower(account) && !p.silent && isLive(p, now));
+  if (requests.length && websiteOnly() && !await memberLevel(s, account)) return [];
+  return requests.sort((a, b) => b.createdAt - a.createdAt).map((p) => view(s, p, account));
 }
 
 /** Info: (20261211 - Luphia) 配對頁讀取或送出 code（方式 B）：比對 keccak256(code) 後綁定這位會員 */
 export async function openPair(account: string, pairId: string, code?: string) {
+  if (websiteOnly()) await requireMemberLevel(await read(), account);
   const r = await update((s) => {
     const expired = tidy(s);
     const p = s.borgPairs?.[pairId];

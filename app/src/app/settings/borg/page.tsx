@@ -14,8 +14,8 @@ import { useWallet } from "@/components/wallet-provider";
 import { Badge, Button, Field, Notice, Panel, cx, errMsg, inputCls, short, useToast } from "@/components/ui";
 
 type Owner = { owner: string; chainId: number; keyId: string; deployed: boolean; deployTx: string | null; balance?: string | null };
-type Drone = { drone: string; owner: string; status: "issued" | "active" | "unlinked"; issuedAt: number; registeredAt: number | null; lastSeenAt: number | null };
-type State = { enabled: false } | { enabled: true; chainId: number; protocol: string; l2: boolean; issuer: string | null; owner: Owner | null; drones: Drone[]; execution: ExecutionResult | null };
+type Drone = { expiresBlock?: number | null; messagingPaused?: boolean; registrationTx?: string | null; drone: string; owner: string; status: "issued" | "active" | "unlinked"; issuedAt: number; registeredAt: number | null; lastSeenAt: number | null };
+type State = { enabled: false } | { enabled: true; binding?: { origin: string; genesis: string }; credentialsPerDay: number; chainId: number; protocol: string; l2: boolean; issuer: string | null; owner: Owner | null; drones: Drone[]; execution: ExecutionResult | null };
 const statusText = { pending: "待確認", confirmed: "已執行", reverted: "交易已回復", expired: "操作已逾期" };
 type Credential = { drone: string; owner: string; nullifier: string; credential: string; command: string };
 
@@ -47,6 +47,27 @@ function Body() {
     load();
   }, [load]);
 
+  // Info: (20270102 - Luphia) 配對完成後只查本站狀態，無須重載頁面或再次簽署。每輪最多等待兩分鐘。
+  const issued = st?.enabled && st.binding ? st.drones.filter(d => d.status === "issued" && !d.messagingPaused)
+    .map(d => d.drone + "-" + d.issuedAt).join(",") : "";
+  useEffect(() => {
+    if (busy || !issued) return;
+    let stopped = false;
+    const end = Date.now() + 120_000;
+    let timer: ReturnType<typeof setTimeout>;
+    const check = async () => {
+      if (stopped || Date.now() > end) return;
+      if (!document.hidden) {
+        const fresh = await api<State>("/api/borg").catch(() => null);
+        if (stopped) return;
+        if (fresh?.enabled) setSt(fresh);
+      }
+      timer = setTimeout(check, 4000);
+    };
+    timer = setTimeout(check, 3000);
+    return () => { stopped = true; clearTimeout(timer); };
+  }, [busy, issued]);
+
   const run = async (key: string, fn: () => Promise<unknown>, done?: string) => {
     setBusy(key);
     try {
@@ -69,7 +90,7 @@ function Body() {
 
   return (
     <>
-      <PairRequests w={w} onChanged={load} />
+      <PairRequests w={w} onChanged={load} watch={!!(st.binding && scope && st.l2)} />
       <Notice>
         主人合約可撥 BOLT 給你的 BORG 代理，依協定收回可用額度。代理營運會消耗資產，撥款不提供指定服務的支出上限。<Link href="/#budget" className="underline">查看獨立服務預算試算</Link>。
       </Notice>
@@ -77,7 +98,11 @@ function Body() {
       {!st.l2 ? (
         <Panel title="需要實名驗證">
           <p className="text-sm text-ink-2">成為區塊鏈智能代理主人需先完成實名驗證（L2）。CAFECA 是區塊鏈平臺認可的主人身分發行者，一人只會有一個主人編號。</p>
-          <Link href="/kyc" className="mt-3 block"><Button className="w-full">前往實名驗證</Button></Link>
+          {st.binding ? (
+            <p className="mt-3 text-sm text-ink-2">專用試辦鏈目前只開放已持有有效 L2 資格的會員。註冊試辦身分不會取得這項資格。</p>
+          ) : (
+            <Link href="/kyc" className="mt-3 block"><Button className="w-full">前往實名驗證</Button></Link>
+          )}
         </Panel>
       ) : !o?.deployed ? (
         <Panel title="成為區塊鏈智能代理主人">
@@ -121,10 +146,15 @@ function Body() {
 
       {scope && (
         <Panel title="新增區塊鏈智能代理">
-          <p className="text-sm text-ink-2">
-            最簡單的方式：在執行區塊鏈智能代理的機器上執行 <code className="font-mono text-xs">droned pair</code>，用手機掃描畫面上的 QR code；或輸入你的主人合約地址，再到上方的「加入請求」同意。
-          </p>
-          <p className="mt-2 text-sm text-ink-2">也可以手動：以 <code className="font-mono text-xs">droned key</code> 取得區塊鏈智能代理地址，CAFECA 會簽發主人身分憑證（每天最多 5 個）。</p>
+          {st.binding ? <div className="space-y-3 text-sm text-ink-2">
+            <p>在自己的代理裝置開啟 CAFECA 專案的 app 資料夾，用下方指令開始配對。比對代理地址後，到「加入請求」用 Passkey 同意。</p>
+            <Copy value={`npm run borg:agent -- pair ${st.binding.origin} ${st.binding.genesis} ${o!.owner}`} />
+            <p>這條專用鏈使用零費用登記，金鑰保留在代理裝置。配對不會撥款。保持本頁開啟，加入請求會自動顯示。</p>
+          </div> : <p className="text-sm text-ink-2">
+            在執行代理的機器使用 <code className="font-mono text-xs">droned pair</code>，用手機掃描 QR Code 或指定主人合約地址，再到「加入請求」同意。
+          </p>}
+          <details className="mt-3"><summary className="cursor-pointer text-sm font-medium text-brand">手動簽發憑證</summary>
+          <p className="mt-2 break-all text-sm text-ink-2">用 <code className="font-mono text-xs">{st.binding ? `npm run borg:agent -- key ${st.binding.origin} ${st.binding.genesis}` : "droned key"}</code> 取得代理地址，每 24 小時最多 {st.credentialsPerDay} 個代理。</p>
           <div className="mt-3 flex gap-2">
             <input className={cx(inputCls, "font-mono text-sm")} placeholder="0x…" value={newDrone} onChange={(e) => setNewDrone(e.target.value)} data-testid="borg-drone-input" />
             <Button
@@ -146,10 +176,11 @@ function Body() {
           </div>
           {cred && (
             <div className="mt-3 space-y-2">
-              <p className="text-xs text-ink-3">在區塊鏈智能代理的機器上執行。區塊鏈智能代理登記後會自己定期來 CAFECA 取你的訊息，不需要對外開放網址。</p>
+              <p className="text-xs text-ink-3">在代理裝置執行下方指令。{st.binding && "提示輸入登記資料時再貼上第二欄。只交給剛才核對的代理。"}</p>
               <Copy value={cred.command} />
+              {st.binding && <Copy value={JSON.stringify({ owner: cred.owner, nullifier: cred.nullifier, credential: cred.credential })} />}
             </div>
-          )}
+          )}</details>
         </Panel>
       )}
 
@@ -181,14 +212,28 @@ function DroneCard({ d, busy, run, w, scope }: { scope: ExecutionScope | null; d
     await run(kind + "-" + d.drone, () => borgExecute(w, scope, { kind, drone: d.drone, amount }), fund ? "已撥款" : "已收回到主人合約");
   };
   return (
-    <Panel title={`區塊鏈智能代理 ${short(d.drone, 6)}`} action={d.status === "active" ? <Badge tone="ok">已上線</Badge> : <Badge>等待上線</Badge>}>
-      <div className="font-mono text-xs text-ink-3">{d.drone}</div>
+    <Panel title={`區塊鏈智能代理 ${short(d.drone, 6)}`} action={d.messagingPaused ? <Badge tone="warn">通訊已暫停</Badge> : d.status === "active" ? <Badge tone="ok">已連結</Badge> : <Badge>等待上線</Badge>}>
+      <div className="break-all font-mono text-xs text-ink-3">{d.drone}</div>
       <div className="mt-1 text-xs text-ink-3">
         {d.lastSeenAt ? `最近一次來取訊息：${new Date(d.lastSeenAt).toLocaleString("zh-TW")}` : "區塊鏈智能代理以憑證完成登記、第一次來取訊息後會顯示為已上線"}
       </div>
-      <Link href={`/borg/${d.drone}`} className="mt-3 block">
-        <Button className="w-full">開啟對話</Button>
-      </Link>
+      {d.status === "issued" && <p className="mt-2 text-sm text-ink-2">{d.registrationTx
+        ? "等待代理上線。若代理顯示已登記，請用同一代理取信一次。狀態不明時只查原收據，勿再次登記。"
+        : d.expiresBlock ? `請在第 ${d.expiresBlock.toLocaleString()} 塊前完成登記。` : "請由代理完成鏈上登記。"}</p>}
+      {d.registrationTx && <details className="mt-2 text-sm text-ink-2"><summary>登記交易</summary><Copy value={d.registrationTx} /></details>}
+      <div className="mt-3 flex flex-wrap gap-2">
+        <Link href={`/borg/${d.drone}`} className="min-w-32 flex-1">
+          <Button className="w-full">{d.messagingPaused ? "查看對話紀錄" : "開啟對話"}</Button>
+        </Link>
+        <Button disabled={!!busy} variant="secondary" onClick={() => run("messaging", async () => {
+          const action = d.messagingPaused ? "resume" : "pause";
+          if (await confirm({ title: d.messagingPaused ? "恢復代理通訊？" : "暫停代理通訊？",
+            body: <span className="break-all">代理 {d.drone}。只變更本站的訊息收發，保留對話、鏈上主人和餘額。恢復時代理可續取先前訊息。</span>,
+            confirmLabel: "用 Passkey 確認" }) === false) return;
+          const proof = await approve(w, "borg.messaging", { drone: d.drone.toLowerCase(), owner: d.owner.toLowerCase(), action });
+          await api(`/api/borg/drones/${d.drone}/messages`, { action, proof });
+        })}>{d.messagingPaused ? "恢復通訊" : "暫停通訊"}</Button>
+      </div>
       {d.status === "active" && scope && d.owner.toLowerCase() === scope.owner.toLowerCase() && (
         <Field label="BOLT">
           <div className="flex gap-2">
@@ -222,18 +267,24 @@ function Copy({ value }: { value: string }) {
 }
 
 /** Info: (20261211 - Luphia) 方式 A 的加入請求：drone 輸入了你的主人合約地址；以 Passkey 同意或拒絕（Borg 配對規格第 2 版） */
-function PairRequests({ w, onChanged }: { w: NonNullable<ReturnType<typeof useWallet>["wallet"]>; onChanged: () => void }) {
+function PairRequests({ w, onChanged, watch }: { w: NonNullable<ReturnType<typeof useWallet>["wallet"]>; onChanged: () => void; watch: boolean }) {
   const toast = useToast();
   const [list, setList] = useState<PairView[]>([]);
   const [busy, setBusy] = useState<string | null>(null);
-  const load = useCallback(() => {
-    api<{ requests: PairView[] }>("/api/borg/pair")
-      .then((r) => setList(r.requests))
-      .catch(() => undefined);
-  }, []);
   useEffect(() => {
-    load();
-  }, [load]);
+    if (busy) return;
+    let stopped = false;
+    let timer: ReturnType<typeof setTimeout>;
+    const check = async () => {
+      if (!watch || !document.hidden) {
+        const next = await api<{ requests: PairView[] }>("/api/borg/pair").catch(() => null);
+        if (next && !stopped) setList(next.requests);
+      }
+      if (!stopped && watch) timer = setTimeout(check, 8000);
+    };
+    void check();
+    return () => { stopped = true; clearTimeout(timer); };
+  }, [busy, watch]);
   if (!list.length) return null;
   const act = async (v: PairView, approve: boolean) => {
     setBusy(`${v.pair}:${approve}`);
@@ -241,7 +292,7 @@ function PairRequests({ w, onChanged }: { w: NonNullable<ReturnType<typeof useWa
       if (approve) await borgApprovePair(w, v);
       else await api("/api/borg/pair", { action: "decline", pair: v.pair });
       toast(approve ? "已同意，區塊鏈智能代理收到後會自己完成登記" : "已拒絕，這隻區塊鏈智能代理 7 天內不會再通知你", "ok");
-      load();
+      setList(previous => previous.filter(p => p.pair !== v.pair));
       onChanged();
     } catch (e) {
       toast(errMsg(e), "danger");
@@ -254,14 +305,15 @@ function PairRequests({ w, onChanged }: { w: NonNullable<ReturnType<typeof useWa
       <ul className="divide-y divide-line" data-testid="pair-requests">
         {list.map((v) => (
           <li key={v.pair} className="py-3">
-            <div className="font-mono text-sm font-semibold">{short(v.drone, 4)}</div>
+            <p className="mb-1 text-sm text-ink-2">請與代理裝置上的完整地址逐字比對</p>
+            <div className="break-all font-mono text-sm font-semibold">{v.drone}</div>
             {v.label && (
               <div className="text-sm">
                 {v.label} <span className="text-xs text-ink-3">（由 drone 提供的名稱）</span>
               </div>
             )}
             <div className="text-xs text-ink-3">
-              {new Date(v.createdAt).toLocaleString("zh-TW")} 請求以你為主人 · {new Date(v.expiresAt).toLocaleDateString("zh-TW")} 前有效
+              {new Date(v.createdAt).toLocaleString("zh-TW")} 請求以你為主人 · {new Date(v.expiresAt).toLocaleString("zh-TW")} 前有效
             </div>
             <p className="mt-1 text-xs text-ink-3">對照區塊鏈智能代理畫面上的地址；如果不是你啟動的，請拒絕。</p>
             <div className="mt-2 flex gap-2">

@@ -58,16 +58,24 @@ export function verifyHolder(s: Store, input: DeviceAssertion, challenge: string
   }
 }
 
-export function checkAttestation(s: Store, who: Holder, att: {
+type Attestation = {
   kind: number; effective: number; status: number; cls: number; expires: number; root: string; pending: boolean;
-}, now = Math.floor(Date.now() / 1000)): Qualification {
-  const rows = Object.entries(s.kyc).filter(([id]) => id.toLowerCase() === who.account.toLowerCase());
+};
+
+export function checkAttestation(s: Store, who: Holder, att: Attestation, now?: number): Qualification {
+  return checkAccountAttestation(s, who.account, att, now);
+}
+
+// Info: (20270102 - Luphia) 共用核對本人實名案及鏈上有效資格。登入裝置與代理簽章由各自的入口另外驗證。
+export function checkAccountAttestation(s: Store, account: Address, att: Attestation,
+  now = Math.floor(Date.now() / 1000)): Qualification {
+  const rows = Object.entries(s.kyc).filter(([id]) => id.toLowerCase() === account.toLowerCase());
   ensure(rows.length === 1, "access_denied", 403);
   const rec = rows[0][1];
   const approved = rec.cases?.filter((c) => c.status === "approved")
     .sort((a, b) => (b.processedAt ?? b.createdAt) - (a.processedAt ?? a.createdAt))[0];
   ensure(rec.level >= 2 && !rec.reverify && approved && (approved.decidedBy === "auto" || approved.decidedBy === "reviewer") &&
-    (!approved.account || approved.account.toLowerCase() === who.account.toLowerCase()) &&
+    (!approved.account || approved.account.toLowerCase() === account.toLowerCase()) &&
     !approved.result?.error && att.kind === 0 && att.effective >= 2 && att.status === IdentityStatus.ACTIVE &&
     att.cls === SignerClass.PRODUCTION && att.expires > now && !att.pending &&
     claimsRootOf(approved) === att.root.toLowerCase(), "access_denied", 403);

@@ -30,6 +30,11 @@ export function actionOrigin(req: Request) {
 
 export async function actionBody(req: Request, max = 32_768) {
   actionOrigin(req);
+  return boundedJson(req, max);
+}
+
+// Info: (20270102 - Luphia) 裝置呼叫沒有瀏覽器 Origin，另以簽章驗證身分，仍套用相同的串流大小限制。
+export async function boundedJson(req: Request, max: number) {
   insist(req.headers.get("content-type")?.split(";")[0].trim() === "application/json", "請使用 JSON");
   const reader = req.body?.getReader();
   insist(reader, "缺少請求內容");

@@ -2,6 +2,9 @@ import { verifyDrone, type DroneAuth } from "@/server/borg/drone-auth";
 import { droneInbox, droneReply } from "@/server/borg/drones";
 import { pairCancel, pairOpen, pairWait, RpcError } from "@/server/borg/pairing";
 import { HttpError } from "@/server/session";
+import { acceptSignedRequest, requestBudget } from "@/server/borg/gateway";
+import { clientIp } from "@/server/ratelimit";
+import { boundedJson } from "@/server/authorization";
 
 /**
  * Info: (20261211 - Luphia)
@@ -14,40 +17,45 @@ import { HttpError } from "@/server/session";
  */
 type Req = { jsonrpc?: string; id?: string | number | null; method?: string; params?: Record<string, unknown>; auth?: DroneAuth };
 
+const allow = requestBudget();
+const methods = new Set(["cafeca_inbox", "cafeca_reply", "cafeca_pair_open", "cafeca_pair_wait", "cafeca_pair_cancel"]);
 const CODE: Record<number, number> = { 400: -32602, 401: -32001, 403: -32002, 404: -32004, 429: -32005, 503: -32000 };
 
 export async function POST(req: Request) {
+  const ip = clientIp(req);
+  if (!allow(ip)) return Response.json({ jsonrpc: "2.0", id: null, error: { code: -32005, message: "請稍後再試" } });
   let body: Req;
   try {
-    body = await req.json();
+    body = await boundedJson(req, 32_768);
   } catch {
     return Response.json({ jsonrpc: "2.0", id: null, error: { code: -32700, message: "JSON 格式錯誤" } }, { status: 400 });
   }
   const id = body.id ?? null;
   const p = body.params ?? {};
   try {
-    if (body.jsonrpc !== "2.0" || typeof body.method !== "string") throw new HttpError(400, "不是有效的 JSON-RPC 請求");
+    if (body.jsonrpc !== "2.0" || typeof body.method !== "string" || !p || typeof p !== "object" || Array.isArray(p) ||
+      !(id === null || Number.isSafeInteger(id) || (typeof id === "string" && id.length <= 80)))
+      throw new HttpError(400, "不是有效的 JSON-RPC 請求");
+    if (!methods.has(body.method)) return Response.json({ jsonrpc: "2.0", id, error: { code: -32601, message: "不支援的方法" } });
     const drone = await verifyDrone(body.method, p, body.auth);
+    await acceptSignedRequest(body.method, drone, p, body.auth);
     let result: unknown;
     if (body.method === "cafeca_inbox") {
       result = await droneInbox(drone, Number(p.since ?? 0) || 0, Number(p.wait ?? 0) || 0, Number(p.limit ?? 50) || 50);
     } else if (body.method === "cafeca_reply") {
       result = await droneReply(drone, p);
     } else if (body.method === "cafeca_pair_open") {
-      const ip = req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || req.headers.get("x-real-ip") || "unknown";
-      result = await pairOpen(drone, p, ip);
+      result = await pairOpen(drone, p, ip, body.auth);
     } else if (body.method === "cafeca_pair_wait") {
       result = await pairWait(drone, p);
-    } else if (body.method === "cafeca_pair_cancel") {
-      result = await pairCancel(drone, p);
     } else {
-      return Response.json({ jsonrpc: "2.0", id, error: { code: -32601, message: `不支援的方法：${body.method}` } });
+      result = await pairCancel(drone, p);
     }
     return Response.json({ jsonrpc: "2.0", id, result }, { headers: { "cache-control": "no-store" } });
   } catch (e) {
     if (e instanceof RpcError) return Response.json({ jsonrpc: "2.0", id, error: { code: e.code, message: e.message } });
     const status = e instanceof HttpError ? e.status : 500;
-    if (status >= 500 && !(e instanceof HttpError)) console.error("[borg] drone", e);
-    return Response.json({ jsonrpc: "2.0", id, error: { code: CODE[status] ?? -32000, message: e instanceof Error ? e.message : String(e) } });
+    if (status >= 500 && !(e instanceof HttpError)) console.error("[borg] drone unavailable");
+    return Response.json({ jsonrpc: "2.0", id, error: { code: CODE[status] ?? -32000, message: e instanceof HttpError && status < 500 ? e.message : "代理服務暫時無法使用" } });
   }
 }

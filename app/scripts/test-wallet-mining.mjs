@@ -12,8 +12,10 @@ import { generatePrivateKey, privateKeyToAccount } from "viem/accounts";
 import { checkGenesis, checkPlan, configureMining } from "../../deploy/caloud/dedicated/start.cjs";
 import { runWalletStage } from "../../deploy/caloud/dedicated/run-wallet.mjs";
 
-const web = ["--web", "--web-full"].includes(process.argv[3]);
-const full = ["--full", "--web-full"].includes(process.argv[3]);
+const quickOperations = process.argv[3] === "--web-borg-short";
+const exercise = quickOperations || process.argv[3] === "--web-borg";
+const web = exercise || ["--web", "--web-full"].includes(process.argv[3]);
+const full = exercise || ["--full", "--web-full"].includes(process.argv[3]);
 const topUp = process.argv[3] === "--top-up";
 assert.equal(process.argv.length, full || topUp || web ? 4 : 3);
 assert(!Object.keys(process.env).some(k => /^(CAFECA_|CALOUD_|BORG_|BORGCHAIN_|SESSION_SECRET|DEPLOYER_)/.test(k)));
@@ -24,14 +26,17 @@ const scratch = mkdtempSync(join(tmpdir(), "cafeca-mining-"));
 const env = { HOME: scratch, TMPDIR: scratch, PATH: "/bin:/usr/bin", BORGCHAIN_PASSWORD_FILE: join(scratch, "password") };
 const encoded = data => Buffer.from(JSON.stringify(data)).toString("base64url");
 const hex = n => randomBytes(n).toString("hex");
-const owner = "0x" + hex(20);
+// Info: (20270102 - Luphia) 只有拋棄式營運演練需要掌握這三把測試私鑰，絕不從環境或現有錢包讀取。
+const borgMaterial = exercise ? { proposer: generatePrivateKey(), issuer: generatePrivateKey(), relayer: generatePrivateKey(),
+  kyc: generatePrivateKey() } : null;
+const owner = borgMaterial ? privateKeyToAccount(borgMaterial.proposer).address : "0x" + hex(20);
 const chainId = 0xcafeca;
 let anchor = hex(32);
 let session;
 const origin = "https://testsite.caloud.tw";
 const keys = Array.from({ length: 5 }, () => generateKeyPairSync("ed25519"));
 const [a,b,contract,work,acceptance] = keys.map(k => k.publicKey.export({ format: "jwk" }).x);
-const site = { v: 2, origin, rpId: new URL(origin).hostname, project: "testsite", volume: "isolated", generation: 1,
+const site = { v: 2, origin, rpId: new URL(origin).hostname, project: "testsite", volume: web ? "app-data-v2" : "isolated", generation: 1,
   purpose: "pilot", environment: "production", custodians: [a,b] };
 const fixture = { CAFECA_STATION: encoded(site), CALOUD_COMMIT: hex(20), CALOUD_ENV: "production", CALOUD_ORIGIN: origin,
   PUBLIC_ORIGIN: origin, CAFECA_WORKER_ANCHOR: anchor, CAFECA_DEPLOY_WORKER: "1", CAFECA_BORG_PROFILE: "dedicated-v1",
@@ -105,6 +110,11 @@ try {
   delete accounts.deployer;
   delete amounts.deployer;
   accounts.proposer = owner;
+  if (borgMaterial) {
+    accounts.kyc = privateKeyToAccount(borgMaterial.kyc).address;
+    accounts.issuer = privateKeyToAccount(borgMaterial.issuer).address;
+    accounts.relayer = privateKeyToAccount(borgMaterial.relayer).address;
+  }
   if (admin) accounts.platform = admin.address;
   Object.assign(amounts, { platform: 10000, proposer: 1000 });
   if (web) {
@@ -142,9 +152,10 @@ try {
   checkGenesis(g, plan);
   assert(!g.bootnodes?.length && !g.config.bootnodes?.length);
   // Info: (20261228 - Luphia) 完整演練保留原生兩秒時槽與 300 槽結算。快速檢查只縮短拋棄式副本。
-  if (!full) {
+  if (!full || quickOperations) {
     if (!topUp) g.config.epochSlots = 16;
-    g.config.slotSeconds = 1;
+    // Info: (20270102 - Luphia) 營運演練保留實際 2 秒出塊頻率，避免 1 秒時槽快過網站既有的金鑰掃描程序。
+    if (!quickOperations) g.config.slotSeconds = 1;
   }
   writeFileSync(join(scratch, "genesis.json"), JSON.stringify(g));
   const producer = await launch("producer", seats);
@@ -193,7 +204,7 @@ try {
   output({ stage: initial.state, height: first.height, chainId });
   if (web) {
     await session.run({ app, scratch, site, fixture, keys, deploy, sponsor, council, body, plan, context, reader,
-      producer, latest, ledger, full, output, harvest, genesis });
+      producer, latest, ledger, full, output, harvest, genesis, borgMaterial });
   } else if (admin) {
     // Info: (20261228 - Luphia) 領獎期限早於首個結算期。以合成管理帳戶模擬分次補款，兩次只轉當下差額的一部分或全部。
     const { visibleFunding } = await import("../src/server/activation/funding-ledger.ts");

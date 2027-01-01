@@ -36,14 +36,14 @@ export async function borgRelayer() {
 
 /**
  * Info: (20261210 - Luphia)
- * 把 viem 的鏈上錯誤轉成簡短的中文訊息（完整內容只寫到伺服器 log）。
+ * 把 viem 的鏈上錯誤轉成簡短的中文訊息，不記錄原始請求與簽章。
  * admin：可以說明代送錢包的狀況；member：不透露營運錢包細節。
  */
 export function chainError(e: unknown, what: string, audience: "admin" | "member" = "member"): HttpError {
   if (e instanceof HttpError) return e;
   const b = e instanceof BaseError ? e : null;
   const text = b ? [b.shortMessage, b.details, ...(b.metaMessages ?? [])].join(" ") : String((e as Error)?.message ?? e);
-  console.error(`[borg] ${what}失敗`, b?.shortMessage ?? text.slice(0, 500));
+  console.error(`[borg] ${what}失敗`);
   const displayBolt = (wei: string) => `${Number(formatEther(BigInt(wei))).toPrecision(3)} BOLT`;
   const lack = /LackOfFundForMaxFee \{ fee: (\d+), balance: (\d+)/.exec(text);
   if (lack || /insufficient funds/i.test(text)) {
@@ -57,6 +57,6 @@ export function chainError(e: unknown, what: string, audience: "admin" | "member
   }
   if (/timed? ?out|HttpRequestError|fetch failed|ECONNREFUSED|ENOTFOUND/i.test(text)) return new HttpError(502, `${what}失敗：無法連線到區塊鏈節點，請稍後再試`);
   if (/nonce too low|replacement transaction|already known/i.test(text)) return new HttpError(409, `${what}失敗：前一筆交易還在處理，請稍後再試`);
-  if (/execution reverted/i.test(text)) return new HttpError(400, `${what}失敗：合約拒絕這筆交易${b?.shortMessage ? `（${b.shortMessage.slice(0, 120)}）` : ""}`);
-  return new HttpError(502, `${what}失敗：${(b?.shortMessage ?? text).split("\n")[0].slice(0, 160)}`);
+  if (/execution reverted/i.test(text)) return new HttpError(400, `${what}失敗，合約拒絕這筆交易`);
+  return new HttpError(502, `${what}結果尚待核對，請先查詢原交易`);
 }

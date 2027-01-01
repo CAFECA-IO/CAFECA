@@ -1,11 +1,14 @@
-import { markRead, messagesOf, sendToDrone } from "@/server/borg/drones";
+import { markRead, messagesOf, sendToDrone, setMessaging } from "@/server/borg/drones";
 import { requireBorg } from "@/server/borg/config";
-import { handle, requireSession } from "@/server/session";
+import { memberEndpoint } from "@/server/borg/gateway";
+import { requireSession, requireActor } from "@/server/session";
+import type { Proof } from "@/lib/authorization";
+import { actionBody, actionOrigin } from "@/server/authorization";
 
 type Ctx = { params: Promise<{ drone: string }> };
 
 /** Info: (20261210 - Luphia) GET ?after=<毫秒>：對話訊息（開啟即標為已讀） */
-export const GET = handle(async (req: Request, { params }: Ctx) => {
+export const GET = memberEndpoint(async (req: Request, { params }: Ctx) => {
   const me = await requireSession();
   await requireBorg();
   const { drone } = await params;
@@ -16,9 +19,11 @@ export const GET = handle(async (req: Request, { params }: Ctx) => {
 });
 
 /** Info: (20261210 - Luphia) POST { text }：傳給 drone（存在 CAFECA，drone 下次來取時收到） */
-export const POST = handle(async (req: Request, { params }: Ctx) => {
-  const me = await requireSession();
+export const POST = memberEndpoint(async (req: Request, { params }: Ctx) => {
+  const actor = await requireActor();
   const { drone } = await params;
-  const b = (await req.json().catch(() => ({}))) as { text?: string };
-  return Response.json(await sendToDrone(me, drone, String(b.text ?? "")));
+  const b = await actionBody(req);
+  if (b.action === "pause" || b.action === "resume")
+    return Response.json(await setMessaging(actor, actionOrigin(req), drone, b.action === "pause", b.proof as Proof));
+  return Response.json(await sendToDrone(actor.address, drone, String(b.text ?? "")));
 });

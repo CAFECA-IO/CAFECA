@@ -144,11 +144,32 @@ function checkWebsite(s: Store, packet: Supply, previous: string) {
   validatePilot(p, station(), source);
   pilotWallet(p, current.deployment, current.manifest.body.roles);
   pilotOwner(p, owner.factory);
-  return policy;
+  return { policy, source };
+}
+
+// Info: (20261231 - Luphia) 網站可延續已確認的合約與名冊。只保留核對用的公開資料，原發布和派送委派不會重新生效。
+function websiteStateCheck(initial: Store, source: Release, previous: string) {
+  const pin = (s: Store) => {
+    const a = s.activation;
+    return hashOf([a?.claimed, a?.directory, a?.contracts?.current, a?.owner, a?.order, a?.pilotPlans, a?.pilotClients]);
+  };
+  const expected = pin(initial);
+  return (s: Store) => {
+    const a = s.activation, member = a && s.staff?.[a.claimed.staff];
+    const current = a?.contracts?.current, d = current?.decision, pins = source.pilot?.credentials;
+    if (!a || !member || !s.federation || frozen() || a.recovery?.active || Object.keys(a.pending ?? {}).length ||
+        !current || current.manifest.body.anchor !== source.anchor || !d || d.author !== member.id || d.approver !== member.id ||
+        d.operator !== source.operators[0] || d.reviewer !== d.operator || !d.confirmationKey || d.key === d.confirmationKey ||
+        !pins?.includes(d.key) || !pins.includes(d.confirmationKey) ||
+        operatorFingerprint(member) !== source.operators[0] || trustDigest() !== source.trust || pin(s) !== expected ||
+        readSupply().previous !== previous) return false;
+    verifySoloRoster(s, source, member);
+    return true;
+  };
 }
 
 async function activateWebsite(s: Store, packet: Supply, previous: string, secret: string) {
-  const policy = checkWebsite(s, packet, previous);
+  const { policy, source: approved } = checkWebsite(s, packet, previous);
   requireCondition(packet.box, "PILOT_MATERIAL_MISSING", 503);
   await checkSupplyAudit();
   const source = await verifyMaterial(s, packet.box, unwrap(secret, policy.anchor, packet));
@@ -158,10 +179,15 @@ async function activateWebsite(s: Store, packet: Supply, previous: string, secre
     await confirmDirectory(latest);
     await checkFederation(latest);
     await checkSupplyAudit();
-    requireCondition(readSupply().previous === previous && hashOf(checkWebsite(latest, packet, previous)) === hashOf(policy),
+    requireCondition(readSupply().previous === previous && hashOf(checkWebsite(latest, packet, previous).policy) === hashOf(policy),
       "PILOT_FILE_CHANGED", 503);
   });
-  publishDirectoryMaterial(source, policy.expires ?? Number.POSITIVE_INFINITY);
+  const valid = websiteStateCheck(s, approved, previous);
+  publishDirectoryMaterial(source, policy.expires ?? Number.POSITIVE_INFINITY,
+    policy.scope === "pilot-registration" ? valid : undefined, current => {
+      requireCondition(valid(current), "BORG_SITE_CHANGED", 403);
+      return approved;
+    });
 }
 
 // Info: (20261227 - Luphia) 先檢查雙簽與冷啟動的原卷，讀回成功後才提供材料。首次安裝票只在同一操作完成且稽核落盤後移除。

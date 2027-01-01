@@ -23,7 +23,7 @@ export default function IdPage() {
 }
 
 function IdBody() {
-  const { wallet, chain } = useWallet();
+  const { wallet, chain, trial } = useWallet();
   const w = wallet!;
   const [flipped, setFlipped] = useState(false);
   const [keys, setKeys] = useState<{ devices: number; cards: number } | null>(null);
@@ -45,6 +45,7 @@ function IdBody() {
 
   return (
     <>
+      {trial && <p className="text-sm text-ink-2" data-testid="trial-identity">已用 Passkey 登入試辦身分。尚未取得實名資格，簽署、轉帳和機構登入均未開放。</p>}
       <div className="mx-auto aspect-[5/8] w-[82%]">
         <FlipCard flipped={flipped} onFlip={() => setFlipped(!flipped)} label="數位身分證"
           front={<IdFront name={name} level={chain.level} guardian={!!chain.guardian} card={chain.masterMode} createdAt={w.createdAt} />}
@@ -53,6 +54,7 @@ function IdBody() {
       </div>
 
       <ProofActions compact />
+      {!trial && <>
       <p className="text-center text-sm text-ink-2">
         只想加好友？<Link href="/chat#share-contact" className="font-semibold text-brand">分享聯絡方式</Link>
       </p>
@@ -75,6 +77,7 @@ function IdBody() {
         </ul>
         )}
       </section>
+      </>}
     </>
   );
 }

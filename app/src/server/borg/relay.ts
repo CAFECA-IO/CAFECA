@@ -1,14 +1,22 @@
 import "server-only";
+import { requireMemberLevel } from "./qualification";
 import { randomBytes } from "crypto";
 import { encodeAbiParameters, encodeFunctionData, keccak256, formatEther, type Address, type Hex } from "viem";
 import { checkReceipt, finishRelay, lastExecution, reserveRelay, unresolved, type RelayOperation } from "./executions";
 import { cafecaBorgOwnerAbi, cafecaBorgOwnerFactoryAbi } from "@/lib/contracts/abis";
 import { writeAudit } from "../audit";
+import { websiteOnly } from "../activation/website-policy";
+import { revision } from "./authority";
+import { dispatchOwner } from "./dispatch";
+import { reconcilePayments } from "./ledger";
+import { finalized } from "../activation/contracts";
+import { verifyArtifact } from "../activation/contract-policy";
+import { protocol } from "../activation/program";
 import { HttpError } from "../session";
-import { read, update, type BorgOwner } from "../store";
+import { read, update, type Store, type BorgOwner } from "../store";
 import { chainError, borgPublic, borgRelayer } from "./chain";
 import { requireBorg } from "./config";
-import { ownerOf, prepareOwner, type RootKey } from "./owner";
+import { kycOf, ownerOf, predictOwner, prepareOwner, type RootKey } from "./owner";
 import { takeAction, verifyDeviceDigest } from "../authorization";
 import { executionCall, executeDigest, ownerFields, type ExecAction, type OwnerTerms } from "@/lib/borg-execution";
 import type { Proof } from "@/lib/authorization";
@@ -45,12 +53,17 @@ async function recordRelay(account: string, kind: "deploy" | "execute", tx: stri
 }
 
 async function isDeployed(owner: string) {
-  const code = await (await borgPublic()).getCode({ address: owner as Address }).catch(() => undefined);
-  return !!code && code !== "0x";
+  const client = await borgPublic();
+  const request = client.getCode({ address: owner as Address });
+  const code = websiteOnly() ? await request : await request.catch(() => undefined);
+  if (!code || code === "0x") return false;
+  if (websiteOnly()) verifyArtifact("CafecaBorgOwner", code, { protocol });
+  return true;
 }
 
 export async function ownerTerms(actor: Actor): Promise<OwnerTerms> {
   const cfg = await requireBorg();
+  if (websiteOnly()) await requireMemberLevel(await read(), actor.address);
   return { chainId: cfg.chainId, factory: cfg.ownerFactory, protocol: cfg.protocol, keyId: actor.keyId };
 }
 
@@ -63,6 +76,7 @@ export async function approveOwner(actor: Actor, origin: string, proof: Proof) {
 // Info: (20261224 - Luphia) 僅接受已核准的根憑證。初次建立與重試部署都必須固定工廠、網路與協定。
 export async function enableOwner(actor: Actor, key: RootKey, terms: OwnerTerms): Promise<BorgOwner> {
   const account = actor.address;
+  if (websiteOnly()) await requireMemberLevel(await read(), account);
   const rec = await prepareOwner(actor, key);
   const current = await ownerTerms(actor);
   checkSession(await read(), actor);
@@ -70,18 +84,32 @@ export async function enableOwner(actor: Actor, key: RootKey, terms: OwnerTerms)
       current.chainId !== terms.chainId || lower(current.factory) !== lower(terms.factory) ||
       lower(current.protocol) !== lower(terms.protocol) || (!rec.deployedAt && lower(rec.keyId) !== lower(actor.keyId)))
     throw new HttpError(409, "主人合約的裝置、工廠或網路已變更，請重新核對");
+  const managed = websiteOnly();
+  if (managed && predictOwner(current.factory as Address, current.protocol as Address, rec.salt as Hex, rec.qx as Hex, rec.qy as Hex,
+    rec.rpIdHash as Hex) !== rec.owner) throw new HttpError(409, "主人合約推導結果不符");
   if (rec.deployedAt) return rec;
   if (await isDeployed(rec.owner)) {
     return update((s) => {
+      checkSession(s, actor);
       const r = s.borgOwners![lower(account)];
+      if (r.owner !== rec.owner || !kycOf(s, account).l2) throw new HttpError(409, "主人合約或會員資格已變更");
+      if (managed && s.borgOperations?.entries.some(e => e.kind === "deploy" && (e.status === "pending" || e.status === "review")))
+        throw new HttpError(409, "請等待原主人合約的部署收據");
       r.deployedAt ??= Date.now();
       return r;
     });
   }
   await checkQuota(account);
-  const w = await borgRelayer();
-  checkSession(await read(), actor);
-  const hash = await w
+  const state = await read();
+  checkSession(state, actor);
+  const hash = managed ? await dispatchOwner({ type: "deploy", owner: rec }, revision(state), (s, entry) => {
+    checkSession(s, actor);
+    const currentOwner = s.borgOwners?.[lower(account)];
+    if (!currentOwner || currentOwner.owner !== rec.owner || currentOwner.deployedAt || !kycOf(s, account).l2 ||
+        (s.borgRelays ?? []).filter(r => r.account === lower(account) && r.at > Date.now() - DAY).length >=
+          (s.borgSettings?.relayPerDay ?? 20)) throw new HttpError(409, "主人合約或代送額度已變更");
+    (s.borgRelays ??= []).push({ account: lower(account), kind: "deploy", tx: entry.tx, at: entry.at });
+  }) : await (await borgRelayer())
     .writeContract({
       address: rec.factory as Address,
       abi: cafecaBorgOwnerFactoryAbi,
@@ -91,8 +119,17 @@ export async function enableOwner(actor: Actor, key: RootKey, terms: OwnerTerms)
     .catch((e) => {
       throw chainError(e, "啟用區塊鏈智能代理主人");
     });
-  await recordRelay(account, "deploy", hash);
-  const receipt = await (await borgPublic()).waitForTransactionReceipt({ hash, timeout: 60_000 });
+  if (!managed) await recordRelay(account, "deploy", hash);
+  const client = await borgPublic();
+  const receipt = await client.waitForTransactionReceipt({ hash, timeout: 60_000 });
+  if (managed) {
+    await reconcilePayments(client, await finalized(), current.chainId);
+    const state = await read();
+    const outcome = state.borgOperations?.entries.find(e => e.tx === hash);
+    if (outcome?.status === "reverted") throw new HttpError(502, "主人合約部署已回復，請核對交易");
+    if (outcome?.status !== "confirmed" || state.borgOwners?.[lower(account)]?.deployTx !== hash)
+      throw new HttpError(409, "已送出，請等待主人合約收據。無須重複建立。");
+  }
   if (receipt.status !== "success" || !(await isDeployed(rec.owner))) throw new HttpError(502, "主人合約部署失敗，請稍後再試");
   const out = await update((s) => {
     const r = s.borgOwners![lower(account)];
@@ -125,6 +162,7 @@ export async function prepareExecute(actor: Actor, origin: string, action: ExecA
   const { target, value, data } = call;
   const state = await read();
   checkSession(state, actor);
+  await requireMemberLevel(state, account);
   if (unresolved(state, account)) throw new HttpError(409, "前一筆交易待確認，請先查詢原交易");
   if (action.kind === "add-passkey") {
     const keyId = rootKeyIdOf(action.qx as Hex, action.qy as Hex);
@@ -180,25 +218,32 @@ export async function submitExecute(actor: Actor, origin: string, id: string, ke
     await pub.simulateContract({ address: p.owner, abi: cafecaBorgOwnerAbi, functionName: "execute", args, account: w.account });
   } catch (e) {
     const msg = (e as Error).message;
-    throw new HttpError(400, /BadSignature/.test(msg) ? "簽章不被主人合約接受：請使用啟用區塊鏈智能代理主人時的裝置，或先把這台裝置加入主人合約" : `主人合約拒絕這筆操作：${msg.slice(0, 160)}`);
+    throw new HttpError(400, /BadSignature/.test(msg) ? "簽章不被主人合約接受：請使用啟用區塊鏈智能代理主人時的裝置，或先把這台裝置加入主人合約" : "主人合約拒絕這筆操作，請檢查裝置權限及鏈上額度");
   }
   const cfg = await requireBorg();
   if (p.chainId !== cfg.chainId || lower(p.protocol) !== lower(cfg.protocol) || pub.chain.id !== p.chainId ||
     w.chain.id !== p.chainId || await pub.getChainId() !== p.chainId)
     throw new HttpError(409, "網路或主人合約已變更，請重新核對");
   const target = p.action.kind === "add-passkey" ? rootKeyIdOf(p.action.qx as Hex, p.action.qy as Hex) : null;
+  const reserve = (current: Store, tx: Hex, relayerNonce: number) => {
+    const op: RelayOperation = { tx, owner: p.owner, target: p.target, value: p.value.toString(), nonce: p.nonce.toString(),
+      selector: p.data.slice(0, 10) as Hex, relayer: w.account.address, relayerNonce, chainId: p.chainId,
+      deadline: Number(p.deadline) * 1000, status: "pending", summary: executionCall(p, p.action).summary };
+    if (p.version !== accessVersion(current, account) || (target && !usableKey(current, account, target)))
+      throw new HttpError(409, "裝置權限已變更，請重新確認");
+    if (websiteOnly() && !kycOf(current, account).l2) throw new HttpError(403, "實名會員資格已變更");
+    reserveRelay(current, actor, op, cfg.relayPerDay);
+  };
+  if (websiteOnly()) {
+    const tx = await dispatchOwner({ type: "execute", account, owner: p.owner, args }, revision(await read()),
+      (current, entry) => reserve(current, entry.tx, entry.nonce));
+    return reconcileExecution(actor, tx, true);
+  }
   const request = await w.prepareTransactionRequest({ to: p.owner,
     data: encodeFunctionData({ abi: cafecaBorgOwnerAbi, functionName: "execute", args }) });
   const raw = await w.signTransaction(request);
   const tx = keccak256(raw);
-  const op: RelayOperation = { tx, owner: p.owner, target: p.target, value: p.value.toString(), nonce: p.nonce.toString(),
-    selector: p.data.slice(0, 10) as Hex, relayer: w.account.address, relayerNonce: request.nonce, chainId: p.chainId,
-    deadline: Number(p.deadline) * 1000, status: "pending", summary: executionCall(p, p.action).summary };
-  await update(current => {
-    if (p.version !== accessVersion(current, account) || (target && !usableKey(current, account, target)))
-      throw new HttpError(409, "裝置權限已變更，請重新確認");
-    reserveRelay(current, actor, op, cfg.relayPerDay);
-  });
+  await update(current => reserve(current, tx, request.nonce));
   // Info: (20261224 - Luphia) 節點未回覆時不能假定交易沒送出。只查原雜湊，不重送、不保存已簽交易內容。
   const sent = await pub.sendRawTransaction({ serializedTransaction: raw }).catch(() => null);
   if (sent !== tx) return lastExecution(await read(), account)!;
@@ -219,6 +264,10 @@ export async function reconcileExecution(actor: Actor, tx: Hex, wait = false) {
   if (pub.chain.id !== op.chainId || await pub.getChainId().catch(() => null) !== op.chainId) return last!;
   const receipt = await (wait ? pub.waitForTransactionReceipt({ hash: tx, timeout: 12_000 }) :
     pub.getTransactionReceipt({ hash: tx })).catch(() => null);
+  if (websiteOnly()) {
+    if (receipt) await reconcilePayments(pub, await finalized(), op.chainId);
+    return lastExecution(await read(), account)!;
+  }
   let outcome: Pick<RelayOperation, "status" | "block" | "fee"> | null = receipt ? checkReceipt(op, receipt) : null;
   if (!receipt && Date.now() > op.deadline) {
     const block = await pub.getBlock({ blockTag: "latest" }).catch(() => null);

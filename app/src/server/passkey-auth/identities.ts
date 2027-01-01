@@ -52,6 +52,7 @@ export async function identitiesOfKey(keyId: Hex, qx?: Hex, qy?: Hex): Promise<A
 /** Info: (20261207 - Luphia) 登記身分與根金鑰（冪等）；呼叫端必須已驗證使用者持有這把金鑰 */
 export async function registerIdentity(p: {
   revision?: number;
+  checked?: { height: number; evidence: string } | null;
   kind: "v2" | "legacy" | "v3";
   qx: Hex;
   qy: Hex;
@@ -62,11 +63,27 @@ export async function registerIdentity(p: {
   const id = identityIdFor(p.kind, p.qx, p.qy);
   if (!id) throw new Error(p.kind === "legacy" ? "這個網路尚未重建 Boltchain 時期的工廠" : "尚未部署錢包工廠");
   const keyId = rootKeyIdOf(p.qx, p.qy).toLowerCase();
+  const k = id.toLowerCase();
   await update(async (s) => {
+    let trial = false;
     const { guarded, station } = await import("../activation/trust");
     if (guarded()) {
-      const { loaded } = await import("../activation/contracts");
-      if (loaded(s).revision !== p.revision) throw new Error("部署設定已變更，請重新載入");
+      const { registrationVersion, scanComplete } = await import("../activation/contracts");
+      const current = registrationVersion(s);
+      if (current.revision !== p.revision) throw new Error("部署設定已變更，請重新載入");
+      trial = (await import("../activation/website-policy")).websiteOnly();
+      if (trial) {
+        if (p.kind !== "v3" || !p.credentialId || !p.checked || p.checked.evidence !== current.decision.digest ||
+            !current.confirmed || !Number.isSafeInteger(p.checked.height) || p.checked.height < current.confirmed.block ||
+            !scanComplete(s, current.deployment, Math.max(current.confirmed.block, p.checked.height - 3)))
+          throw new Error("試辦站設定已變更，請重新載入");
+        // Info: (20261231 - Luphia) 試辦登記不得改綁舊帳戶、其他裝置、已撤權金鑰或鏈上既有身分。
+        if (s.identities?.[k] || s.identityKeys?.[k] || s.keyDirectory?.[k] ||
+            Object.values(s.identityKeys ?? {}).some(keys => keys[keyId] ||
+              Object.values(keys).some(key => key.credentialId === p.credentialId)) ||
+            Object.values(s.keyDirectory ?? {}).some(keys => keys[keyId]))
+          throw new Error("請使用新的試辦 Passkey，已有身分請直接登入");
+      }
       const { restrictRegistration } = await import("../activation/private");
       restrictRegistration(s, id);
       if (station().purpose === "pilot" && s.activation?.directory?.keys !== await (await import("../activation/directory")).keyVersion())
@@ -77,9 +94,9 @@ export async function registerIdentity(p: {
     }
     s.identities ??= {};
     s.identityKeys ??= {};
-    const k = id.toLowerCase();
     if (s.identities[k]?.closedAt) throw new Error("這把 Passkey 的身分已因長期未使用而刪除，請建立新的 Passkey");
-    s.identities[k] ??= { id, rootKeyId: keyId, factoryKind: p.kind, createdAt: Date.now(), source: "register" };
+    s.identities[k] ??= { id, rootKeyId: keyId, factoryKind: p.kind, createdAt: Date.now(), source: "register",
+      ...(trial && { registration: "public-pilot" as const }) };
     const keys = (s.identityKeys[k] ??= {});
     keys[keyId] ??= { qx: p.qx, qy: p.qy, rpIdHash: p.rpIdHash, keyClass: 1, credentialId: p.credentialId, label: p.label, addedAt: Date.now(), source: "register" };
     if (keys[keyId].revokedAt) throw new Error("這把金鑰已從身分移除");

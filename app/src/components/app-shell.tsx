@@ -51,7 +51,7 @@ export function AppShell({
   /** Info: (20261210 - Luphia) 隱藏上方標題列（聊天室改以自己的置頂列取代；需解鎖時仍顯示） */
   hideHeader?: boolean;
 }) {
-  const { wallet, hydrated, session, chain, unlock, logout } = useWallet();
+  const { wallet, hydrated, session, trial, chain, unlock, logout } = useWallet();
   const router = useRouter();
   const path = usePathname();
   const toast = useToast();
@@ -87,7 +87,7 @@ export function AppShell({
   return (
     <div className="app-glow min-h-dvh">
     <div className="mx-auto flex min-h-dvh max-w-md flex-col">
-      {!(hideHeader && !needUnlock) && (
+      {(trial || !hideHeader || needUnlock) && (
       <header className="sticky top-0 z-40 flex items-center justify-between px-4 py-3 backdrop-blur-md">
         <div className="flex items-center gap-2">
           <CafecaTile className="size-8" />
@@ -97,9 +97,11 @@ export function AppShell({
           </div>
         </div>
         <div className="flex items-center gap-1.5">
-          {chain.masterMode ? <Badge tone="brand">主金鑰模式</Badge> : <Badge>標準模式</Badge>}
-          {chain.level >= 2 ? <Badge tone="ok">L2</Badge> : <Badge>L0</Badge>}
-          <NoticeBell className="ml-1" />
+          {trial ? <Badge tone="brand">試辦身分</Badge> : <>
+            {chain.masterMode ? <Badge tone="brand">主金鑰模式</Badge> : <Badge>標準模式</Badge>}
+            {chain.level >= 2 ? <Badge tone="ok">L2</Badge> : <Badge>L0</Badge>}
+            <NoticeBell className="ml-1" />
+          </>}
           <button
             onClick={signOut}
             aria-label="登出"
@@ -144,14 +146,16 @@ export function AppShell({
               不是你？登出並切換身分
             </button>
           </div>
+        ) : trial && path !== "/id" ? (
+          <Notice>此功能尚未開放給試辦身分。<Link className="font-semibold underline" href="/id">回到我的身分證</Link></Notice>
         ) : session ? (
-          <TermsGate key={String(session)} w={wallet}>{children}</TermsGate>
+          <TermsGate key={String(session)} w={wallet} trial={trial}>{children}</TermsGate>
         ) : (
           children
         )}
       </main>
 
-      {!hideNav && (
+      {!hideNav && !trial && (
       <nav className="fixed inset-x-0 bottom-0 z-40 mx-auto max-w-md">
         {/* Info: (20261208 - Luphia) 與上方標題列相同的毛玻璃；上緣以漸層遮罩讓捲到選單後方的內容逐漸模糊 */}
         <div aria-hidden className="pointer-events-none absolute inset-x-0 bottom-full h-8 backdrop-blur-md [mask-image:linear-gradient(to_top,black,transparent)]" />

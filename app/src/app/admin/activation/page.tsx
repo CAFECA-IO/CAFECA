@@ -175,6 +175,8 @@ export default function ActivationPage() {
     <dl className="grid gap-3 text-sm">
       <div><dt>目前版本</dt><dd className="break-all font-mono">{data.commit}</dd></div>
       <div><dt>私密目錄</dt><dd>{data.directory.installed ? "已安裝" : "未安裝"}</dd></div>
+      <div><dt>試辦身分註冊</dt><dd>{data.registration === "public-pilot" ? "開放一般訪客使用 Passkey 註冊" :
+        data.registration === "syncing" ? "等待專用鏈與金鑰目錄同步" : "未開放"}</dd></div>
       <div><dt>合約設定</dt><dd>第 {data.contracts.active} 版 · 部署與交易派送已關閉</dd></div>
       <div><dt>機構登入驗收</dt><dd>已暫停</dd></div>
     </dl>

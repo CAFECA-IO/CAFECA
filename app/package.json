@@ -47,6 +47,8 @@
     "hsm": "tsx --conditions react-server scripts/hsm.mts",
     "test": "node scripts/test.mjs",
     "probe": "node scripts/probe.mjs",
+    "borg:agent": "node --conditions react-server --import tsx scripts/borg-agent.mts",
+    "borg:policy": "node --conditions react-server --import tsx scripts/borg-operations.mts",
     "borg:factory": "tsx scripts/borg-owner-factory.mts",
     "chain:recover": "tsx --conditions react-server scripts/chain-recover.mts"
   },

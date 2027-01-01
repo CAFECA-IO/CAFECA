@@ -7,7 +7,7 @@ import { type AdminPhase, throttle } from "./enrollment";
 import { newProof, siteOrigin, takeProof, verifyStaffProof, type Assertion } from "./passkey";
 import { guarded, hashOf, requireCondition, webDeployment } from "./trust";
 
-const scopes = ["staff", "activation", "relying-party", "client", "borg", "accounts", "agents", "audit", "chain", "handles", "maintenance", "site"];
+const scopes = ["staff", "activation", "relying-party", "client", "borg", "borg-operations", "accounts", "agents", "audit", "chain", "handles", "maintenance", "site"];
 type Actor = { staff: Staff; session: string; origin: string };
 export type StaffIntent = Actor & { nonce: string; proof: Assertion };
 export const webAction = (sessionPin: string, origin: string, payload: unknown) =>
@@ -32,7 +32,9 @@ export async function adminRequest(req: Request, phase: AdminPhase = "preview") 
 
 export async function issueStaffIntent(req: Request) {
   const { actor, scope, payload } = await adminRequest(req, "challenge");
-  const used = scope === "activation" && payload.action === "check-keys" ?
+  const used = scope === "borg-operations" && payload.action === "confirm" ?
+    (await read()).borgOperations?.pending?.key :
+    scope === "activation" && payload.action === "check-keys" ?
     (await import("./web-rehearsal")).rehearsalExclusion(payload, actor.staff) :
     scope === "activation" && typeof payload.proposal === "string" ?
     Object.values((await read()).activation?.pending ?? {})
@@ -54,7 +56,11 @@ export async function currentApprover(s: Store, intent: StaffIntent, scope: stri
   const actor = s.staff?.[intent.staff.id];
   requireCondition(actor?.active && actor.roles.includes("admin") && actor.sessionVersion === intent.staff.sessionVersion &&
     (!guarded() || s.activation?.claimed), "人員權限已變更", 403);
-  if (guarded() && scope !== "staff" && scope !== "activation") {
+  if (scope === "borg-operations") {
+    requireCondition(s.activation?.claimed.staff === actor.id && guarded(), "BORG_ADMIN_REQUIRED", 403);
+    const { borgBinding } = await import("../borg/authority");
+    borgBinding(s);
+  } else if (guarded() && scope !== "staff" && scope !== "activation") {
     const stop = (payload as { action?: unknown }).action === "disable" && (scope === "client" || scope === "borg");
     if (!stop) (await import("./approval")).approvedOperator(s, actor, scope === "client" ? payload as { action?: unknown } : undefined);
   }

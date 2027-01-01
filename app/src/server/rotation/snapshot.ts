@@ -78,6 +78,7 @@ const fields = {
   borgPairs: "map",
   borgPairCooldown: "map",
   borgSettings: "map",
+  borgOperations: "map",
   siteSettings: "map",
   borgMessages: "map",
 } as const satisfies Record<keyof Store, "text" | "map" | "list" | "expire">;
@@ -119,6 +120,14 @@ export function expireCredentials(s: Store, time: number) {
         c.exp = 0;
       }
     } else Object.assign(s, { [k]: {} });
+  }
+  if (s.borgOperations) {
+    if (s.borgOperations.pending) invalidated++;
+    delete s.borgOperations.pending;
+    s.borgOperations.revoked = true;
+    s.borgOperations.autoHold = true;
+    if (s.borgOperations.settings) for (const rule of s.borgOperations.settings.rules) rule.automatic = false;
+    if (s.borgSettings) s.borgSettings.enabled = false;
   }
   for (const pair of Object.values(s.borgPairs ?? {})) {
     if (pair.status === "pending") {

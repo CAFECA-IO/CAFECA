@@ -1,13 +1,14 @@
 import { prepareExecute, type ExecAction } from "@/server/borg/relay";
 import { actionBody, actionOrigin } from "@/server/authorization";
-import { handle, HttpError, requireActor } from "@/server/session";
+import { memberEndpoint } from "@/server/borg/gateway";
+import { HttpError, requireActor } from "@/server/session";
 
 /**
  * Info: (20261211 - Luphia)
  * POST { kind, … }：組好一個主人合約操作，回傳要以 Passkey 簽的摘要（10 分鐘內有效）
  * kind：fund { drone, amount }、reclaim { drone, amount }、add-passkey { qx, qy, rpIdHash }、remove-passkey { keyId }
  */
-export const POST = handle(async (req: Request) => {
+export const POST = memberEndpoint(async (req: Request) => {
   const me = await requireActor();
   const b = (await actionBody(req)) as Record<string, string>;
   const kinds = ["fund", "reclaim", "add-passkey", "remove-passkey"];

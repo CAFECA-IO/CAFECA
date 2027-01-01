@@ -1,7 +1,7 @@
 import "server-only";
 import { createHmac } from "node:crypto";
 import { p256 } from "@noble/curves/p256";
-import type { Deployment } from "@/lib/config";
+import { DEPLOYMENT, type Deployment } from "@/lib/config";
 import { predictAccount } from "../passkey-auth/identities";
 import { address } from "./contract-policy";
 import { acceptanceVersion, loginScopes, requiredChecks } from "@/lib/acceptance";
@@ -9,10 +9,11 @@ import { BORG_NODE } from "../borg-node";
 import { liveClient } from "../federation/clients";
 import { directory, ensure, type Client } from "../federation/vault";
 import { env } from "../env";
-import type { Store } from "../store";
+import { read, type Store } from "../store";
 import { decisionValid, release, type Decision, type Review } from "./approval";
-import { finalized, hexDigest, loaded, requireLiveContracts, scanComplete } from "./contracts";
+import { finalized, hexDigest, registrationVersion, requireLiveContracts, scanComplete } from "./contracts";
 import { keyVersion } from "./directory";
+import { websiteRegistrationAllowed } from "./directory-material";
 import { pilotClient, pilotScopes } from "./pilot";
 import { websiteOnly } from "./website-policy";
 import { certified, digestPattern, exact, guarded, hashOf, preapprovedKey, requireCondition, station, withinWindow } from "./trust";
@@ -244,18 +245,29 @@ function trialAllows(s: Store, tag?: string) {
   }));
 }
 
-export async function registrationMode(s: Store): Promise<"open" | "pilot" | "closed"> {
-  if (websiteOnly()) return "closed";
-  const current = loaded(s);
+export type RegistrationMode = "open" | "pilot" | "public-pilot" | "closed" | "syncing";
+
+export async function registrationMode(s: Store): Promise<RegistrationMode> {
+  let current;
+  try { current = registrationVersion(s); }
+  catch { return "closed"; }
   if (!current.deployment.deployed || !current.confirmed) return "closed";
-  const head = await finalized();
-  if (head.height < current.confirmed.block ||
-      !scanComplete(s, current.deployment, Math.max(current.confirmed.block, head.height - 3))) return "closed";
+  const head = await finalized().catch(() => null);
+  if (!head || head.height < current.confirmed.block ||
+      !scanComplete(s, current.deployment, Math.max(current.confirmed.block, head.height - 3))) return "syncing";
   if (station().purpose === "service") return "open";
+  if (websiteOnly()) return s.activation?.directory?.keys === await keyVersion() ? "public-pilot" : "closed";
   return trialAllows(s) && s.activation?.directory?.keys === await keyVersion() ? "pilot" : "closed";
+}
+
+// Info: (20261231 - Luphia) 首頁與註冊頁只公開可用的操作。目錄失效時仍保留既有身分的登入入口。
+export async function registrationForPage(): Promise<RegistrationMode> {
+  if (!DEPLOYMENT.deployed) return "closed";
+  if (!guarded()) return "open";
+  return read().then(registrationMode).catch(() => "closed");
 }
 
 export function restrictRegistration(s: Store, account: string) {
   if (!guarded() || station().purpose !== "pilot") return;
-  ensure(!websiteOnly() && trialAllows(s, testerTag(account)), "僅開放指定驗收身分", 403);
+  ensure(websiteOnly() ? websiteRegistrationAllowed(s) : trialAllows(s, testerTag(account)), "僅開放指定驗收身分", 403);
 }

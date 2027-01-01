@@ -2,6 +2,7 @@ import "server-only";
 import { checkSession, closing, type Actor } from "../access";
 import { concat, encodeAbiParameters, getAddress, getContractAddress, type Address, type Hex } from "viem";
 import ownerArtifact from "../../../scripts/artifacts/CafecaBorgOwner.json";
+import { websiteOnly } from "../activation/website-policy";
 import { writeAudit } from "../audit";
 import { ownerSaltInput, saltMac } from "./keys";
 import { HttpError } from "../session";
@@ -43,7 +44,11 @@ export function predictOwner(factory: Address, protocol: Address, salt: Hex, qx:
 export function kycOf(s: Store, account: string) {
   const rec = Object.entries(s.kyc).find(([k]) => lower(k) === lower(account))?.[1];
   const idHash = rec?.idHash ?? rec?.cases?.filter((c) => c.status === "approved").at(-1)?.fields?.idNumberHash;
-  return { l2: !!rec && rec.level >= 2 && !rec.reverify, idHash: idHash ?? null };
+  const member = s.identities?.[lower(account)];
+  // Info: (20270102 - Luphia) 入口政策僅允許既有實名會員。試辦訪客即使殘留相同地址的 KYC 紀錄也不能承接代理權。
+  const eligible = !member?.closedAt && !member?.registration && !closing(s, account) &&
+    (!websiteOnly() || (!!member && !!idHash && /^[a-f0-9]{64}$/.test(idHash)));
+  return { l2: eligible && !!rec && rec.level >= 2 && !rec.reverify, idHash: eligible ? idHash ?? null : null };
 }
 
 export async function ownerOf(account: string): Promise<BorgOwner | null> {

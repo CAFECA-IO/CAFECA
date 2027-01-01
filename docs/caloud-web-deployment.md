@@ -90,3 +90,4 @@
 - 在 `experiments/identity-browser` 執行 `npm run test:web-service`，驗證正式用途的名冊及裝置查核、空卷只建一次錢包、重啟後讀回同一收件身分及拒絕被更換的治理封套。這一步不送出交易。
 - 回到 `app/`，執行 `npm run test:web-chain` 與 `npm run test:web-chain -- --service` 在本機 Anvil 驗證單一管理員、兩把不同憑證、預覽與核准前各落後五個區塊、送件回應遺失、重啟後續作、交易不重送及設定讀回。正式用途使用合成資料，不驗證真實 HSM。
 - 在 `app/` 執行 `npm run test:web-deployment -- /absolute/path/to/borg-chain --web-full` 使用專案的 Borg 原始碼編譯檔、兩個本機節點、拋棄式 Chromium 和虛擬驗證器。需先準備 [瀏覽器測試依賴](../experiments/identity-browser)與乾淨 standalone 建置。另設 `WEB_SAME_PAGE=1` 可在同一頁切換兩把憑證。設 `WEB_SIGNER_TEST_IMAGE` 為本機已驗證的 Node 24 Linux 映像 ID 可驗證無網路簽署容器，預設使用隔離子程序。全部使用一次性合成材料。
+- `--web-full` 在兩批合約都完成後，會以同一份 standalone 建置及不同的模擬版本識別，演練 Caloud [網站政策](caloud-website.md)的冷啟動、一般訪客 Passkey 註冊、同意條款、權限隔離、換版重新登入及停止新增。第二位訪客的首次登記會模擬 HTTP 503，再用同一把 Passkey 完成註冊。最後核對原目錄封裝、兩位訪客各自的身分地址和兩端交易序號。這段測試只使用本機節點，不會對線上專案建立帳號。

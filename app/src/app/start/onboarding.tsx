@@ -13,6 +13,7 @@ import { LoginIcon } from "@/components/login-icon";
 import { VerifyWithoutAccount } from "@/components/proof-actions";
 import { useWallet } from "@/components/wallet-provider";
 import { Button, Notice, Panel, Spinner, errMsg, short, useToast } from "@/components/ui";
+import type { RegistrationMode } from "@/server/activation/private";
 
 const noop = () => () => {};
 
@@ -22,7 +23,9 @@ function dest() {
   return n && /^\/(dl\/|agent\/|oauth\/|borg\/pair$|(?:documents|private|company|security|settings\/(?:agents|borg))$)/.test(n) && !n.startsWith("//") ? n : "/id";
 }
 
-export default function Onboarding({ mode }: { mode: "open" | "pilot" | "closed" }) {
+export default function Onboarding({ mode }: { mode: RegistrationMode }) {
+  const trial = mode === "public-pilot";
+  const canCreate = trial || mode === "open";
   const { wallet, hydrated, refreshSession } = useWallet();
   const router = useRouter();
   const toast = useToast();
@@ -38,6 +41,14 @@ export default function Onboarding({ mode }: { mode: "open" | "pilot" | "closed"
     if (hydrated && wallet) router.replace(dest());
   }, [hydrated, wallet, router]);
 
+  // Info: (20261231 - Luphia) Caloud 換版後等監督程序與金鑰索引追上。只重讀頁面狀態，不重試 WebAuthn 或註冊請求。
+  useEffect(() => {
+    if (mode !== "syncing" || busy || wallet) return;
+    const refresh = () => { if (document.visibilityState === "visible") router.refresh(); };
+    const timer = window.setInterval(refresh, 15_000);
+    return () => window.clearInterval(timer);
+  }, [mode, busy, wallet, router]);
+
   const log = (s: string) => setProgress((p) => [...p, s]);
 
   /** Info: (20260927 - Luphia) 此裝置已有 FIDO2 金鑰：直接用它登入 */
@@ -47,7 +58,7 @@ export default function Onboarding({ mode }: { mode: "open" | "pilot" | "closed"
       const found = await loginWithDevicePasskey(() => toast("請用同一把 Passkey 再確認一次", "neutral"));
       if (!found) return;
       if (found.kind === "orphan") {
-        if (mode === "closed") return toast("這把 Passkey 尚未登記，目前暫停建立身分。", "neutral");
+        if (!canCreate && mode !== "pilot") return toast("這把 Passkey 尚未登記，目前暫停建立身分。", "neutral");
         setOrphan(found.passkey);
         setLegacy(found.legacy);
         return;
@@ -73,7 +84,7 @@ export default function Onboarding({ mode }: { mode: "open" | "pilot" | "closed"
    * legacy：Boltchain 時期的身分，以舊工廠回到原本的地址。
    */
   const create = async (existing?: PasskeyInfo, opts: { legacy?: boolean } = {}) => {
-    if (mode === "closed" || (mode === "pilot" && !existing)) return;
+    if (!canCreate && !(mode === "pilot" && existing)) return;
     const kind = opts.legacy ? "legacy" : "v2";
     setBusy("create");
     setProgress([]);
@@ -84,7 +95,7 @@ export default function Onboarding({ mode }: { mode: "open" | "pilot" | "closed"
         pk = existing;
       } else {
         log("在此裝置建立 FIDO2 金鑰…");
-        pk = await registerPasskey(`CAFECA 數位身分 ${new Date().toLocaleDateString("zh-TW")}`, "此裝置");
+        pk = await registerPasskey(`CAFECA ${trial ? "試辦" : "數位"}身分 ${new Date().toLocaleDateString("zh-TW")}`, "此裝置");
       }
       log(existing ? "登記身分…" : "請再用剛建立的金鑰確認一次，登記身分…");
       const address = await registerIdentity(pk, kind, { alreadyVerified: !!existing });
@@ -94,8 +105,8 @@ export default function Onboarding({ mode }: { mode: "open" | "pilot" | "closed"
       setLegacy(null);
       await refreshSession();
 
-      toast("數位身分已建立", "ok");
-      router.replace(dest());
+      toast(trial ? "試辦身分已建立" : "數位身分已建立", "ok");
+      router.replace(trial ? "/id" : dest());
     } catch (e) {
       toast(errMsg(e), "danger");
       log("失敗：" + errMsg(e));
@@ -105,30 +116,37 @@ export default function Onboarding({ mode }: { mode: "open" | "pilot" | "closed"
   };
 
   const loginBtn = (
-    <Button key="login" className="w-full" variant={known || mode !== "open" ? "primary" : "secondary"} onClick={login} busy={busy === "login"} disabled={!!busy}>
+    <Button key="login" className="w-full" variant={known || !canCreate ? "primary" : "secondary"} onClick={login} busy={busy === "login"} disabled={!!busy}>
       <LoginIcon /> 以此裝置的 Passkey 登入
     </Button>
   );
-  const createBtn = mode === "open" && (
-    <Button key="create" className="w-full" variant={known ? "secondary" : "primary"} onClick={() => create()} busy={busy === "create"} disabled={!!busy}>
-      <CafecaMark className="size-5" /> 建立新的數位身分
+  const createBtn = canCreate && !orphan && (
+    <Button key="create" className="w-full" variant={known ? "secondary" : "primary"} onClick={() => create()}
+      testId={trial ? "pilot-register" : undefined} busy={busy === "create"} disabled={!!busy}>
+      <CafecaMark className="size-5" /> {trial ? "用 Passkey 註冊試辦身分" : "建立新的數位身分"}
     </Button>
   );
 
   return (
-    <div className="mx-auto flex min-h-dvh max-w-md flex-col px-5 pb-10 pt-10">
+    <div data-cafeca-registration={mode} className="mx-auto flex min-h-dvh max-w-md flex-col px-5 pb-10 pt-10">
       <div className="mb-8">
         <Link href="/" className="inline-flex items-center gap-2">
           <CafecaWordmark />
         </Link>
         <h1 className="mt-2 text-[28px] font-bold leading-tight">你的數位身分證</h1>
         <p className="mt-2 text-[15px] text-ink-2">
-          用 Passkey 登入個人帳戶，管理裝置、簽署文件或與他人對話。
+          {trial ? "首次使用請建立一把新的 Passkey，再用同一把確認。已有試辦身分可直接登入。" :
+            "用 Passkey 登入個人帳戶，管理裝置、簽署文件或與他人對話。"}
         </p>
         {!busy && <VerifyWithoutAccount />}
       </div>
 
-      <CardPreviewTrigger disabled={!!busy} />
+      {trial && <div className="mb-4">
+        <Notice tone="brand">本次只建立試辦身分，請勿填寫真實個資。註冊免費，不會送出鏈上交易或取得實名資格。</Notice>
+      </div>}
+      {mode === "syncing" && <div className="mb-4">
+        <Notice>正在確認節點與金鑰同步狀態。這個頁面會自動更新，已有身分可直接登入。</Notice>
+      </div>}
 
       {mode === "closed" && (
         <div className="mb-4">
@@ -145,9 +163,9 @@ export default function Onboarding({ mode }: { mode: "open" | "pilot" | "closed"
 
       {orphan && (
         <div className="mb-4 space-y-3" data-testid="orphan-passkey">
-          {mode === "pilot" ? (
+          {mode === "pilot" || trial ? (
             <Button className="w-full" onClick={() => create(orphan)} busy={busy === "create"} disabled={!!busy}>
-              <CafecaMark className="size-5" /> 登記核准的驗收身分
+              <CafecaMark className="size-5" /> {trial ? "用這把 Passkey 完成試辦註冊" : "登記核准的驗收身分"}
             </Button>
           ) : legacy && DEPLOYMENT.legacyFactory ? (
             <>
@@ -194,6 +212,7 @@ export default function Onboarding({ mode }: { mode: "open" | "pilot" | "closed"
         )}
       </Panel>
 
+      <div className="mt-4"><CardPreviewTrigger disabled={!!busy} /></div>
       <div className="mt-4 space-y-2 text-center text-sm">
         <Link href="/link" className="block text-ink-2 hover:text-brand">已經有身分？連結既有身份</Link>
         <Link href="/recover" className="block text-ink-2 hover:text-brand">裝置都不見了？恢復身分</Link>

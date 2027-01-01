@@ -21,6 +21,10 @@
 (cd app && npm run test:registry-chain && npm run test:identity-chain && npm run test:activation-chain && npm run test:pilot-chain)
 ```
 
+## BORG 代理和節點收益
+
+[專用試辦鏈營運演練](../docs/borg-operations.md#在隔離環境重現)使用兩個本機節點及虛擬 Passkey，從建立新創世、領獎、部署合約到會員配對和對話。`--web-borg` 驗證既有帳戶政策與新代理登記（`register`）。`--web-borg-short` 另驗開放註冊後的權限邊界、未配對交易拒絕，以及無主代理配對後認領主人（`claimOwner`）。每次使用新資料目錄，保留網站 300 秒同步門檻。可從 `BORG_WEBSITE_VERIFIED` 確認撤銷、重啟及停用檢查都已完成。
+
 ## 共同資格與隱藏帳戶證明
 
 ```sh

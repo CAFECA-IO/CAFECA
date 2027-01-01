@@ -68,7 +68,7 @@ export const POST = handle(async (req: Request) => {
 
   // Info: (20261225 - Luphia) 先驗證持有，再調用節點。提交時在寫入鎖內核對同一版部署。
   const deployment = (await import("@/server/activation/trust")).guarded()
-    ? await (await import("@/server/activation/contracts")).requireLiveContracts(await read()) : null;
+    ? await (await import("@/server/activation/contracts")).requireRegistrationContracts(await read()) : null;
   // Info: (20261211 - Luphia) 新身分：有 ERC-7739 世代的工廠（factory3）時用 v3；這把金鑰在第一代工廠已經有身分（資料庫或鏈上）時沿用 v2
   let kind: "v2" | "legacy" | "v3" = b.kind === "legacy" ? "legacy" : DEPLOYMENT.factory3 ? "v3" : "v2";
   if (kind === "v3") {
@@ -79,7 +79,8 @@ export const POST = handle(async (req: Request) => {
   }
   let id: `0x${string}`;
   try {
-    id = await registerIdentity({ revision: deployment?.version, kind, qx: pk.qx, qy: pk.qy, rpIdHash: pk.rpIdHash, credentialId: pk.credentialId, label: pk.label });
+    id = await registerIdentity({ revision: deployment?.version, checked: deployment, kind, qx: pk.qx, qy: pk.qy,
+      rpIdHash: pk.rpIdHash, credentialId: pk.credentialId, label: pk.label });
   } catch (e) {
     if (e instanceof HttpError) throw e;
     throw new HttpError(409, e instanceof Error ? e.message : "無法登記身分");

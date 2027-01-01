@@ -216,6 +216,7 @@ export type Store = {
   borgPairCooldown?: Record<string, number>;
   /** Info: (20261210 - Luphia) Borg 的後台設定（非機密值與金鑰的保存位置；server/borg/config.ts、keys.ts） */
   borgSettings?: BorgSettings;
+  borgOperations?: import("./borg/operations-state").BorgOperations;
   /** Info: (20261210 - Luphia) 全站顯示設定（後台 → 網站設定） */
   siteSettings?: { testnet?: boolean; updatedAt?: number; updatedBy?: string };
   /** Info: (20261210 - Luphia) 主人與 drone 的對話（存在 CAFECA）：id → 訊息 */
@@ -309,6 +310,10 @@ export type BorgDrone = {
   account: string;
   owner: string;
   nullifier: string;
+  credentialHash?: string;
+  expiresBlock?: number;
+  registrationTx?: string;
+  messagingPaused?: boolean;
   issuedAt: number;
   /** Info: (20261210 - Luphia) drone 第一次以 drone.key 來取訊息（鏈上主人＝主人合約）的時間 */
   registeredAt?: number;
@@ -442,6 +447,8 @@ export type AccountDeletion = {
 export type IdentityRecord = {
   id: string;
   rootKeyId: string;
+  /** Info: (20261231 - Luphia) 訪客試辦只可登入及查看自己的身分。換版或關閉註冊不會讓它變成一般會員。 */
+  registration?: "public-pilot";
   /**
    * Info: (20261211 - Luphia)
    * 推導 identityId 用的工廠類型：v2＝確定性部署的工廠；legacy＝Boltchain 時期的舊工廠（在本鏈重建）；

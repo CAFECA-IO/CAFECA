@@ -165,3 +165,30 @@ test("拒絕錯誤模板、錯誤簽章、舊發布用途、額外權限、過�
     { station: jsonHash("other") }, { genesis: "0x" + hash("other") }, { expires: Date.now() - 1000 }])
     assert.throws(() => render(certificate("caloud-website-v1", { ...signed.body, ...change })));
 });
+
+test("試辦註冊須另簽網站政策，五服務只改一行，可關閉註冊並保留原目錄", () => {
+  const { base, source, signed, certificate } = websiteFixture();
+  const issue = patch => certificate("caloud-website-v1", { ...signed.body, ...patch });
+  const closed = issue({ issued: signed.body.issued - 2000 });
+  const open = issue({ issued: signed.body.issued - 1000, scope: "pilot-registration" });
+  const original = websiteTemplate(base, hash(base), source, closed);
+  const change = (p, input = original.yaml) => websiteTemplate(input, hash(input), source, p);
+  const next = change(open);
+  assert.equal(next.yaml, original.yaml.replace(encoded(closed), encoded(open)));
+  assert.deepEqual(websiteTemplate(base, hash(base), source, open), next);
+  assert.equal(change(signed, next.yaml).yaml, original.yaml.replace(encoded(closed), encoded(signed)));
+  assert.throws(() => change(closed, next.yaml));
+  assert.throws(() => change({ ...closed, body: open.body }));
+  assert.throws(() => change(issue({ ...open.body, supply: hash("other") })));
+  assert.throws(() => change(open, original.yaml.replace(encoded(closed), encoded({ ...closed, body: open.body }))));
+  assert.throws(() => change(open, original.yaml + "\n# CAFECA_WEBSITE_POLICY"));
+  assert.throws(() => change(open, original.yaml.replace("unset CAFECA_WEBSITE_POLICY", "unset")));
+  const script = next.yaml.split("      - |\n")[1].split("\n  borg-node:")[0].replaceAll("$$", "$")
+    .replace("exec node scripts/serve.mjs", 'echo "$CAFECA_WEBSITE_POLICY:$CAFECA_PILOT_WRAP_KEY"');
+  for (const stage of ["verify", "staging", "production"]) {
+    const r = spawnSync("/bin/sh", ["-ec", script], { encoding: "utf8",
+      env: { CALOUD_ENV: stage, CAFECA_PILOT_WRAP_KEY: "synthetic" } });
+    assert.equal(r.status, 0);
+    assert.equal(r.stdout.trim(), stage === "production" ? "VOLUME_PROOF_OK\n" + encoded(open) + ":synthetic" : ":");
+  }
+});

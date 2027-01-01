@@ -25,6 +25,7 @@ type Ctx = {
   wallet: LocalWallet | null;
   hydrated: boolean;
   session: Address | null;
+  trial: boolean;
   handle: string | null;
   chain: ChainState;
   refresh: () => Promise<void>;
@@ -70,6 +71,7 @@ export function WalletProvider({ children }: { children: ReactNode }) {
   const wallet = useSyncExternalStore(subscribe, snapshot, () => null);
   const hydrated = useSyncExternalStore(subscribe, () => true, () => false);
   const [session, setSession] = useState<Address | null>(null);
+  const [trial, setTrial] = useState(false);
   const [handle, setHandle] = useState<string | null>(null);
   const [chain, setChain] = useState<ChainState>(EMPTY);
   const [showBalance, setShowBalance] = useState(false);
@@ -77,12 +79,13 @@ export function WalletProvider({ children }: { children: ReactNode }) {
   const latest = useRef(0);
   const refreshSession = useCallback(async () => {
     const seq = ++latest.current;
-    const me = await api<{ address: Address | null; keyId: string; handle: string | null }>("/api/auth/me").catch(() => null);
+    const me = await api<{ address: Address | null; keyId: string; handle: string | null; trial?: boolean }>("/api/auth/me").catch(() => null);
     if (seq !== latest.current) return;
     const local = loadWallet();
     const matches = me?.address && typeof local?.address === "string" && local.address.toLowerCase() === me.address.toLowerCase() &&
       Array.isArray(local.passkeys) && local.passkeys.some(k => typeof k?.keyId === "string" && k.keyId.toLowerCase() === me.keyId);
     setSession(matches ? me.address : null);
+    setTrial(!!matches && me.trial === true);
     setHandle(matches ? me.handle : null);
     if (!matches) setShowBalance(false);
   }, []);
@@ -103,7 +106,7 @@ export function WalletProvider({ children }: { children: ReactNode }) {
   }, [session, refreshSession]);
 
   const refresh = useCallback(async () => {
-    if (!wallet || !DEPLOYMENT.deployed) return;
+    if (trial || !wallet || !DEPLOYMENT.deployed) return;
     const a = wallet.address;
     try {
       const kr = await keyringOf(a);
@@ -136,7 +139,7 @@ export function WalletProvider({ children }: { children: ReactNode }) {
       console.warn("refresh failed", e);
       setChain((c) => ({ ...c, loaded: true }));
     }
-  }, [wallet]);
+  }, [trial, wallet]);
 
   const unlock = useCallback(async () => {
     if (!wallet) throw new Error("尚未建立身分");
@@ -150,6 +153,7 @@ export function WalletProvider({ children }: { children: ReactNode }) {
     await api("/api/auth/logout", {}).catch(() => undefined);
     latest.current++;
     setSession(null);
+    setTrial(false);
     setHandle(null);
     setChain(EMPTY);
     setShowBalance(false);
@@ -164,16 +168,17 @@ export function WalletProvider({ children }: { children: ReactNode }) {
   }, [refreshSession]);
 
   useEffect(() => {
+    if (trial) return;
     // Deprecated: (20261220 - Luphia) remove eslint-disable
     // eslint-disable-next-line react-hooks/set-state-in-effect
     refresh();
     const t = setInterval(refresh, 15_000);
     return () => clearInterval(t);
-  }, [refresh]);
+  }, [refresh, trial]);
 
   const value = useMemo(
-    () => ({ wallet, hydrated, session, handle, chain, refresh, refreshSession, unlock, logout, showBalance, setShowBalance }),
-    [wallet, hydrated, session, handle, chain, refresh, refreshSession, unlock, logout, showBalance],
+    () => ({ wallet, hydrated, session, trial, handle, chain, refresh, refreshSession, unlock, logout, showBalance, setShowBalance }),
+    [wallet, hydrated, session, trial, handle, chain, refresh, refreshSession, unlock, logout, showBalance],
   );
   return <WalletCtx.Provider value={value}>{children}</WalletCtx.Provider>;
 }

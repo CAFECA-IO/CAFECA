@@ -8,7 +8,7 @@ import { certified, decodeSetting, digestPattern, exact, hashOf, requireConditio
 
 // Info: (20261230 - Luphia) 網站讀取原目錄的同意與工單授權各自簽署。政策不含可派送的計畫，也不能充當 Release。
 export type WebsitePolicy = {
-  v: 1; scope: "existing-directory"; branch: "main"; station: string; anchor: string;
+  v: 1; scope: "existing-directory" | "pilot-registration"; branch: "main"; station: string; anchor: string;
   supply: string; source: string; genesis: string; trust: string; issued: number; expires: number | null;
 };
 
@@ -30,7 +30,8 @@ export function websitePolicy(packet: Supply, digest: string | null) {
   const policy = certified<WebsitePolicy>("caloud-website-v1", decodeSetting(e.CAFECA_WEBSITE_POLICY), site.custodians);
   exact(policy, "v scope branch station anchor supply source genesis trust issued expires");
   const now = Date.now();
-  requireCondition(policy.v === 1 && policy.scope === "existing-directory" && policy.branch === e.CALOUD_BRANCH &&
+  requireCondition(policy.v === 1 && (policy.scope === "existing-directory" || policy.scope === "pilot-registration") &&
+    policy.branch === e.CALOUD_BRANCH &&
     policy.station === hashOf(site) && digest && policy.supply === digest && packet.box && packet.ticket === null &&
     Number.isSafeInteger(policy.issued) && policy.issued > 0 && policy.issued <= now &&
     (policy.expires === null || withinWindow(policy.issued, policy.expires, 30 * 86_400_000, now)),

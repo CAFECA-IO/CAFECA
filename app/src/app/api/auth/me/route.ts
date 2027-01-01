@@ -13,5 +13,6 @@ export async function GET() {
     return Response.json({ address: null, closed: true }, options);
   }
   const s = await read();
-  return Response.json({ address, keyId, handle: s.profiles[address]?.handle ?? null }, options);
+  return Response.json({ address, keyId, handle: s.profiles[address]?.handle ?? null,
+    ...(actor.trial && { trial: true }) }, options);
 }

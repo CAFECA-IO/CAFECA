@@ -1,6 +1,7 @@
 import { approvePair, declinePair, myPairRequests, openPair, pairDigestFor } from "@/server/borg/pairing";
 import type { WebAuthnSig } from "@/server/passkey-auth/webauthn-verify";
-import { handle, HttpError, requireActor, requireSession } from "@/server/session";
+import { memberEndpoint } from "@/server/borg/gateway";
+import { HttpError, requireActor, requireSession } from "@/server/session";
 import { actionBody, actionOrigin } from "@/server/authorization";
 import type { Hex } from "viem";
 
@@ -13,12 +14,12 @@ import type { Hex } from "viem";
  * POST { action: "approve", pair, passkey: { keyId, qx, qy }, sig } → 以 Passkey 同意，簽發主人身分憑證
  * POST { action: "decline", pair } → 拒絕；同一隻 drone 7 天內不再通知
  */
-export const GET = handle(async () => {
+export const GET = memberEndpoint(async () => {
   const me = await requireSession();
   return Response.json({ requests: await myPairRequests(me) }, { headers: { "cache-control": "no-store" } });
 });
 
-export const POST = handle(async (req: Request) => {
+export const POST = memberEndpoint(async (req: Request) => {
   const actor = await requireActor(), me = actor.address;
   const b = (await actionBody(req)) as { action?: string; pair?: string; code?: string; passkey?: { keyId: Hex; qx: Hex; qy: Hex; rpIdHash?: string }; sig?: WebAuthnSig };
   const pair = typeof b.pair === "string" && /^[A-Za-z0-9_-]{1,128}$/.test(b.pair) ? b.pair : "";

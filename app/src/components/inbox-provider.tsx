@@ -96,10 +96,10 @@ const sortRooms = (list: InboxRoom[]) =>
 type Summary = { linked: false } | { linked: true; rooms: InboxRoom[]; streamUrl: string };
 
 export function InboxProvider({ children }: { children: ReactNode }) {
-  const { wallet, session } = useWallet();
+  const { wallet, session, trial } = useWallet();
   const router = useRouter();
   const path = usePathname();
-  const enabled = !!wallet && !!session;
+  const enabled = !!wallet && !!session && !trial;
   const [linked, setLinked] = useState<boolean | null>(null);
   const [rooms, setRooms] = useState<Map<string, InboxRoom>>(new Map());
   const [active, setActiveState] = useState<{ roomId: string | null; inCall: boolean }>({ roomId: null, inCall: false });

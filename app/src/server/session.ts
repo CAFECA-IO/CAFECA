@@ -47,33 +47,37 @@ export async function destroySession() {
   (await cookies()).delete(COOKIE);
 }
 
-export async function sessionActor(): Promise<Actor | null> {
+export async function sessionActor(): Promise<(Actor & { trial: boolean }) | null> {
   const token = (await cookies()).get(COOKIE)?.value;
   if (!token) return null;
   try {
     const { payload } = await jwtVerify(token, key(), { audience: "cafeca-web", algorithms: ["HS256"] });
     if (!payload.jti || typeof payload.keyId !== "string" || typeof payload.addr !== "string") return null;
     const actor = { address: getAddress(payload.addr), sid: payload.jti, keyId: payload.keyId as Hex };
-    checkSession(await read(), actor);
-    return actor;
+    const state = await read();
+    checkSession(state, actor);
+    return { ...actor, trial: state.identities?.[actor.address.toLowerCase()]?.registration === "public-pilot" };
   } catch {
     return null;
   }
 }
 
 export async function getSession(): Promise<Address | null> {
-  return (await sessionActor())?.address ?? null;
+  const actor = await sessionActor();
+  return actor && !actor.trial ? actor.address : null;
 }
 
-export async function requireActor(): Promise<Actor> {
+// Info: (20261231 - Luphia) 預設只允許一般會員。試辦僅由身分摘要與使用條款的路由明確指定，權限從伺服器紀錄讀取。
+type Access = "member" | "identity";
+export async function requireActor(access: Access = "member"): Promise<Actor> {
   const actor = await sessionActor();
   if (!actor) throw new HttpError(401, "請先登入");
-  return actor;
+  if (actor.trial && access !== "identity") throw new HttpError(403, "試辦身分尚未開放此功能");
+  return { address: actor.address, keyId: actor.keyId, sid: actor.sid };
 }
 
-export async function requireSession(): Promise<Address> {
-  const a = await getSession();
-  if (!a) throw new HttpError(401, "請先登入");
+export async function requireSession(access: Access = "member"): Promise<Address> {
+  const { address: a } = await requireActor(access);
   const accounts = await import("./accounts");
   if (await accounts.isClosed(a)) throw new HttpError(401, CLOSED_MESSAGE);
   await accounts.touchActivity(a);

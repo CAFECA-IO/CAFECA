@@ -110,7 +110,7 @@ Caloud 的環境名稱與錢包的正式模式分開設定。正式服務需明�
 
 ## 驗收與維運
 
-從儲存庫根目錄執行 `node deploy/caloud/observe.mjs "$SITE" "$COMMIT7" --stable`，以[公開檢查](caloud-activation.md#怎麼驗證這份設計)分別確認版本、節點、管理入口、錢包及私密登入。受限站台可能同時為節點已穩定和功能未啟用，須逐項解讀。驗收機構由兩個獨立後端使用[私密登入 SDK](integration.md)執行。
+從儲存庫根目錄執行 `node deploy/caloud/observe.mjs "$SITE" "$COMMIT7" --stable` 檢查共用鏈。專用鏈 13303498 需加上 `--dedicated-genesis "$APPROVED_GENESIS"`，使用已核准的創世區塊雜湊。依[公開檢查](caloud-activation.md#怎麼驗證這份設計)分別確認版本、節點、管理入口、錢包、註冊入口及私密登入。受限站台可能同時為節點已穩定和功能未啟用，須逐項解讀。驗收機構由兩個獨立後端使用[私密登入 SDK](integration.md)執行。
 
 - 查 `/.well-known/cafeca-configuration`，停用時應為 `enabled: false`。啟用後核對 `issuer`、模式 A、授權與公鑰端點，不應包含鏈、錢包合約或簽章通道。核對原 Passkey、管理角色、機構代號與撤權。合約從後台檢查。
 - `cron` 約每五分鐘同步身分恢復，臺灣時間 03:17 起查法人、03:41 起執行維護。未帶密鑰的 `POST /api/maintenance` 應回 401。檢查日誌、存證佇列和排程結果，留意 staging 休眠期間工作會暫停。

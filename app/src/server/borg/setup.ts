@@ -1,5 +1,7 @@
 import "server-only";
 import type { Store } from "../store";
+import { websiteOnly } from "../activation/website-policy";
+import { requirePermit } from "./authority";
 import { guarded, requireCondition } from "../activation/trust";
 import { projectNodeEnabled } from "@/server/borg-node";
 import { encodeAbiParameters, formatEther, getAddress, isAddress, parseAbi, zeroAddress, zeroHash, type Hex } from "viem";
@@ -179,8 +181,20 @@ export async function borgSetup() {
       row.how = [row.locked];
     }
   }
+  if (websiteOnly()) {
+    for (const row of [...keys, ...release]) {
+      row.actions = undefined;
+      row.locked = "由 BORG 營運授權管理";
+      row.how = ["請在「節點收益與代理」核對授權及設定。"];
+    }
+    try { requirePermit(s, "agents"); }
+    catch {
+      release[0].ok = false;
+      release[0].detail = "尚未取得有效的代理授權";
+    }
+  }
   return {
-    managed: guarded(),
+    managed: guarded(), operations: websiteOnly(),
     sections: [
       { title: "連線", steps: connection },
       { title: "金鑰", steps: keys },
@@ -225,6 +239,7 @@ type Patch = { rpcUrl?: string; chainId?: number; relayPerDay?: number; credenti
 
 type Authorize = (s: Store) => Promise<unknown>;
 export async function adminUpdateSettings(by: string, p: Patch, authorize?: Authorize) {
+  requireCondition(!websiteOnly(), "請用兩把 Passkey 在節點收益與代理調整額度", 403);
   requireCondition(!guarded() || (authorize && p.rpcUrl === undefined && p.chainId === undefined), "專案節點為託管設定", 403);
   const d = await borgConfigDetail();
   const out: Partial<BorgSettings> = {};
@@ -332,6 +347,7 @@ export async function adminDeployFactory(by: string) {
 }
 
 export async function adminSetEnabled(by: string, on: boolean, authorize?: Authorize) {
+  requireCondition(!websiteOnly() || !on, "請用兩把 Passkey 在節點收益與代理啟用服務", 403);
   requireCondition(!guarded() || authorize, "請重新核對管理員授權", 403);
   const d = await borgConfigDetail();
   if (d.enabled.source === "env") throw new HttpError(409, "開關由環境變數 BORG_ENABLED 設定");

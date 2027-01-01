@@ -15,6 +15,7 @@ type Res = {
   keyBackend: string;
   production: boolean;
   managed: boolean;
+  operations: boolean;
   settings: Record<"rpcUrl" | "chainId" | "relayPerDay" | "credentialsPerDay", Setting>;
   stats: { owners: number; deployed: number; drones: { issued: number; active: number; unlinked: number }; relaysToday: number; messagesToday: number };
 };
@@ -135,7 +136,11 @@ export default function AdminBorgPage() {
       actions={<Button variant="secondary" size="sm" onClick={load}>重新檢查</Button>}
       width="wide"
     >
-      {data?.managed && <Panel title="託管站台">
+      {data?.operations && <Panel title="專用鏈營運">
+        <p className="text-sm leading-6 text-ink-2">查看各席待領獎勵、實收與手續費，設定收款帳戶和代理服務。每項變更都會先列出內容供核對。</p>
+        <Link className="mt-3 inline-flex rounded-xl bg-brand px-5 py-3 text-sm font-semibold text-white" href="/admin/borg/operations">節點收益與代理 →</Link>
+      </Panel>}
+      {data?.managed && !data.operations && <Panel title="託管站台">
         <p className="text-sm leading-6 text-ink-2">請由維運人員管理金鑰與節點。已授權的管理員可用兩把 Passkey 核准工廠工單和匯入。試辦站須先讀回錢包。</p>
         <Link className="mt-2 inline-block text-sm font-medium text-brand" href="/admin/activation#contracts">前往開站檢查 →</Link>
       </Panel>}
@@ -169,7 +174,7 @@ export default function AdminBorgPage() {
           </div>
 
           <aside className="space-y-5">
-            <SettingsCard settings={data.settings} busy={busy === "settings"} onSave={(patch) => act("settings", { action: "settings", ...patch }, () => "設定已儲存")} />
+            {!data.operations && <SettingsCard settings={data.settings} busy={busy === "settings"} onSave={(patch) => act("settings", { action: "settings", ...patch }, () => "設定已儲存")} />}
 
             <Panel title="使用概況">
               <div className="grid grid-cols-2 gap-2">

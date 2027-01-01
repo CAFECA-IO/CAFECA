@@ -3,6 +3,9 @@ import { createCipheriv, createDecipheriv, createHash, createHmac, randomBytes }
 import { hashMessage, hashTypedData, keccak256, parseSignature, serializeTransaction, type Address, type Hex } from "viem";
 import { privateKeyToAccount, privateKeyToAddress, toAccount } from "viem/accounts";
 import { env } from "../env";
+import type { BorgPermit } from "@/lib/borg-operations";
+import { requireCondition as check } from "../activation/trust";
+import type { Store } from "../store";
 import { backendName, borgIssuer, borgMac, type DigestSigner, type Mac } from "../keys";
 import { pkcs11DigestSignerByLabel, pkcs11Generate, pkcs11MacByLabel } from "../keys-pkcs11";
 import { productionMode } from "../mode";
@@ -156,6 +159,44 @@ export async function generateKey(k: BorgKey, by: string): Promise<{ address?: A
     s.borgSettings.updatedBy = by;
   });
   return { address, source: ref.source };
+}
+
+// Info: (20270102 - Luphia) 試辦站只接收新增的專用金鑰，續期不換掉原 salt、簽發人或付款人。
+export function provisionBorgKeys(s: Store, permit: BorgPermit, incoming: { issuer: unknown; relayer: unknown }, by: string) {
+  check(backendName() === "local" && !productionMode(), "BORG_PILOT_KEYS_ONLY", 403);
+  const settings = s.borgSettings ??= {};
+  const refs = settings.keys ??= {};
+  const createdAt = Date.now();
+  const used = new Set<string>();
+  for (const role of ["relayer", "issuer"] as const) {
+    const address = role === "relayer" ? permit.payer : permit.issuer;
+    const existing = refs[role];
+    if (!address) {
+      check(incoming[role] === null, "BORG_KEY_MISMATCH");
+      continue;
+    }
+    check(!existing || (existing.source === "sealed" && incoming[role] === null && existing.address === address),
+      "BORG_KEY_CONFLICT");
+    const key = existing?.source === "sealed" ? unseal(existing.sealed) : incoming[role];
+    check(typeof key === "string" && /^0x[0-9a-f]{64}$/.test(key) && !used.has(key) &&
+      privateKeyToAddress(key as Hex) === address, "BORG_KEY_MISMATCH");
+    used.add(key);
+    if (!existing) refs[role] = { source: "sealed", sealed: seal(key), address, createdAt, createdBy: by };
+  }
+  if (permit.agents) {
+    if (!refs.secret) {
+      check(!Object.keys(s.borgOwners ?? {}).length, "BORG_OWNER_MISMATCH");
+      refs.secret = { source: "sealed", sealed: seal("0x" + randomBytes(32).toString("hex")), createdAt, createdBy: by };
+    }
+    const owners = Object.values(s.borgOwners ?? {});
+    check(refs.secret.source === "sealed" && refs.issuer?.source === "sealed" && refs.relayer?.source === "sealed" &&
+      !verifySealedBorgKeys({ secret: refs.secret, issuer: refs.issuer, relayer: refs.relayer }, owners, ""),
+    "BORG_KEY_MISMATCH");
+  }
+  settings.enabled = false;
+  settings.updatedAt = createdAt;
+  settings.updatedBy = by;
+  return refs;
 }
 
 export type { BorgSettings };

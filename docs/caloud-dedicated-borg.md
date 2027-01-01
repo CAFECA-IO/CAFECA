@@ -2,6 +2,8 @@
 
 本流程適用於已認領、已安裝 `sealed-v1` 私密目錄且沒有既有身分、合約或工單的試辦站。保留登入材料、站台保管鑰、核准公鑰、原管理員和 Passkey。正式用途可使用個人憑證名冊。既有專用鏈已領獎的站台升級[網站部署](caloud-web-deployment.md)時保留原鏈和錢包，無須再次建立創世。若已有身分、機構綁定或合約，先停止換鏈，逐一評估地址和權限延續。
 
+鏈與兩批合約都已運作時，請直接使用[代理及節點收益管理](borg-operations.md)。開站時的一次性 `claim(1)` 與日常營運使用不同的費用預算和代付帳戶。新增營運授權不重建鏈、不重領開站獎勵，也不使用開站部署私鑰。
+
 ## 網路與職責
 
 ```mermaid
@@ -47,7 +49,7 @@ flowchart LR
 3. 先查核舊版映像、實際 Compose、卷與稽核。備份窗口內停止 cron 和 app，唯讀封存已安裝的網站及控制卷。用原站外 RSA 公鑰封裝資料金鑰，在隔離環境逐檔還原、查核名冊、封裝和稽核。保留備份與回執，恢復原服務。即時資料金鑰還原與站外 RSA 實際解封須分開記錄。
 4. 無網路的一次性容器掛載五個新的空卷，分別對應 `/engine`、`/boot`、`/seats`、`/producer`、`/reader`。用 [stage.cjs](../deploy/caloud/dedicated/stage.cjs) 以 stdin 接收一行三個位元組長度的 JSON 陣列與依序緊接的配置、啟動器和 Linux 執行檔。獨立核對整個輸入的 `PACKAGE_SHA256`。保留原站及舊鏈的卷。只有新卷可接收一次性初始化許可。
 5. 在原工作站執行 `node deploy/caloud/dedicated/render.mjs original.yml pins.json reviewed.yml`。原模板須是經核對的 sealed-v1 試辦站模板。`pins.json` 提供原模板 SHA-256 `previousCompose`、舊版完整 Git SHA `previousCommit`、已安裝且已消耗票據的封裝 SHA-256 `previousSupply`、新 Git SHA `revision`、試辦站 HTTPS `origin`、配置和啟動器 SHA-256 `allocation`、`launcher`。任一欄不符就停止。用合成變數渲染 production、staging、verify，核對服務、掛載、權限、命令、對外入口與發布策略。
-6. 確認 Caloud 產生的 `CALOUD_GEN_CAFECA_SEAT_WRAP` 及 `CALOUD_GEN_CAFECA_READER_WRAP` 各自只交給對應節點的 `CAFECA_NODE_WRAP`。保留 app 的目錄包裝鑰。勿重新產生或複製到一般專案變數。選擇先停後啟並固定 Runner，避免雙重出塊。staging 使用原跟隨節點，verify 不啟動專用鏈。
+6. 依現有卷和已核准範本核對 Caloud 的包裝鑰。`borg-cafeca-1-*` 使用 `CALOUD_GEN_CAFECA_SEAT_WRAP` 和 `CALOUD_GEN_CAFECA_READER_WRAP`。`borg-cafeca-2-*` 使用 `CALOUD_GEN_CAFECA_SEAT2_WRAP` 和 `CALOUD_GEN_CAFECA_READER2_WRAP`。兩把分別只交給出塊與讀取節點的 `CAFECA_NODE_WRAP`，app 沿用原目錄包裝鑰。勿重新產生或複製到一般專案變數。選擇先停後啟並固定 Runner，避免雙重出塊。staging 使用原跟隨節點，verify 不啟動專用鏈。
 
 ## 驗收與失敗處理
 

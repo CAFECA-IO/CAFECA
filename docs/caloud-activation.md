@@ -170,11 +170,16 @@ flowchart TD
 
 ```sh
 node --test deploy/caloud/observe.test.mjs experiments/caloud-activation/decision.test.mjs
+# 共用鏈 28222
 node deploy/caloud/observe.mjs "$SITE" "$COMMIT7" --stable
+# 專用鏈 13303498
+node deploy/caloud/observe.mjs "$SITE" "$COMMIT7" --stable --dedicated-genesis "$APPROVED_GENESIS"
 ```
 
 - [預檢工具](../deploy/caloud/observe.mjs) 限 Caloud 預設的八碼、十二碼站名。環境依站名格式推測，仍需從控制台核對。自訂網域與驗證網址不在本工具範圍內。只讀管理員狀態、錢包公開宣告、探索文件、公鑰及節點與同高區塊。預設兩次，`--stable` 在至少五分鐘內取十一筆並核對 production 監督程序的持續佐證。停用時不再取私密登入端點。若關閉版本標頭、格式改變或第三方參考不可用，對應項目視為無法確認。
 - 回傳碼 `0` 代表列出的公開條件符合，`1` 代表參數有誤，`2` 代表尚有異常或證據不足。時間 `at` 為 Unix 毫秒，`lagBlocks` 為參考最終高度減專案高度，`releaseMatched` 表示每份站內回應的版本標頭均符合。報告不輸出原始回應、帳戶、使用者資料或金鑰。任何結果都不能單獨用於放行。驗收需另取管理員重新登入、治理、實際密鑰隔離與兩站授權的證據。
+- 專用鏈使用原站創世或復原紀錄中已核准的 `0x` 加 64 碼小寫十六進位雜湊。工具只讀該 production 站，核對鏈號、創世、歷史範圍、錢包宣告和監督程序。報告以 `independent-reference` 標出仍缺少獨立節點交叉查核。請勿直接採信待查網站回傳的雜湊作為預期值。
+- 僅在已核准[訪客試辦註冊](caloud-website.md#開放訪客試辦註冊)時，於專用鏈指令加上 `--require-registration`，要求最後一次讀取 `/start` 顯示 `public-pilot` 和可用的註冊按鈕。此檢查不產生 Passkey 或身分，實際註冊仍需另行驗證。
 - [離線模型](../experiments/caloud-activation/decision.mjs) 以假設已驗真的觀察值檢查決策順序，涵蓋認領、目錄、匯入與新建、核准失效、各範圍與局部故障。它沒有 WebAuthn、鏈上簽署、真實 DNS、持久化或權限，不得匯入正式授權流程。
 
 | 預檢結果 | 下一步 |
@@ -182,6 +187,7 @@ node deploy/caloud/observe.mjs "$SITE" "$COMMIT7" --stable
 | `RELEASE_UNKNOWN_OR_CHANGED` | 核對 Caloud 發布紀錄、版本標頭和回應狀態，排除部署中讀到不同版本 |
 | `ADMIN_NOT_CONFIRMED` | `locked` 查卷及啟動證明，`unknown` 查 HTTP 與格式。`missing`、`invalid`、`expired` 需先確認新站再查註冊摘要。`enrollment-open` 等本人建立憑證 |
 | `WALLET_NOT_CONFIRMED` | `unconfigured` 表示未宣告完整錢包，可能仍有獨立合約。`invalid` 先查缺漏、重複、創世與起始高度，不直接重部署 |
+| `REGISTRATION_NOT_CONFIRMED` | `closed` 檢查網站政策與管理頁，`syncing` 等待同步，`unknown` 先查程式版本。若顯示 `public-pilot` 仍告警，核對註冊按鈕及錢包宣告 |
 | `PRIVATE_LOGIN_NOT_CONFIRMED` | `disabled` 表示入口關閉。`invalid` 查版本、issuer、範圍、欄位及現役公鑰。`unknown` 先確認服務可用 |
 | `PROJECT_CHAIN_UNCONFIRMED`、`HISTORY_UNCONFIRMED` | 核對節點來源、創世、歷史下界與部署起點。即使下界為零仍須另驗歷史事件 |
 | `NODE_NOT_READY`、`TIP_GAP`、`PROGRESS_UNCONFIRMED` | 核對同儕、最終高度、區塊年齡及進度。零同儕與高落差同時出現時先查 P2P，不能直接判定換鏈 |

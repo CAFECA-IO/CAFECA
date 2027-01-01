@@ -1,6 +1,10 @@
 import "server-only";
+import { requireMemberLevel } from "./qualification";
 import { projectNodeEnabled } from "@/server/borg-node";
 import { NETWORK } from "@/lib/config";
+import { websiteOnly } from "../activation/website-policy";
+import { requirePermit, grantPin } from "./authority";
+import { checkIssuer } from "./provision";
 import { concat, encodeFunctionData, getAddress, isAddress, keccak256, numberToHex, stringToHex, type Address, type Hex } from "viem";
 import { writeAudit } from "../audit";
 import { checkSession, type Actor } from "../access";
@@ -40,7 +44,7 @@ export function credentialDigest(chainId: number, drone: Address, owner: Address
   return keccak256(concat([stringToHex("borg-owner-credential-v2"), numberToHex(chainId, { size: 32 }), drone, owner, nullifier, numberToHex(expiresBlock, { size: 8 })]));
 }
 
-/** Info: (20261211 - Luphia) 第 2 版憑證的有效期：24 小時（BorgChain 每 6 秒一個區塊） */
+/** Info: (20270102 - Luphia) 憑證依區塊高度過期。14,400 塊在專用試辦鏈滿槽時約 8 小時。 */
 export const V2_VALID_BLOCKS = 14_400n;
 
 // Info: (20261224 - Luphia) 新簽發只接受有期限的第二版。節點無回覆時不得退回無到期高度的憑證。
@@ -90,6 +94,7 @@ export async function issueOwnerCredential(actor: Actor, droneInput: string, app
   // Info: (20261210 - Luphia) 主人合約要先由會員以這台裝置的 Passkey 建立；不在這裡自動建立（避免綁到不在手邊的金鑰）
   const owner = await ownerOf(account);
   if (!owner?.deployedAt || owner.chainId !== cfg.chainId) throw new HttpError(409, "請先在目前網路完成主人合約部署");
+  if (websiteOnly()) await requireMemberLevel(await read(), account);
   const person = await update(st => {
     checkSession(st, actor);
     const kyc = kycOf(st, account);
@@ -106,14 +111,25 @@ export async function issueOwnerCredential(actor: Actor, droneInput: string, app
 
   const s = await read();
   const prev = s.borgDrones?.[lower(drone)];
+  if (websiteOnly()) {
+    const current = requirePermit(s, "agents");
+    const client = await borgPublic();
+    insist(current.issuer === await signer.address() && s.borgSettings?.enabled, "BORG_SIGNER_INVALID", 403);
+    await checkIssuer(client, current, await client.getBlockNumber({ cacheTime: 0 }));
+    if (prev?.registrationTx) {
+      const receipt = await client.getTransactionReceipt({ hash: prev.registrationTx as Hex }).catch(() => null);
+      insist(receipt?.status === "reverted", "先前的代理登記已送出，請查詢原收據", 409);
+    }
+  }
   if (prev && prev.account !== lower(account)) throw new HttpError(409, "這個區塊鏈智能代理已由其他會員申請過主人身分憑證");
   const today = Object.values(s.borgDrones ?? {}).filter((d) => d.account === lower(account) && d.issuedAt > Date.now() - DAY && d.drone !== lower(drone));
   if (today.length >= cfg.credentialsPerDay) throw new HttpError(429, `每天最多為 ${cfg.credentialsPerDay} 個區塊鏈智能代理申請主人身分憑證`);
 
-  // Info: (20261211 - Luphia) 協定支援第 2 版時一律簽第 2 版（有效 24 小時）；第 2 版的 credential＝簽章 ‖ uint64(expiresBlock)
+  // Info: (20261211 - Luphia) 協定支援第 2 版時一律簽第 2 版（有效 14,400 塊）；第 2 版的 credential＝簽章 ‖ uint64(expiresBlock)
   const version = await credentialVersion();
   const expiresBlock = (await (await borgPublic()).getBlockNumber()) + V2_VALID_BLOCKS;
   const digest = credentialDigest(cfg.chainId, drone, owner.owner as Address, nullifier, expiresBlock);
+  if (websiteOnly()) await requireMemberLevel(await read(), account);
   const signature = await signer.signDigest(digest);
   const credential = concat([signature, numberToHex(expiresBlock, { size: 8 })]);
   await update((st) => {
@@ -131,6 +147,11 @@ export async function issueOwnerCredential(actor: Actor, droneInput: string, app
     }
     st.borgDrones ??= {};
     const cur = st.borgDrones[lower(drone)];
+    if (websiteOnly()) {
+      requirePermit(st, "agents");
+      insist(st.borgSettings?.enabled && grantPin(st) === grantPin(s) && cur?.credentialHash === prev?.credentialHash &&
+        cur?.registrationTx === prev?.registrationTx, "代理授權已更新，請重新確認", 409);
+    }
     insist(!cur || cur.account === lower(account), "代理已綁定其他主人", 409);
     insist(Object.values(st.borgDrones).filter(d => d.account === lower(account) && d.issuedAt > Date.now() - DAY &&
       d.drone !== lower(drone)).length < cfg.credentialsPerDay, "已達每日簽發上限", 429);
@@ -139,7 +160,9 @@ export async function issueOwnerCredential(actor: Actor, droneInput: string, app
       account: lower(account),
       owner: owner.owner,
       nullifier,
-      issuedAt: cur?.issuedAt ?? Date.now(),
+      issuedAt: Date.now(),
+      credentialHash: keccak256(credential), expiresBlock: Number(expiresBlock),
+      messagingPaused: cur?.messagingPaused,
       registeredAt: cur?.registeredAt,
       lastSeenAt: cur?.lastSeenAt,
       lastCheckAt: cur?.lastCheckAt,
@@ -149,6 +172,7 @@ export async function issueOwnerCredential(actor: Actor, droneInput: string, app
   });
   await writeAudit({ who: lower(account), action: "borg.credential.issue", drone: lower(drone), owner: owner.owner, issuer: await signer.address(), version });
 
+  const binding = websiteOnly() ? requirePermit(s, "agents").binding : null;
   return {
     drone,
     owner: owner.owner as Address,
@@ -166,7 +190,8 @@ export async function issueOwnerCredential(actor: Actor, droneInput: string, app
       args: [owner.owner as Address, nullifier, credential, "0x"],
     }),
     /** Info: (20261220 - Luphia) 使用者裝置的 droned 需自行送出已簽交易，不能連專案內網或錢包的唯讀代理。 */
-    command: `droned init --owner ${owner.owner} --chain devnet --chain-url ${projectNodeEnabled() ? NETWORK.rpc : cfg.rpcUrl} --credential ${credential} --nullifier ${nullifier} --cafeca ${process.env.PUBLIC_ORIGIN?.split(",")[0]?.trim() || "https://cafeca.io"}/api/borg/drone`,
+    command: binding ? `npm run borg:agent -- register ${binding.origin} ${binding.genesis} ${owner.owner}` :
+      `droned init --owner ${owner.owner} --chain devnet --chain-url ${projectNodeEnabled() ? NETWORK.rpc : cfg.rpcUrl} --credential ${credential} --nullifier ${nullifier} --cafeca ${process.env.PUBLIC_ORIGIN?.split(",")[0]?.trim() || "https://cafeca.io"}/api/borg/drone`,
   };
 }
 
@@ -175,5 +200,7 @@ export async function myDrones(account: string) {
   return Object.values(s.borgDrones ?? {})
     .filter((d) => d.account === lower(account) && d.status !== "unlinked")
     .sort((a, b) => b.issuedAt - a.issuedAt)
-    .map((d) => ({ drone: getAddress(d.drone), owner: d.owner, status: d.status, issuedAt: d.issuedAt, registeredAt: d.registeredAt ?? null, lastSeenAt: d.lastSeenAt ?? null }));
+    .map((d) => ({ drone: getAddress(d.drone), owner: d.owner, status: d.status, issuedAt: d.issuedAt,
+      messagingPaused: !!d.messagingPaused, expiresBlock: d.expiresBlock ?? null, registrationTx: d.registrationTx ?? null,
+      registeredAt: d.registeredAt ?? null, lastSeenAt: d.lastSeenAt ?? null }));
 }

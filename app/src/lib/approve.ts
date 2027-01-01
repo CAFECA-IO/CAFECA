@@ -14,7 +14,8 @@ function activeDevice(wallet: LocalWallet, keyId: string) {
 
 // Info: (20261224 - Luphia) 條款及調閱保留原始簽章格式，只讓本次登入的憑證確認。
 export async function approveAccountText(wallet: LocalWallet, message: string) {
-  const { keyId } = await api<{ keyId: string }>("/api/identity/protection");
+  const { address, keyId } = await api<{ address: string | null; keyId?: string }>("/api/auth/me");
+  if (!keyId || address?.toLowerCase() !== wallet.address.toLowerCase()) throw new Error("請先用這個身分登入");
   return sign1271({ address: wallet.address, passkeys: activeDevice(wallet, keyId) }, { hash: hashMessage(message) });
 }
 

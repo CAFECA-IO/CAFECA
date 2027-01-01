@@ -38,7 +38,7 @@ async function fixture(host = site) {
   };
 }
 
-async function run(change = () => {}, host = site, stable = false) {
+async function run(change = () => {}, host = site, stable = false, profile = {}) {
   const f = await fixture(host);
   change(f);
   const calls = [];
@@ -66,12 +66,16 @@ async function run(change = () => {}, host = site, stable = false) {
     const status = url.endsWith("/api/rpc/health") ? f.http ?? 200 :
       url.endsWith("/api/admin/session") ? f.adminHttp ?? 200 : 200;
     const encoded = JSON.stringify(routes[url]);
-    const value = html ? "<script>window.__CAFECA_DEPLOYMENT__=" + encoded + ";</script>" : encoded;
+    const mode = i === 0 && f.cold ? "syncing" : f.registration;
+    const value = html ? "<script>window.__CAFECA_DEPLOYMENT__=" + encoded + ";</script>" +
+      (mode ? '<div data-cafeca-registration="' + mode + '"></div>' : "") +
+      (mode === "public-pilot" ? f.button ?? '<button data-testid="pilot-register">註冊</button>' : "") : encoded;
     return new Response(value, { headers, status });
   };
-  const r = await observe(host + "/", commit, { stable, request, time: () => now, pause: async (ms) => { now += ms; } });
+  const r = await observe(host + "/", commit, { ...profile, stable, request, time: () => now, pause: async (ms) => { now += ms; } });
   for (const { url, options } of calls) {
     assert.ok([host, ref].includes(new URL(url).origin));
+    if (profile.dedicatedGenesis) assert.equal(new URL(url).origin, host);
     assert.equal(options.method, "GET");
     assert.equal(options.redirect, "error");
     assert.equal(options.credentials, "omit");
@@ -82,6 +86,48 @@ async function run(change = () => {}, host = site, stable = false) {
   assert.ok(!JSON.stringify(r).includes(leak));
   return r;
 }
+
+test("專用鏈固定核准創世，只讀原站監督結果，區分公開註冊與已通過 Passkey 登記", async () => {
+  const dedicatedGenesis = "0x" + "9".repeat(64);
+  const dedicated = (change = () => {}) => run(f => {
+    Object.assign(f.health, { chainId: 13303498, genesisHash: dedicatedGenesis });
+    Object.assign(f.wallet, { chainId: 13303498, genesisHash: dedicatedGenesis,
+      factory3: "0x" + "1".repeat(40), keyring2: "0x" + "2".repeat(40), recovery2: "0x" + "3".repeat(40) });
+    f.height = Array.from({ length: 11 }, (_, i) => 100 + 15 * i);
+    f.registration = "public-pilot";
+    change(f);
+  }, site, true, { dedicatedGenesis, requireRegistration: true });
+  const result = await dedicated();
+  assert.deepEqual(result.issues, []);
+  assert.equal(result.reference, "project-supervisor");
+  assert.equal(result.registration, "public-pilot");
+  assert(result.samples.every(s => s.match === null && s.upstream === null && s.lagBlocks === null));
+  assert(result.unverified.includes("independent-reference") && result.unverified.includes("passkey-registration"));
+  assert.deepEqual((await dedicated(f => { f.cold = true; })).issues, []);
+  const styled = '<button data-testid="pilot-register" class="btn-primary disabled:opacity-50 disabled:active:scale-100">註冊</button>';
+  assert.deepEqual((await dedicated(f => { f.button = styled; })).issues, []);
+  for (const button of ["", '<button disabled="" data-testid="pilot-register">註冊</button>',
+    styled.replace("<button ", "<button disabled "), styled.replace(">註冊", ' disabled="">註冊')]) {
+    assert.deepEqual((await dedicated(f => { f.button = button; })).issues, ["REGISTRATION_NOT_CONFIRMED"]);
+  }
+  for (const mode of ["closed", "syncing", "pilot", "open", undefined, leak]) {
+    const denied = await dedicated(f => { f.registration = mode; });
+    assert.deepEqual(denied.issues, ["REGISTRATION_NOT_CONFIRMED"]);
+  }
+  for (const [issue, change] of [
+    ["PROJECT_CHAIN_UNCONFIRMED", f => { f.health.genesisHash = genesis; }],
+    ["WALLET_NOT_CONFIRMED", f => { f.wallet.genesisHash = genesis; }],
+    ["WALLET_NOT_CONFIRMED", f => { delete f.wallet.factory3; }],
+    ["NODE_NOT_READY", f => { f.health.blockHash = "missing"; }],
+    ["HISTORY_UNCONFIRMED", f => { f.health.historyBase = 1; }],
+    ["PROGRESS_UNCONFIRMED", f => { f.height[3] = f.height[2]; }],
+    ["SUPERVISOR_UNCONFIRMED", f => { f.health.stableSeconds = 299; }],
+  ]) assert((await dedicated(change)).issues.includes(issue));
+  for (const wrong of ["", genesis, "0x" + "0".repeat(64), "0x123"])
+    await assert.rejects(observe(site, commit, { dedicatedGenesis: wrong }), /BAD_CHAIN/);
+  await assert.rejects(observe(site, commit, { requireRegistration: true }), /BAD_CHAIN/);
+  await assert.rejects(observe("https://abcdefghijkl.caloud.tw", commit, { dedicatedGenesis }), /BAD_CHAIN/);
+});
 
 test("五分鐘內每次間隔都要前進，中途停滯或離線不能只憑兩端判定成功", async () => {
   const changes = (stop) => (f) => {

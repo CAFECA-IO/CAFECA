@@ -6,7 +6,7 @@ export const purposes = [
   "private.enroll", "private.trust", "private.remove", "private.block",
   "agent.connect", "agent.chat", "agent.manage", "agent.oauth",
   "federation.login", "federation.revoke",
-  "borg.owner", "borg.credential",
+  "borg.owner", "borg.credential", "borg.messaging",
 ] as const;
 export type Purpose = (typeof purposes)[number];
 export type Fields = Record<string, string>;

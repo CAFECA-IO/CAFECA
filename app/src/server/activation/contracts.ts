@@ -12,6 +12,8 @@ import { decisionValid, release, type Decision, type Review, type Release } from
 import { inspectAt, projectReader } from "./contract-chain";
 import { address, components, deployment, validateRoles, verifyArtifact, type Roles } from "./contract-policy";
 import { pilotOwner, pilotWallet, planPin } from "./pilot";
+import { websiteRegistrationAllowed } from "./directory-material";
+import { websiteOnly } from "./website-policy";
 import { protocol } from "./program";
 import { recheckReceipts, type Receipts } from "./reconciliation";
 import { certified, digestPattern, exact, hashOf, preapprovedKey, requireCondition, webDeployment, withinWindow, type Certificate } from "./trust";
@@ -38,6 +40,10 @@ function validateBinding(b: Binding, revision: number) {
 
 export function manifestOf(input: unknown, r?: Release) {
   const m = webDeployment() ? deploymentCertificate<Manifest>("contracts", input, r ?? release()) : certified<Manifest>("contracts", input, [preapprovedKey("CONTRACT")]);
+  return checkedManifest(m);
+}
+
+function checkedManifest(m: Manifest) {
   exact(m, binding + " deployment roles code events walletVector" + (Object.hasOwn(m, "receipts") ? " receipts" : ""));
   const d = deployment(m.deployment, BORG_NODE.chainId);
   const keys = components(d);
@@ -117,11 +123,42 @@ export function storeContracts(s: Store, candidate: unknown, d: Deployment, deci
   return { revision: current.revision, automatic: process.env.CAFECA_SUPERVISED === "1" && !!process.send && process.connected };
 }
 
-export function loaded(s: Store) {
+function activeVersion(s: Store) {
   const current = s.activation?.contracts?.current;
   requireCondition(current && current.revision === Number(process.env.CAFECA_ACTIVE_REVISION) &&
     hashOf(publicDeployment(current.deployment)) === hashOf(publicDeployment(deploymentSnapshot())), "RELOAD_REQUIRED", 409);
+  return current;
+}
+
+export function loaded(s: Store) {
+  const current = activeVersion(s);
   decisionValid(s, current.decision, release());
+  return current;
+}
+
+// Info: (20261231 - Luphia) 只讀取已核准並載入的試辦錢包。原工單可已到期，禁止用網站政策匯入新清單或取得交易權。
+export function registrationVersion(s: Store) {
+  if (!websiteOnly()) return loaded(s);
+  requireCondition(websiteRegistrationAllowed(s), "本站暫停試辦註冊", 403);
+  return verifiedWebsiteVersion(s);
+}
+
+function verifiedWebsiteVersion(s: Store) {
+  const current = activeVersion(s);
+  const { decision, confirmed, manifest } = current;
+  const { m, d } = checkedManifest(manifest.body);
+  const receipts = m.receipts;
+  requireCondition(confirmed && current.who === decision.approver && current.reason === decision.reason &&
+    manifest.proofs.length === 1 && /^[\w-]{86}$/.test(manifest.proofs[0]) &&
+    decision.topic === "import" && decision.candidate === hashOf(manifest) &&
+    decision.digest === hashOf([decision.release, decision.topic, decision.base, decision.reason, decision.summary, m, manifest]) &&
+    decision.issued <= decision.approved && decision.approved < decision.expires &&
+    m.issued <= decision.approved && decision.approved < m.expires && decision.approved <= current.at && current.at <= confirmed.at &&
+    decision.release === confirmed.release && m.release === confirmed.release && m.revision + 1 === current.revision &&
+    hexDigest(m.blockHash) && m.block <= confirmed.block && receipts?.first === d.startBlock &&
+    receipts.first <= receipts.last && receipts.last <= m.block && receipts.hashes.length === 29 &&
+    receipts.hashes.every(hexDigest) && new Set(receipts.hashes).size === receipts.hashes.length && d.deployed && d.factory3 &&
+    hashOf(publicDeployment(d)) === hashOf(publicDeployment(current.deployment)), "CONTRACT_RECHECK_REQUIRED", 503);
   return current;
 }
 
@@ -156,14 +193,26 @@ const confirmations = new Map<string, Promise<number>>();
 export async function requireLiveContracts(s: Store, wallet = true) {
   const current = loaded(s);
   const { m, d } = manifestOf(current.manifest);
-  const head = await finalized();
-  requireCondition(current.confirmed && current.confirmed.release === hashOf(release()) && (!wallet || d.deployed) &&
+  requireCondition(current.confirmed?.release === hashOf(release()), "CONTRACT_RECHECK_REQUIRED", 503);
+  return verifyCurrent(s, current, m, d, wallet);
+}
+
+export async function requireRegistrationContracts(s: Store) {
+  if (!websiteOnly()) return requireLiveContracts(s);
+  const current = registrationVersion(s);
+  return verifyCurrent(s, current, current.manifest.body, current.deployment, true);
+}
+
+async function verifyCurrent(s: Store, current: ManagedVersion, m: Manifest, d: Deployment, wallet: boolean,
+  observed?: Awaited<ReturnType<typeof finalized>>) {
+  const head = observed ?? await finalized();
+  requireCondition(current.confirmed && (!wallet || d.deployed) &&
     head.height >= current.confirmed.block, "CONTRACT_RECHECK_REQUIRED", 503);
   // Info: (20261228 - Luphia) 只有同一部署的索引延遲可等候同步，發布變更、部署異動與倒退的鏈高仍立即停止。
   const scanned = scanComplete(s, d, Math.max(current.confirmed.block, head.height - 3));
   if (!scanned && webDeployment() && s.keyDirectoryDeployment === deploymentTag(d)) throw new PendingScan(503);
   requireCondition(scanned, "CONTRACT_RECHECK_REQUIRED", 503);
-  const key = hashOf([current.decision.digest, head.hash]);
+  const key = hashOf([current.decision.digest, current.decision.candidate, head.hash]);
   let check = confirmations.get(key);
   if (!check) {
     confirmations.clear();
@@ -219,12 +268,28 @@ export async function verifyOwnerAt(m: Pick<OwnerManifest, "factory" | "code">, 
     linked.toLowerCase() === protocol && owner === predictOwner(m.factory, linked, ...args), "OWNER_FACTORY_INVALID");
 }
 
+// Info: (20270102 - Luphia) 只核對已確認的錢包與主人合約。此處不開啟部署、錢包派送或訪客註冊。
+export async function verifyBorgSite(s: Store) {
+  const { borgBinding } = await import("../borg/authority");
+  const binding = borgBinding(s);
+  const current = verifiedWebsiteVersion(s);
+  const head = await finalized();
+  await verifyCurrent(s, current, current.manifest.body, current.deployment, true, head);
+  await verifyOwnerAt({ factory: binding.factory, code: s.activation!.owner!.code }, head);
+  return { binding, head };
+}
+
 // Info: (20261225 - Luphia) 主人合約的核准獨立於錢包。已有主人時只允許原址續核，不能透過環境設定或過期名冊換址。
 export async function requireOwner(s: Store) {
   const owner = s.activation?.owner;
   const config = ownerConfig(s.borgSettings ?? {});
   requireCondition(owner && config.ownerFactory.source === "admin" && config.ownerFactory.value === owner.factory &&
     config.protocol.value.toLowerCase() === protocol && config.chainId.value === BORG_NODE.chainId, "OWNER_REVIEW_REQUIRED", 503);
+  if (websiteOnly()) {
+    (await import("../borg/authority")).requirePermit(s, "agents");
+    await verifyBorgSite(s);
+    return;
+  }
   decisionValid(s, owner.decision, release());
   await verifyOwnerAt({ factory: config.ownerFactory.value, code: owner.code }, await finalized());
 }

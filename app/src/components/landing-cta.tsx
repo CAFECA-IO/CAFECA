@@ -5,11 +5,15 @@ import { useWallet } from "./wallet-provider";
 import { cx } from "./ui";
 import { CafecaMark } from "./cafeca-logo";
 import { LoginIcon } from "./login-icon";
+import type { RegistrationMode } from "@/server/activation/private";
 
 /** Info: (20261207 - Luphia) 首頁的主要按鈕：已在此裝置登入過就直接進身分證 */
-export function LandingCta({ className, size = "lg" }: { className?: string; size?: "md" | "lg" }) {
+export function LandingCta({ className, size = "lg", registration }: {
+  className?: string; size?: "md" | "lg"; registration: RegistrationMode;
+}) {
   const { wallet, hydrated } = useWallet();
   const signedIn = hydrated && !!wallet;
+  const label = registration === "public-pilot" ? "登入或註冊" : registration === "open" ? "登入或建立身分" : "登入";
   return (
     <div className={cx("flex flex-wrap gap-3", className)}>
       <Link
@@ -19,7 +23,7 @@ export function LandingCta({ className, size = "lg" }: { className?: string; siz
           size === "lg" ? "h-12 px-6 text-base" : "h-10 px-2 text-xs min-[360px]:px-4 min-[360px]:text-sm",
         )}
       >
-        {signedIn ? <><CafecaMark className="size-5 shrink-0" />開啟我的身分證</> : <><LoginIcon />登入或建立身分</>}
+        {signedIn ? <><CafecaMark className="size-5 shrink-0" />開啟我的身分證</> : <><LoginIcon />{label}</>}
       </Link>
       {size === "lg" && (
         <a

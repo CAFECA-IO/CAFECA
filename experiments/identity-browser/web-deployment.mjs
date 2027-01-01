@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { constants, cpSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
-import { randomBytes, sign } from "node:crypto";
+import { createHmac, randomBytes, sign } from "node:crypto";
 import { setTimeout as delay } from "node:timers/promises";
 import { chromium } from "playwright-core";
 import { localPort, runServer } from "./browser-fixtures.mjs";
@@ -43,6 +43,10 @@ export async function enrollWebsite({ app, scratch, site, keys, fixture, output 
     NEXT_TELEMETRY_DISABLED: "1", CAFECA_BACKGROUND_JOBS: "off", SESSION_SECRET: hex(), KEY_BACKEND: "local", BORG_ENABLED: "0" };
   delete settings.CAFECA_WORKER_ANCHOR;
   delete settings.CAFECA_DEPLOY_WORKER;
+  // Info: (20261231 - Luphia) 模擬 Caloud 原卷。認領前即須具備用途標記，首次換版時補寫會改變站台識別。
+  assert.equal(site.volume, "app-data-v2");
+  const marker = createHmac("sha256", settings.SESSION_SECRET).update("CAFECA/synthetic-verification").digest("hex");
+  writeFileSync(join(root, "data/.cafeca-initialized"), marker, { mode: 0o600, flag: "wx" });
   const block = join(scratch, "offline.cjs");
   writeFileSync(block, "globalThis.fetch = async () => { throw Error('TEST_NETWORK_OFF') }", { flag: "wx" });
   const opening = { ...settings, CAFECA_BORG_PROFILE: "", BORG_CHAIN_ID: "28222", NODE_OPTIONS: "--require " + block };
@@ -201,4 +205,8 @@ async function upgradeAndDeploy(context, { prior, pin, previous }) {
     await arm();
     await operate(context, alive);
   });
+  if (full) {
+    const { verifyRegistration } = await import("./web-registration.mjs");
+    await verifyRegistration({ ...context, ...contextNext, grant, asStation });
+  }
 }

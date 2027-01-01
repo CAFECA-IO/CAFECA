@@ -12,7 +12,7 @@ type Upcoming = { version: string; effectiveAt: number; summary: string[] } | nu
 type Status = { version: string; hash: string; draft: boolean; accepted: boolean; message: string; upcoming?: Upcoming };
 
 /** Info: (20261004 - Luphia) 條款版本同意：未同意目前版本前，只能看條款與登出 */
-export function TermsGate({ w, children }: { w: LocalWallet; children: ReactNode }) {
+export function TermsGate({ w, trial, children }: { w: LocalWallet; trial: boolean; children: ReactNode }) {
   const [st, setSt] = useState<Status | null>(null);
   const [read, setRead] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -20,16 +20,26 @@ export function TermsGate({ w, children }: { w: LocalWallet; children: ReactNode
   const load = useCallback(async () => {
     try {
       setSt(await api<Status>("/api/terms"));
+      setErr(null);
     } catch {
+      if (trial) {
+        setSt(null);
+        setErr("暫時無法確認試辦條款，請稍後再試。");
+        return;
+      }
       setSt({ version: "", hash: "", draft: false, accepted: true, message: "" }); // Info: (20261004 - Luphia) 讀不到時不擋（伺服器端送件仍會檢查）
     }
-  }, []);
+  }, [trial]);
   useEffect(() => {
     // Deprecated: (20261220 - Luphia) remove eslint-disable
     // eslint-disable-next-line react-hooks/set-state-in-effect
     load();
   }, [load]);
 
+  if (!st && err) return <Panel title="服務條款與隱私權告知">
+    <Notice tone="warn">{err}</Notice>
+    <Button className="mt-3 w-full" onClick={load}>重新讀取條款</Button>
+  </Panel>;
   if (!st) return <CardSkeleton count={1} lines={6} label="載入服務條款中" />;
   if (st.accepted)
     return (
@@ -68,7 +78,8 @@ export function TermsGate({ w, children }: { w: LocalWallet; children: ReactNode
         </label>
         {err && <Notice tone="danger">{err}</Notice>}
         <Button className="w-full" disabled={!read} busy={busy} onClick={accept} testId="terms-accept">以 Passkey 同意</Button>
-        <p className="text-xs text-ink-3">你的同意會以 Passkey 簽章存證（版本與內容雜湊），可以隨時在「安全」頁查看。</p>
+        <p className="text-xs text-ink-3">{trial ? "本站會保存條款版本、內容雜湊及你的 Passkey 同意簽章。這一步不會送出鏈上交易。" :
+          "你的同意會以 Passkey 簽章存證（版本與內容雜湊），可以隨時在「安全」頁查看。"}</p>
       </div>
     </Panel>
   );
