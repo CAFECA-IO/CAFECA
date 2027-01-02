@@ -42,7 +42,10 @@ COPY --from=build --chown=node:node /app/public ./public
 COPY --from=build --chown=node:node /app/content ./content
 COPY --from=build --chown=node:node /app/models ./models
 COPY --from=build --chown=node:node /app/scripts/probe.mjs ./scripts/probe.mjs
-COPY --from=build --chown=node:node /app/scripts/serve.mjs ./scripts/serve.mjs
+COPY --from=build --chown=node:node /app/scripts/serve.mjs /app/scripts/asset-handoff.mjs ./scripts/
+# Info: (20270102 - Luphia) 只列映像原有的公開 JS 和 CSS。舊版補檔留在容器自身，排除在本版清單外。
+RUN node scripts/asset-handoff.mjs --catalog \
+  && chown node:node .next .next/static/chunks models
 # Info: (20261221 - Luphia) 節點啟動程式在 Next.js 之外執行，需一併複製 DAG-CBOR 解碼器的依賴。
 COPY --from=build /app/node_modules/@ipld/dag-cbor ./node_modules/@ipld/dag-cbor
 COPY --from=build /app/node_modules/cborg ./node_modules/cborg
@@ -66,6 +69,7 @@ RUN test -s public/mediapipe/face_landmarker.task \
   && node -e "import('./scripts/borg-watch.mjs')" \
   && node -e "require('pkcs11js'); require('onnxruntime-node'); require('sharp'); import('@huggingface/transformers')"
 EXPOSE 10002
-HEALTHCHECK --interval=30s --timeout=5s --start-period=60s --retries=3 \
+# Info: (20270102 - Luphia) 單一寫入者交接時盡快確認新站就緒。首度成功後仍每 30 秒檢查一次。
+HEALTHCHECK --interval=30s --timeout=5s --start-period=60s --start-interval=1s --retries=3 \
   CMD node -e "const fs=require('node:fs'); fs.accessSync('data',fs.constants.R_OK|fs.constants.W_OK); fetch('http://127.0.0.1:'+(process.env.PORT||10002)+'/.well-known/cafeca-configuration').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
 CMD ["node", "scripts/serve.mjs"]

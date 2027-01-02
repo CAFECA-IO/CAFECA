@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { bootstrapNode } from "./borg-prefetch.mjs";
 import { startBorgPeer } from "./borg-peer.mjs";
 import { watchBorg, watchDedicated } from "./borg-watch.mjs";
+import { handoffAssets } from "./asset-handoff.mjs";
 
 // Info: (20261228 - Luphia) 部署與領獎各自在隔離工作程序執行。任何一把包裝鑰誤配到網站都停止啟動。
 if (process.env.CAFECA_DEPLOY_WALLET_WRAP || process.env.CAFECA_REWARD_WRAP) throw new Error("WALLET_ISOLATION");
@@ -23,6 +24,14 @@ if (process.env.CAFECA_BORG_PROFILE && !dedicated) throw new Error("BORG_PROFILE
 if (dedicated && (process.env.CALOUD_ENV !== "production" || process.env.CAFECA_BORG_NODE !== "1" ||
     process.env.BORG_CHAIN_ID !== "13303498" || process.env.BORG_BOOTNODE || process.env.BORG_CHECKPOINT))
   throw new Error("DEDICATED_BORG_MISMATCH");
+
+// Info: (20270102 - Luphia) 在啟動任何子程序前核對公開資源，專用快取金鑰不交給 Next 或節點。
+try {
+  const result = handoffAssets(process.cwd(), process.env);
+  if (result) console.log("ASSET_HANDOFF_READY", result);
+} catch {
+  throw new Error("ASSET_HANDOFF_FAILED");
+}
 
 // Info: (20261228 - Luphia) 獨立網不啟動舊鏈橋接、快照或修補流程。父程序保存觀測時間，重載 Next.js 不會跳過驗收。
 function localProof() {
