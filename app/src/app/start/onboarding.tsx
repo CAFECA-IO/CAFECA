@@ -23,7 +23,7 @@ function dest() {
   return n && /^\/(dl\/|agent\/|oauth\/|borg\/pair$|(?:documents|private|company|security|settings\/(?:agents|borg))$)/.test(n) && !n.startsWith("//") ? n : "/id";
 }
 
-export default function Onboarding({ mode, loginOnly }: { mode: RegistrationMode; loginOnly: boolean }) {
+export default function Onboarding({ mode, loginOnly = false }: { mode: RegistrationMode; loginOnly?: boolean }) {
   const [checking, refreshStatus] = useTransition();
   const trial = mode === "public-pilot";
   const canCreate = trial || mode === "open";
