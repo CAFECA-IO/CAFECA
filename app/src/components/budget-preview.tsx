@@ -10,17 +10,17 @@ export function BudgetPreview() {
   const remaining = Math.min(300 - 140 - pending, limit - recent - pending, single);
   const accepted = !stopped && units <= remaining;
   const fmt = (n: number) => (n / 100).toFixed(2);
-  const reason = stopped ? "預算已停止，不能安排新工作。" : units > single ? "超過單次 0.25 BOLT 的上限。" :
-    units > remaining ? "加上未結款會超過 24 小時上限。" : "符合範例額度。實際開工還需核對報價、用途與資料權限。";
+  const reason = stopped ? "額度已停止，不能安排新工作。" : units > single ? "超過單次 0.25 BOLT 的上限。" :
+    units > remaining ? "加上未結算的項目會超過 24 小時上限。" : "符合範例額度。實際開工還需核對報價、用途與資料權限。";
   return <div className="space-y-5 rounded-[22px] border border-line bg-surface p-5 text-sm shadow-sm sm:p-7">
     <div className="flex flex-wrap items-center justify-between gap-2">
-      <h3 className="text-base font-bold">文章摘要 · 7 天預算</h3>
-      <span className="rounded-full bg-brand-bg px-3 py-1 text-xs font-semibold text-brand">純試算，無金流</span>
+      <h3 className="text-base font-bold">文章摘要 · 7 天額度</h3>
+      <span className="rounded-full bg-brand-bg px-3 py-1 text-xs font-semibold text-brand">範例</span>
     </div>
     <div className="space-y-2 text-ink-2">
       <div className="flex justify-between gap-2"><span>全期核准</span><span>3.00 BOLT</span></div>
       <div className="flex justify-between gap-2"><span>連續 24 小時上限</span><span>1.00 BOLT</span></div>
-      <div className="flex justify-between gap-2"><span>近 24 小時已付 / 未結款</span><span>0.60 / 0.20</span></div>
+      <div className="flex justify-between gap-2"><span>近 24 小時已結算 / 未結算</span><span>0.60 / 0.20</span></div>
       <div className="flex h-2.5 overflow-hidden rounded-full bg-line" aria-hidden>
         <span className="w-3/5 bg-brand" /><span className="w-1/5 bg-[#e19147]" />
         {accepted && <span style={{ width: units + "%" }} className="bg-[#1e9275]" />}

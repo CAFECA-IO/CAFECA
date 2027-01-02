@@ -6,6 +6,7 @@ import { CheckIcon, XIcon } from "./icons";
 import styles from "./card-preview.module.css";
 
 const samples = {
+  出示: { action: "只出示一項", title: "年滿 18 歲", detail: "活動入場 · 限本次", effect: "姓名、生日不會交付" },
   登入: { action: "個人登入", title: "松林書店", detail: "books.example", effect: "僅供登入，不提供姓名" },
   簽署: { action: "代表青禾公司簽署", title: "採購合約 v3", detail: "核對碼　4F71 9C2E", effect: "簽署文件，不會付款" },
   付款: { action: "AI 助理請款", title: "2.50 BOLT", detail: "收款方　青葉翻譯", effect: "單次付款，不授權續扣" },
@@ -112,14 +113,15 @@ export function CardPreview({ startOnBack = false }: { startOnBack?: boolean }) 
 }
 
 /** Info: (20261226 - Luphia) 開戶頁只掛載範例卡。關閉即丟棄試按結果，不觸發登入或申請。 */
-export function CardPreviewTrigger({ disabled }: { disabled: boolean }) {
+export function CardPreviewTrigger({ disabled, onDark = false }: { disabled: boolean; onDark?: boolean }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [open, setOpen] = useState(false);
   return (
     <>
       <button
         type="button"
-        className="mx-auto mb-4 w-full max-w-[clamp(110px,18dvh,164px)] cursor-pointer rounded-xl text-center"
+        className={onDark ? "w-24 shrink-0 cursor-pointer rounded-xl text-center lg:w-full lg:max-w-[270px]" :
+          "mx-auto mb-4 w-full max-w-[clamp(110px,18dvh,164px)] cursor-pointer rounded-xl text-center"}
         aria-haspopup="dialog"
         aria-label="翻到卡背體驗 CAFECA 卡"
         disabled={disabled}
@@ -129,7 +131,8 @@ export function CardPreviewTrigger({ disabled }: { disabled: boolean }) {
         }}
       >
         <CardFront className="-rotate-3" />
-        <span className="mt-4 block text-sm font-medium text-brand">翻到卡背體驗</span>
+        <span className={onDark ? "mt-4 block text-sm font-semibold text-white underline underline-offset-4 lg:mx-auto lg:mt-7 lg:w-fit lg:rounded-xl lg:border lg:border-white/45 lg:px-6 lg:py-3 lg:no-underline" :
+          "mt-4 block text-sm font-medium text-brand"}>翻到卡背體驗</span>
       </button>
       <dialog
         ref={dialog}

@@ -2,15 +2,15 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useState, useSyncExternalStore } from "react";
+import { useEffect, useState, useSyncExternalStore, useTransition } from "react";
 import type { Address } from "viem";
 import { DEPLOYMENT, NETWORK } from "@/lib/config";
+import { presentationHref } from "@/lib/presentation-href";
 import { knownIdentities, loginWithDevicePasskey, registerIdentity, saveWallet } from "@/lib/client";
 import { registerPasskey, type PasskeyInfo } from "@/lib/webauthn";
 import { CardPreviewTrigger } from "@/components/card-preview";
 import { CafecaMark, CafecaWordmark } from "@/components/cafeca-logo";
 import { LoginIcon } from "@/components/login-icon";
-import { VerifyWithoutAccount } from "@/components/proof-actions";
 import { useWallet } from "@/components/wallet-provider";
 import { Button, Notice, Panel, Spinner, errMsg, short, useToast } from "@/components/ui";
 import type { RegistrationMode } from "@/server/activation/private";
@@ -23,7 +23,8 @@ function dest() {
   return n && /^\/(dl\/|agent\/|oauth\/|borg\/pair$|(?:documents|private|company|security|settings\/(?:agents|borg))$)/.test(n) && !n.startsWith("//") ? n : "/id";
 }
 
-export default function Onboarding({ mode }: { mode: RegistrationMode }) {
+export default function Onboarding({ mode, loginOnly }: { mode: RegistrationMode; loginOnly: boolean }) {
+  const [checking, refreshStatus] = useTransition();
   const trial = mode === "public-pilot";
   const canCreate = trial || mode === "open";
   const { wallet, hydrated, refreshSession } = useWallet();
@@ -41,13 +42,24 @@ export default function Onboarding({ mode }: { mode: RegistrationMode }) {
     if (hydrated && wallet) router.replace(dest());
   }, [hydrated, wallet, router]);
 
-  // Info: (20261231 - Luphia) Caloud 換版後等監督程序與金鑰索引追上。只重讀頁面狀態，不重試 WebAuthn 或註冊請求。
+  // Info: (20270102 - Luphia) 同步時每 15 秒查一次。停用時只在使用者要求、回到分頁或重新連線時查，不重送 Passkey 或登記。
   useEffect(() => {
-    if (mode !== "syncing" || busy || wallet) return;
-    const refresh = () => { if (document.visibilityState === "visible") router.refresh(); };
-    const timer = window.setInterval(refresh, 15_000);
-    return () => window.clearInterval(timer);
-  }, [mode, busy, wallet, router]);
+    if ((mode !== "syncing" && mode !== "closed") || busy || wallet || checking) return;
+    const refresh = () => {
+      if (!document.hidden && navigator.onLine) refreshStatus(() => router.refresh());
+    };
+    const resume = (event: PageTransitionEvent) => { if (event.persisted) refresh(); };
+    const timer = mode === "syncing" ? window.setInterval(refresh, 15_000) : undefined;
+    window.addEventListener("online", refresh);
+    window.addEventListener("pageshow", resume);
+    document.addEventListener("visibilitychange", refresh);
+    return () => {
+      window.clearInterval(timer);
+      window.removeEventListener("online", refresh);
+      window.removeEventListener("pageshow", resume);
+      document.removeEventListener("visibilitychange", refresh);
+    };
+  }, [mode, busy, wallet, checking, router]);
 
   const log = (s: string) => setProgress((p) => [...p, s]);
 
@@ -115,21 +127,32 @@ export default function Onboarding({ mode }: { mode: RegistrationMode }) {
     }
   };
 
+  // Info: (20270102 - Luphia) 主要按鈕與首頁一致使用實心品牌色。
+  const solid = "w-full [background:#77338a]!";
+  const loginFirst = known || !canCreate;
   const loginBtn = (
-    <Button key="login" className="w-full" variant={known || !canCreate ? "primary" : "secondary"} onClick={login} busy={busy === "login"} disabled={!!busy}>
+    <Button key="login" className={loginFirst ? solid : "w-full"} variant={loginFirst ? "primary" : "secondary"} onClick={login} busy={busy === "login"} disabled={!!busy}>
       <LoginIcon /> 以此裝置的 Passkey 登入
     </Button>
   );
   const createBtn = canCreate && !orphan && (
-    <Button key="create" className="w-full" variant={known ? "secondary" : "primary"} onClick={() => create()}
+    <Button key="create" className={known ? "w-full" : solid} variant={known ? "secondary" : "primary"} onClick={() => create()}
       testId={trial ? "pilot-register" : undefined} busy={busy === "create"} disabled={!!busy}>
       <CafecaMark className="size-5" /> {trial ? "用 Passkey 註冊試辦身分" : "建立新的數位身分"}
     </Button>
   );
 
   return (
-    <div data-cafeca-registration={mode} className="mx-auto flex min-h-dvh max-w-md flex-col px-5 pb-10 pt-10">
-      <div className="mb-8">
+    <div data-cafeca-registration={mode} className="min-h-dvh lg:grid lg:grid-cols-2">
+      <aside className="flex items-center gap-5 bg-[#281b38] px-5 py-5 text-white lg:order-last lg:flex-col lg:justify-center lg:gap-7 lg:p-12">
+        <CardPreviewTrigger disabled={!!busy} onDark />
+        <div className="min-w-0 lg:max-w-xs lg:text-center">
+          <p className="text-lg font-bold lg:text-xl">CAFECA 卡</p>
+          <p className="mt-1 text-sm leading-6 text-white/80">卡背的電子紙會顯示每次請你確認的內容，再以指紋確認。</p>
+        </div>
+      </aside>
+      <div className="mx-auto flex w-full max-w-md flex-col px-5 pb-10 pt-8 lg:justify-center lg:py-12">
+      <div className="mb-6">
         <Link href="/" className="inline-flex items-center gap-2">
           <CafecaWordmark />
         </Link>
@@ -138,30 +161,33 @@ export default function Onboarding({ mode }: { mode: RegistrationMode }) {
           {trial ? "首次使用請建立一把新的 Passkey，再用同一把確認。已有試辦身分可直接登入。" :
             "用 Passkey 登入個人帳戶，管理裝置、簽署文件或與他人對話。"}
         </p>
-        {!busy && <VerifyWithoutAccount />}
       </div>
 
       {trial && <div className="mb-4">
         <Notice tone="brand">本次只建立試辦身分，請勿填寫真實個資。註冊免費，不會送出鏈上交易或取得實名資格。</Notice>
       </div>}
-      {mode === "syncing" && <div className="mb-4">
-        <Notice>正在確認節點與金鑰同步狀態。這個頁面會自動更新，已有身分可直接登入。</Notice>
-      </div>}
-
-      {mode === "closed" && (
-        <div className="mb-4">
-          <Notice tone="warn">
-            {DEPLOYMENT.deployed ? "目前暫停建立新身分。" : NETWORK.name + " 錢包合約尚未設定完成。"}已有帳戶仍可嘗試登入。
-          </Notice>
+      {(mode === "syncing" || mode === "closed") && (
+        <div className="mb-4 space-y-1">
+          <div role="status">
+            {mode === "syncing" ?
+              <Notice>正在確認節點與金鑰同步狀態。這個頁面會自動更新，已有身分可直接登入。</Notice> :
+              <Notice tone={loginOnly ? "brand" : "warn"}>
+                {loginOnly ? "本站只開放已有帳戶登入，目前暫停建立新身分。開放註冊後即可在這裡建立試辦身分。" :
+                  !DEPLOYMENT.deployed ? NETWORK.name + " 錢包合約尚未設定完成。已有帳戶可嘗試登入。" :
+                    "目前無法確認註冊狀態，請稍後重新檢查。已有帳戶可嘗試登入。"}
+              </Notice>}
+          </div>
+          <Button variant="ghost" className="w-full" busy={checking} disabled={!!busy || checking}
+            onClick={() => refreshStatus(() => router.refresh())}>重新檢查註冊狀態</Button>
         </div>
       )}
       {mode === "pilot" && (
         <div className="mb-4">
-          <Notice tone="brand">本站僅供驗收。請用事先核准的測試 Passkey 登入，首次使用時再確認登記。</Notice>
+          <Notice tone="brand">本站僅供驗收。請用事先核准的 Passkey 登入，首次使用時再確認登記。</Notice>
         </div>
       )}
 
-      {orphan && (
+      {orphan && (canCreate || mode === "pilot") && (
         <div className="mb-4 space-y-3" data-testid="orphan-passkey">
           {mode === "pilot" || trial ? (
             <Button className="w-full" onClick={() => create(orphan)} busy={busy === "create"} disabled={!!busy}>
@@ -212,12 +238,28 @@ export default function Onboarding({ mode }: { mode: RegistrationMode }) {
         )}
       </Panel>
 
-      <div className="mt-4"><CardPreviewTrigger disabled={!!busy} /></div>
-      <div className="mt-4 space-y-2 text-center text-sm">
-        <Link href="/link" className="block text-ink-2 hover:text-brand">已經有身分？連結既有身份</Link>
-        <Link href="/recover" className="block text-ink-2 hover:text-brand">裝置都不見了？恢復身分</Link>
-        <Link href="/" className="block text-xs text-ink-3 hover:text-brand">什麼是數位身分證？</Link>
+      <p className="mt-6 mb-2 text-sm font-semibold text-ink-2">其他方式</p>
+      <nav aria-label="其他方式" className="divide-y divide-line overflow-hidden rounded-2xl border border-line bg-surface">
+        {!busy && <a href={presentationHref("verify")} referrerPolicy="no-referrer" className={rowClass}>
+          <Row title="免登入查驗他人" sub="不需要帳戶，當面掃碼查驗" />
+        </a>}
+        <Link href="/link" className={rowClass}><Row title="連結既有身份" sub="已經有身分？加入這台裝置" /></Link>
+        <Link href="/recover" className={rowClass}><Row title="恢復身分" sub="裝置都不見了？" /></Link>
+      </nav>
+      <Link href="/" className="mt-3 inline-flex min-h-11 items-center self-start text-sm font-semibold text-brand hover:underline">什麼是數位身分證？</Link>
       </div>
     </div>
   );
+}
+
+const rowClass = "flex min-h-14 items-center gap-3 px-4 py-3 hover:bg-surface-2";
+
+function Row({ title, sub }: { title: string; sub: string }) {
+  return <>
+    <span className="min-w-0 flex-1">
+      <span className="block text-[15px] font-semibold">{title}</span>
+      <span className="block text-[13px] text-ink-2">{sub}</span>
+    </span>
+    <span aria-hidden className="text-lg text-brand">›</span>
+  </>;
 }
